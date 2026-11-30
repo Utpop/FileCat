@@ -144,7 +144,7 @@ _apply_done()     :2117  报结果 + stale=True + _refresh_preview()/_refresh_su
 撤销              ui/pages/history.py:259 → W.undo_task(A.undo) → namecat_py.common.undo
 ```
 
-`py_ops.rs:143-285` 落盘后写撤销日志（含 `exec` 段真实成败，schema 5），失败信息写进 `message`；`py_common.rs:387-479` 的 `execute_impl()` 只挑 `status == ok` 且 `new_name` 真的变了的项，交给 `rename_core::execute()` 做临时名中转与整批回滚。日志统一存 `<程序目录>\Name_backup\`，`NAMECAT_LOG_DIR` 可覆盖（验证脚本靠它隔离）。
+`py_ops.rs:143-285` 落盘后写撤销日志（含 `exec` 段真实成败，schema 5），失败信息写进 `message`；`py_common.rs:387-479` 的 `execute_impl()` 只挑 `status == ok` 且 `new_name` 真的变了的项，交给 `rename_core::execute()` 做临时名中转与整批回滚。日志统一存 `%APPDATA%\FileCat\Name_backup\`，`NAMECAT_LOG_DIR` 可覆盖（验证脚本靠它隔离）。
 
 ---
 
@@ -302,7 +302,8 @@ py -3 build_exe.py --zip                  :: 额外压 zip
 | `%APPDATA%\FileCat\llm_provider.json` | LLM 地址 / 模型 / 请求头（无密钥） |
 | `%APPDATA%\FileCat\llm_credential.dat` | DPAPI 加密的密钥，界面永不回显，留空 = 沿用已保存 |
 | `%APPDATA%\FileCat\llm_instruction.txt` | 用户可编辑的整理要求，`#` 开头是注释 |
-| `<程序目录>\Name_backup\` | 撤销日志（含真实路径），`NAMECAT_LOG_DIR` 可覆盖，每目录 20 份 / 总量 200 |
+| `%APPDATA%\FileCat\Name_backup\` | 重命名撤销日志（含真实路径），`NAMECAT_LOG_DIR` 可覆盖，每目录 20 份 / 总量 200 |
+| `%APPDATA%\FileCat\Extract\Rollback_Log\` | 文件提取撤销日志与 backups；与重命名日志同源（都在用户数据目录） |
 | `gui_state.json` / `_vendor/` / `target/` / `build/` / `dist/` / `*.spec` / `Name_backup/` | 全部 `.gitignore` 忽略；`Cargo.lock` 要入库 |
 
 预设与撤销日志都不含密钥；GUI 指南里「预设导入导出 / 拖动排序」属于已删除功能，别照着加回来。
@@ -380,7 +381,7 @@ undo_latest(program_root)
 ### 11.5 固定撤销日志路径与备份策略
 
 ```
-<程序根目录>\Extract\Rollback_Log\
+%APPDATA%\FileCat\Extract\Rollback_Log\
     rollback_<时间戳_pid_序号>.json     schema=1，临时文件 + 原子 rename 写入
     .write_probe                        试写探针，失败则在搬文件前拒绝执行
     backups\<op_id>_<序号>_<原名>       覆盖前原目标文件备份，绝不覆盖已有备份
@@ -389,7 +390,8 @@ undo_latest(program_root)
 - 日志含 `operation_id / time / root / mode / conflict / result / state / entries[] / cleaned_dirs[] / errors[]`；`entries` 记录 source/target/size/status/mtime/renamed/overwritten/backup。
 - 撤销失败或跳过时状态改 `Partial`，**日志与备份全部保留**；成功也只是标 `Undone`，不删记录。
 - 与重命名引擎的 `Name_backup` 完全隔离：不同目录、不同 schema、不同清理逻辑。
-- 扫描时 `Extract/Rollback_Log`（含 backups）作为内部数据目录排除；用户把程序根目录当扫描目标同样生效。
+- 扫描时 `Extract/Rollback_Log`（含 backups）作为内部数据目录排除；用户把该目录的上级当扫描目标同样生效。
+- 3.0.2 起提取日志的 `program_root` 不再指 exe 所在目录，而是 `%APPDATA%\FileCat`：单文件 exe 的 exe 目录在用户桌面上，日志扎在那里既不卫生也未必可写。旧位置（程序目录 / 旧 APPDATA 目录）里的 `rename_*.json` 首次访问时复制到新目录，只复制不删除。
 
 ### 11.6 构建与验证命令
 

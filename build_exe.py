@@ -367,7 +367,10 @@ def pack_zip(exe: str) -> str:
             "     %s.exe undo    <目录>\r\n"
             "     %s.exe leftovers <目录>      列出执行被中断后遗留的临时名文件\r\n"
             "   默认只预览，加 --apply 才真的落盘；改名后可用 undo 整批还原。\r\n"
-            "4. 卸载：删掉这个文件夹即可（配置与预设在 %%APPDATA%%\\FileCat，重命名撤销日志在程序目录\\Name_backup，提取撤销日志在程序目录\\Extract\\Rollback_Log）。\r\n"
+            "4. 数据位置：配置、预设与两类撤销日志都在 %%APPDATA%%\\FileCat ——"
+            "\r\n   Name_backup（重命名撤销）、Extract\\Rollback_Log（文件提取撤销）。"
+            "\r\n   程序目录本身不写任何东西，放在只读位置（如 Program Files）也能正常用。\r\n"
+            "5. 卸载：删掉这个文件夹，再按需删除 %%APPDATA%%\\FileCat（撤销日志就在那里，删掉即无法再撤销旧操作）。\r\n"
             % ((APP_NAME, APP_VER) + (APP_NAME,) * 7),
         )
     print("[build] 压缩包：%s（%.1f MB）" % (out, os.path.getsize(out) / 1024 / 1024))

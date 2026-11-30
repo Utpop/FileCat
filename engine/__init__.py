@@ -64,12 +64,22 @@ _MIGRATED = False
 
 
 def backup_dir() -> str:
-    """撤销日志的统一存放目录：`<程序目录>\\Name_backup`。
+    """撤销日志的统一存放目录：`%APPDATA%/FileCat/Name_backup`。
 
-    · 环境变量 `NAMECAT_LOG_DIR` 优先（验证脚本靠它把日志写进沙箱）；
-    · 程序目录不可写时退回 `%APPDATA%\\NameCat\\Name_backup`（不能因为
-      日志没地方写就让整个改名失败）。
-    · 结果缓存起来：探测一次写权限要建目录 + 试写 + 删探针，不该每次都做。
+    3.0.2 之前日志写在程序目录。单文件 exe 的「程序目录」有两种含义（解压出来
+    的 _MEIPASS，与用户双击的 exe 所在目录），而重命名日志走 program_dir()、
+    提取日志走 exe 目录 —— 同一批日志被拆到两处：用户在 %TEMP%/_MEIxxxx/
+    Name_backup 里找到重命名日志，提取日志却躺在桌面。
+
+    现在两边同源，都落在用户数据目录：
+
+        %APPDATA%/FileCat/Name_backup            重命名撤销日志
+        %APPDATA%/FileCat/Extract/Rollback_Log   文件提取撤销日志
+
+    · 环境变量 `NAMECAT_LOG_DIR` 仍然优先（验证脚本靠它把两类日志写进沙箱）；
+    · 旧位置（程序目录、旧 APPDATA 目录）已有的日志在首次访问时复制过来，
+      只复制不删除，出问题还能回退到旧版本。
+    · 结果缓存起来：目录探测与迁移都是 I/O，不该每次都做。
     """
     global _BACKUP_DIR
     override = os.environ.get(LOG_DIR_ENV)
@@ -77,12 +87,44 @@ def backup_dir() -> str:
         return os.path.abspath(os.path.expanduser(override))
     if _BACKUP_DIR:
         return _BACKUP_DIR
-    candidate = os.path.join(program_dir(), BACKUP_DIR_NAME)
-    if _writable(candidate):
-        _BACKUP_DIR = candidate
-    else:
-        _BACKUP_DIR = appdata_dir(BACKUP_DIR_NAME)
+    _BACKUP_DIR = appdata_dir(BACKUP_DIR_NAME)
+    _adopt_legacy_logs(_BACKUP_DIR, (
+        os.path.join(program_dir(), BACKUP_DIR_NAME),
+        os.path.join(appdata_base(), "NameCat", BACKUP_DIR_NAME),
+        os.path.join(appdata_base(), "NameKit", BACKUP_DIR_NAME),
+    ))
     return _BACKUP_DIR
+
+
+def _adopt_legacy_logs(target: str, sources) -> None:
+    """把旧位置的撤销日志复制到新目录（幂等、失败不抛）。
+
+    只认本程序写的 `rename_*.json`：撤销数据丢了就再也还原不了用户改过的
+    文件名，所以宁可多复制一次，也不去碰别的文件。源目录保持原样。
+    """
+    try:
+        os.makedirs(target, exist_ok=True)
+    except OSError:
+        return
+    target_abs = os.path.normcase(os.path.abspath(target))
+    for src in sources:
+        src = os.path.abspath(src)
+        if not os.path.isdir(src) or os.path.normcase(src) == target_abs:
+            continue
+        try:
+            names = os.listdir(src)
+        except OSError:
+            continue
+        for name in names:
+            if not (name.startswith("rename_") and name.endswith(".json")):
+                continue
+            dest = os.path.join(target, name)
+            if os.path.exists(dest):
+                continue
+            try:
+                shutil.copy2(os.path.join(src, name), dest)
+            except OSError:
+                pass
 
 
 def _writable(path: str) -> bool:

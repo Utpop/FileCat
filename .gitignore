@@ -28,7 +28,8 @@ _verify_shots/
 _rename_logs/
 Name_backup/
 
-# 文件提取撤销日志与覆盖备份（固定 <程序根>/Extract/Rollback_Log/）
+# 文件提取撤销日志与覆盖备份。3.0.2 起改存到 %APPDATA%\FileCat\Extract\Rollback_Log，
+# 这里的忽略规则保留：老版本/从旧位置跑过时，程序目录里仍可能留下这个文件夹。
 Extract/
 
 # 界面偏好落盘的兜底副本（runtime state，含本机绝对路径）

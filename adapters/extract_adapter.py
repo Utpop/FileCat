@@ -15,6 +15,8 @@ adapters.extract_adapter —— 界面 ⇄ 文件提取引擎的唯一通道。
 from __future__ import annotations
 
 import os
+import shutil
+import sys
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -152,9 +154,102 @@ class ExtractBundle:
 # 引擎调用（全部同步；后台线程由 workers 负责）
 # --------------------------------------------------------------------------- #
 
+_ROOT_CACHE = ""
+_ADOPTED = False
+
+
 def program_root() -> str:
-    """程序根目录：源码 = 项目根，EXE = exe 所在目录。由 Rust 侧判定。"""
-    return X.program_root_hint()
+    """提取日志的存放根：统一落在用户数据目录 `%APPDATA%\\FileCat`。
+
+    以前这里返回「程序根」（源码 = 项目根，EXE = exe 所在目录），于是同一批
+    日志被写进两个地方：重命名日志在 APPDATA/Name_backup，提取日志却固定扎在
+    exe 同目录的 Extract/Rollback_Log。单文件 exe 的 exe 目录就是用户桌面，
+    用户于是同时看到两个日志位置。
+
+    现在两边同源：都走 engine.appdata_dir()。环境变量 NAMECAT_LOG_DIR 优先，
+    验证脚本靠它把两类日志一起指进沙箱。
+    """
+    global _ROOT_CACHE, _ADOPTED
+    from engine import appdata_dir
+    override = os.environ.get("NAMECAT_LOG_DIR")
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+    if _ROOT_CACHE:
+        return _ROOT_CACHE
+    _ROOT_CACHE = appdata_dir()
+    if not _ADOPTED:
+        _ADOPTED = True
+        _adopt_legacy_extract_logs(_ROOT_CACHE)
+    return _ROOT_CACHE
+
+
+def _adopt_legacy_extract_logs(target_root: str) -> None:
+    """把旧位置的提取撤销日志复制到新的统一目录（幂等、失败不抛）。
+
+    旧位置有两处：exe 同目录的 Extract/Rollback_Log，以及更早的
+    APPDATA/NameCat|NameKit/Extract/Rollback_Log。这些日志是用户唯一的
+    「原文件还能不能还原」凭据，迁移只做复制 —— 旧位置原样保留，出问题
+    还能回退。
+    """
+    legacy_roots = []
+    try:
+        # frozen（真 EXE）时 program_root_hint 就是 exe 所在目录，正是旧行为里
+        # 提取日志落地的地方；源码运行时它给项目根。两种情况都要迁。
+        legacy_roots.append(X.program_root_hint())
+    except Exception:  # noqa: BLE001 - 拿不到就只是少迁一处
+        pass
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    if exe_dir not in legacy_roots:
+        legacy_roots.append(exe_dir)
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    for name in ("NameCat", "NameKit"):
+        legacy_roots.append(os.path.join(base, name))
+    target = os.path.join(target_root, X.INTERNAL_DIR_NAME, X.ROLLBACK_DIR_NAME)
+    target_abs = os.path.normcase(os.path.abspath(target))
+    for legacy_root in legacy_roots:
+        src = os.path.join(legacy_root, X.INTERNAL_DIR_NAME, X.ROLLBACK_DIR_NAME)
+        src = os.path.abspath(src)
+        if not os.path.isdir(src) or os.path.normcase(src) == target_abs:
+            continue
+        try:
+            names = os.listdir(src)
+        except OSError:
+            continue
+        for name in names:
+            # 这个目录本来就是本程序专用的：.json 是日志、.pending 是检查点、
+            # backups 是覆盖前备份。历史上日志前缀改过（back_ → rollback_），
+            # 所以按后缀认，不按前缀认，老日志也能一起带过来。
+            src_path = os.path.join(src, name)
+            if os.path.isdir(src_path):
+                if name == "backups":
+                    _copy_tree_missing(src_path, os.path.join(target, name))
+                continue
+            if not (name.endswith(".json") or name.endswith(".pending")):
+                continue
+            dest = os.path.join(target, name)
+            if os.path.exists(dest):
+                continue
+            try:
+                os.makedirs(target, exist_ok=True)
+                shutil.copy2(src_path, dest)
+            except OSError:
+                pass
+
+
+def _copy_tree_missing(src: str, dest: str) -> None:
+    """把 src 下缺的文件补到 dest（已存在的跳过；失败不抛）。"""
+    for root, _dirs, files in os.walk(src):
+        rel = os.path.relpath(root, src)
+        target_dir = dest if rel == "." else os.path.join(dest, rel)
+        for name in files:
+            out = os.path.join(target_dir, name)
+            if os.path.exists(out):
+                continue
+            try:
+                os.makedirs(target_dir, exist_ok=True)
+                shutil.copy2(os.path.join(root, name), out)
+            except OSError:
+                pass
 
 
 def rollback_dir() -> str:

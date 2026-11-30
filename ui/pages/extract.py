@@ -61,10 +61,10 @@ class ExtractPage(QWidget):
         self.btn_open.setToolTip("在资源管理器里打开目标文件夹")
         self.btn_open.clicked.connect(self._open_root)
         self.btn_logs = Button("撤销日志", "history")
-        self.btn_logs.setToolTip("打开固定撤销日志目录 Extract/Rollback_Log")
+        self.btn_logs.setToolTip("打开撤销日志目录（%APPDATA%\\FileCat\\Extract\\Rollback_Log）")
         self.btn_logs.clicked.connect(self._open_logs)
         self.btn_undo = Button("撤销上次", "refresh")
-        self.btn_undo.setToolTip("从 Extract/Rollback_Log 读取最新有效记录并还原")
+        self.btn_undo.setToolTip("从撤销日志目录读取最新有效记录并还原")
         self.btn_undo.clicked.connect(self.undo)
         return PageHead(
             "文件提取",

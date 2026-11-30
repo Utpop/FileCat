@@ -2,8 +2,10 @@
 """ui.pages.history —— 执行记录与撤销（同时显示重命名与文件提取两类日志）。
 
 两类日志由各自的 Adapter 读取、各自的引擎撤销，界面只做归并展示：
-    · 重命名   → engine_adapter.logs / undo，日志在 Name_backup
-    · 文件提取 → extract_adapter.list_logs / undo_path，日志在 Extract/Rollback_Log
+    · 重命名   → engine_adapter.logs / undo，日志在 %APPDATA%/FileCat/Name_backup
+    · 文件提取 → extract_adapter.list_logs / undo_path，日志在 %APPDATA%/FileCat/Extract/Rollback_Log
+
+两者现在同源（都落在用户数据目录），程序目录只读也不影响写日志。
 """
 
 from __future__ import annotations
@@ -56,8 +58,8 @@ class HistoryPage(QWidget):
             [refresh, open_btn]))
 
         self.notice = NoticeBar(
-            "重命名日志在 Name_backup，文件提取日志在 Extract/Rollback_Log；"
-            "两类记录合并展示，撤销各自走对应引擎")
+            "两类日志都存放在 %APPDATA%\\FileCat 下（Name_backup / Extract\\Rollback_Log）；"
+            "合并展示，撤销各自走对应引擎")
         outer.addWidget(self.notice)
 
         bar = QFrame()
@@ -202,7 +204,7 @@ class HistoryPage(QWidget):
         self.foot_left.setText(
             "共 %d 条记录（重命名 %d · 文件提取 %d）· 撤销各自走对应引擎，不互相覆盖"
             % (len(self._rows), n_ren, n_ext))
-        self.foot_right.setText("Name_backup 与 Extract/Rollback_Log")
+        self.foot_right.setText("%APPDATA%\\FileCat 下 Name_backup 与 Extract\\Rollback_Log")
 
     # ---------------- 行 + 可展开详情 ----------------
     def _block(self, row) -> QWidget:
