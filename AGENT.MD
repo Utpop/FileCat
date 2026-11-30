@@ -13,7 +13,8 @@
 |---|---|
 | 交流 | 中文，结论先行，给数据支撑；迭代节奏快，多给对照 / 截图。 |
 | 测试 | **非明确要求勿主动跑测试套件**（`docs/HANDOFF.md:31,457`）。写完代码给关键路径验证即可；下面命令清单仅作发版 / 验收参考。 |
-| 提交 | 未明确要求勿 `git commit` / `git push`（House Rules）。 |
+| 提交 | **每次改动完成后都提交并推送**（用户 2026-12-01 明确指示，覆盖旧的 House Rules）：改完 → `git add` 改动 → 中文提交信息（说清根因 + 验证方式）→ `git push origin main`。 |
+| 交付 | 推送后**构建单文件 exe**（`python build_exe.py`，自带改名→撤销自检），产物在 `dist/FileCat.exe`。**exe 不上传 Release**，Release 由用户自己决定。 |
 | 改动范围 | 优先可逆、最小改动，原文件与生成物分开；`FileCat.spec`、`_vendor/`、`target/`、`dist/`、`gui_state.json` 都是生成物或运行态。 |
 | 文档可信度 | **实跑行为 > 当前源码 > `docs/HANDOFF.md` > `README.md` > `docs/TEST_REPORT.md` > `docs/DESIGN_RUST_ENGINE.md` / `docs/GUI_DESIGN_GUIDE.md` > 代码注释**。后几项存在过时段落，见 §6.2。 |
 
