@@ -38,8 +38,14 @@ class HistoryPage(QWidget):
     COL_W = (24, 150, 84, 0, 96, 150, 200, 90)
     KIND_W = COL_W[2]       # 类型胶囊所在列
     COUNT_W = COL_W[4]      # 数量列
-    RES_W = COL_W[5]        # 结果列
     ACT_W = COL_W[7]        # 操作列
+    # 结果列按**本批记录里最长的结果文字**定宽，再夹在上下限之间。
+    # 写死 150 的时候「成功 12776」只有 96px，右边平白空出 54px —— 就是那条
+    # 又宽又没内容的竖带。结果列永远左对齐，宽度跟着内容走才对得上眼。
+    RES_MIN = 64            # 下限：容得下「无统计信息」，再小就裁字了
+    RES_MAX = 200           # 上限：免得多一条超长附注就把整行推开
+    RES_PAD = 16            # 文字右侧留白，与 COUNT_RES_GAP 同宽，列间距一致
+    RES_W = COL_W[5]        # 兜底宽度（_res_width 会给真实值）
     KIND_GAP = 12           # 胶囊与「目标目录」之间的呼吸距离
     COUNT_RES_GAP = 16      # 数量与结果之间的空隙：两列都左对齐，靠它撑开
     PATH_GAP = 16           # 目标目录与「数量」之间的空隙（省略号不要贴到数字上）
@@ -154,13 +160,56 @@ class HistoryPage(QWidget):
         dir_head.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         dir_head.setContentsMargins(self.KIND_GAP, 0, 0, 0)
         count_head = cell("数量", self.COUNT_W, Qt.AlignLeft, self.COUNT_RES_GAP)
-        res_head = cell("结果", self.RES_W, Qt.AlignLeft)
+        # 结果列宽按内容算（见 _res_width），表头取同一个值，两边不会错开
+        res_head = cell("结果", self._res_width(), Qt.AlignLeft)
         act_head = cell("操作", self.ACT_W, Qt.AlignRight, self.ACT_PAD)
         self._head = grid_row([Item(("", 24)), (Item(("执行时间", 150)), 150),
                                kind_head, dir_head, count_head, res_head,
                                (Item(("日志文件", 200)), 200), act_head],
                               36, pad=(0, self.HEAD_PAD), holder=Strip(C["s1"]))
         return self._head
+
+    def _measure_res_width(self) -> int:
+        """结果列宽 = 本批记录里最长那条结果文字 + RES_PAD，夹在上下限之间。
+
+        写死宽度时短文本右边会拖出一大片空白，看着像「结果」和「日志文件」
+        之间裂开一条缝。这里只在 _fill 开头算一次并缓存：每建一行都去遍历
+        全部记录的话，几千条日志就是平方级开销。
+        """
+        fm = Label("", 12, 500).fontMetrics()
+        w = 0
+        for row in self._rows:
+            ok_n, bad_n, phrase, _ = self._result_bits(row)
+            if phrase:
+                text = phrase
+            elif ok_n is None:
+                text = "无统计信息"
+            elif bad_n:
+                text = "成功 %d · 失败 %d" % (ok_n, bad_n)
+            else:
+                text = "成功 %d" % ok_n
+            w = max(w, fm.horizontalAdvance(text))
+        return max(self.RES_MIN, min(self.RES_MAX, w + self.RES_PAD))
+
+    def _res_width(self) -> int:
+        """当前结果列宽（_fill 算好后缓存的），表头与每一行共用这一个数。"""
+        return getattr(self, "_res_w", self.RES_MIN)
+
+    def _sync_res_width(self):
+        """表头「结果」格跟着数据列的宽度走。
+
+        表头是 __init__ 里建的，那时一行记录都没有，宽度只能是 RES_MIN；
+        记录读进来后真实宽度变了，不把表头那格改成同一个数，它就和数据列错开。
+        """
+        head = getattr(self, "_head", None)
+        if head is None or head.layout() is None:
+            return
+        cell = head.layout().itemAt(5).widget()
+        w = self._res_width()
+        if cell is not None and cell.width() != w:
+            cell.setFixedWidth(w)
+            cell.updateGeometry()
+            head.layout().activate()
 
     def _sync_head_pad(self):
         """表头右边让出滚动条那条宽度。
@@ -247,9 +296,11 @@ class HistoryPage(QWidget):
                 w.deleteLater()
         self._detail_w = {}
         self._chev = {}
+        self._res_w = self._measure_res_width()
         for row in self._rows:
             self.body_lay.addWidget(self._block(row))
         fit_scroll_content(self.body_scroll)
+        self._sync_res_width()
         self._sync_head_pad()
         if not self._rows:
             tip = Label("还没有执行记录；执行一次重命名或文件提取后会出现在这里。"
@@ -352,7 +403,7 @@ class HistoryPage(QWidget):
         count.setContentsMargins(0, 0, self.COUNT_RES_GAP, 0)
 
         res = self._result(row)
-        res.setFixedWidth(self.RES_W)
+        res.setFixedWidth(self._res_width())
         res.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
         log = Elided(str(row.get("name") or ""), 11, 400, C["t2"])

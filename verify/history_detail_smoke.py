@@ -193,6 +193,13 @@ def main():
             act_cell = body_row.layout().itemAt(7).widget()
             check(act_cell.layout().contentsMargins().right() >= 24,
                   "撤销距右边缘留白：%dpx" % act_cell.layout().contentsMargins().right())
+            # 结果列宽跟着内容走：写死 150 时「成功 2」右边会空出一条竖带
+            res_w = res_cell.width()
+            fm = res_cell.fontMetrics()
+            want = fm.horizontalAdvance(res_cell.text())
+            check(res_w <= want + 24,
+                  "结果列不留大片空白：列宽 %d，文字 %d" % (res_w, want))
+            check(res_w >= want, "结果列不裁字：列宽 %d >= 文字 %d" % (res_w, want))
         check(head.layout().itemAt(7).widget().contentsMargins().right() >= 24,
               "「操作」表头与数据行同一份右留白")
     badge = None
