@@ -73,6 +73,8 @@ QPushButton#BtnMid { border-radius: 5px; padding: 0 10px; }
 #Select:hover { border-color: %(t3)s; }
 #LRow { background: transparent; border-bottom: 1px solid #F0F0F0; }
 #LRow:hover { background: %(s1)s; }
+#DetailPanel { background: %(s1)s; border-bottom: 1px solid #F0F0F0; }
+#DetailLine { background: transparent; }
 #PRow { background: transparent; }
 #PRow:hover { background: %(s1)s; }
 #RuleRow { background: transparent; border-radius: 5px; }
@@ -288,7 +290,9 @@ class MainWindow(QMainWindow):
             "文件提取：选择目标文件夹 → 扫描预览 → 模拟或开始提取 → 撤销上次；"
             "撤销日志固定在程序目录\\Extract\\Rollback_Log。\n\n"
             "快捷键：F5 重新扫描 · Ctrl+Enter 生成预览 · Ctrl+1…4 切页\n\n"
-            "预设目录：%s\n重命名撤销日志：%s\n要求文件：%s"
+            "执行记录：点任意一条记录可展开该次执行的明细（逐条文件对应关系）。\n\n"
+            "预设目录：%s\n重命名撤销日志：%s\n要求文件：%s\n\n"
+            "项目主页：https://github.com/Utpop/FileCat"
             % (A.APP_NAME, A.APP_VER, A.preset_dir(), A.backup_dir(),
                A.llm_instruction_path()))
 

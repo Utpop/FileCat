@@ -1,0 +1,154 @@
+
+# -*- coding: utf-8 -*-
+"""verify/history_detail_smoke.py —— 执行记录「点击展开详情」的离屏验证。
+
+借 MainWindow 真跑一次重命名 + 一次文件提取（复用 history_merge_smoke 的做法，
+不自己拼引擎参数），然后断言：
+  1. A.history_log_detail 能把两类日志摊平成同构结构；
+  2. 点行能展开详情面板、再点能收起；
+  3. 收起的面板在列表刷新后不会被 fit_scroll_content 重新摊开。
+"""
+import os, sys, tempfile
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for p in (os.path.join(ROOT, "_vendor"), ROOT):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+_TMP = tempfile.mkdtemp(prefix="filecat_detail_")
+os.environ["NAMECAT_LOG_DIR"] = os.path.join(_TMP, "rename_logs")
+
+from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+app = QApplication([])
+from ui import base
+base.FAMILY = base.load_fonts()
+app.setFont(base.F(12, 400))
+
+from ui.window import MainWindow
+from adapters import engine_adapter as A
+from adapters import extract_adapter as EA
+from workers import task_workers as W
+from ui.pages.history import HistoryPage
+
+FAILS = []
+
+
+def check(cond, msg):
+    print(("  ok   " if cond else "  FAIL ") + msg)
+    if not cond:
+        FAILS.append(msg)
+
+
+def wait_until(pred, timeout_ms=10000):
+    loop = QEventLoop()
+    st = {"n": 0}
+
+    def tick():
+        st["n"] += 1
+        if pred() or st["n"] * 50 > timeout_ms:
+            loop.quit()
+        else:
+            QTimer.singleShot(50, tick)
+    QTimer.singleShot(50, tick)
+    loop.exec()
+    app.processEvents()
+
+
+def main():
+    w = MainWindow({})
+    w.resize(1440, 900)
+    w.show()
+    app.processEvents()
+
+    box = os.path.join(_TMP, "data")
+    os.makedirs(os.path.join(box, "sub"))
+    for name, rel in (("IMG_0001.jpg", ""), ("报告 final.docx", ""), ("deep.txt", "sub")):
+        with open(os.path.join(box, rel, name), "w", encoding="utf-8") as f:
+            f.write("x")
+    program = os.path.join(_TMP, "program")
+    os.makedirs(program)
+    EA.program_root = lambda: program
+
+    ws = w.page_ws
+    ws.path.setText(box)
+    ws.state.root = box
+    ws.rules = [A.new_rule("replace")]
+    ws.rules[0].a, ws.rules[0].b = "IMG_", "P_"
+    ws.selected_id = ws.rules[0].id
+    ws._refresh_rules()
+    QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
+    ws.scan(plan_after=True)
+    wait_until(lambda: ws.bundle is not None and ws.bundle.has_plan and not ws._busy)
+    ws.confirm_apply()
+    wait_until(lambda: not ws._scan_outdated and not ws._busy and not ws.runner.busy(), 12000)
+
+    ep = w.page_extract
+    ep.path.setText(box)
+    ep.state.root = box
+    ep._on_root_changed()
+    ep.scan()
+    wait_until(lambda: ep.bundle is not None and not ep._busy)
+    ep._run(False)
+    wait_until(lambda: ep.bundle is not None and ep.bundle.result is not None
+               and not ep.bundle.result.get("dry_run") and not ep._busy)
+
+    hist = w.page_history
+    hist.set_root("")
+    wait_until(lambda: bool(hist._rows) and not hist.runner.busy())
+    kinds = [r.get("record_type") for r in hist._rows]
+    check("rename" in kinds and "extract" in kinds, "两类记录都在：%s" % kinds)
+
+    # ---- 1. 适配层：两类日志摊平成同一结构 ----
+    for kind in ("rename", "extract"):
+        row = next(r for r in hist._rows if r.get("record_type") == kind)
+        d = A.history_log_detail(row)
+        check(d["type"] == kind, "%s：type 正确" % kind)
+        check(len(d["files"]) >= 1, "%s：解析出 %d 条文件" % (kind, len(d["files"])))
+        check(all(f["from"] for f in d["files"]), "%s：每条都有原路径" % kind)
+        check(any(f["to"] for f in d["files"]), "%s：有目标路径" % kind)
+        check(bool(d["path"]), "%s：带日志路径" % kind)
+
+    # ---- 2. 后台任务能返回详情 ----
+    row = next(r for r in hist._rows if r.get("record_type") == "extract")
+    task = W.history_detail_task(row)
+    got = {}
+    task.signals.done.connect(lambda d: got.setdefault("d", d))
+    task.run()
+    check(isinstance(got.get("d"), dict) and bool(got["d"].get("files")),
+          "后台任务返回详情（%d 条）" % len((got.get("d") or {}).get("files") or []))
+
+    # ---- 3. 点行展开 / 再点收起 ----
+    path = str(row.get("path") or "")
+    hist._toggle(path)
+    wait_until(lambda: path in hist._detail_cache, 6000)
+    panel = hist._detail_w.get(path)
+    # 页面可能还没切到前台，isVisible() 对所有子控件都是 False；
+    # 「展开」的语义是「这个控件没被自己藏起来」。
+    check(panel is not None and not panel.isHidden(), "点行后详情面板展开")
+    check(bool(hist._detail_cache.get(path)), "详情已读入缓存")
+    check(len(panel.findChildren(QWidget)) > 3, "面板里填了内容")
+    hist._toggle(path)
+    check(panel.isHidden(), "再点一次收起")
+    check(panel.property("collapsed") is True, "收起状态打了 collapsed 标记")
+
+    # ---- 4. 刷新后不被 fit_scroll_content 重新摊开 ----
+    hist._fill()
+    app.processEvents()
+    panel2 = hist._detail_w.get(path)
+    check(panel2 is not None and panel2.isHidden(),
+          "刷新列表后收起的面板仍是收起的")
+
+    # ---- 5. 展开态在刷新后保持 ----
+    hist._toggle(path)
+    wait_until(lambda: path in hist._detail_cache, 6000)
+    hist._fill()
+    app.processEvents()
+    panel3 = hist._detail_w.get(path)
+    check(panel3 is not None and not panel3.isHidden(),
+          "刷新列表后展开的面板仍是展开的")
+
+
+main()
+print()
+print("全部通过" if not FAILS else ("失败 %d 项" % len(FAILS)))
+sys.exit(1 if FAILS else 0)

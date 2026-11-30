@@ -12,13 +12,14 @@ import os
 from typing import List
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QMessageBox, QPushButton, QSizePolicy, QWidget
+from PySide6.QtWidgets import (QFrame, QLabel, QMessageBox, QPushButton, QSizePolicy,
+                               QWidget)
 
 from adapters import engine_adapter as A
 from adapters import extract_adapter as EA
-from ui.base import (C, F, Badge, Button, Card, Elided, Label, NoticeBar, PageHead, Strip,
-                     fit_scroll_content, grid_row, hbox, hline, scroll_area,
-                     svg_pixmap, vbox)
+from ui.base import (C, F, Badge, Button, Card, Clickable, Elided, Label, NoticeBar,
+                     PageHead, Strip, fit_scroll_content, grid_row, hbox, hline,
+                     scroll_area, svg_pixmap, vbox)
 from ui.pages.workspace import Item
 from workers import task_workers as W
 
@@ -27,12 +28,23 @@ class HistoryPage(QWidget):
 
     status_message = Signal(str)
 
+    # 详情面板最多列多少条文件：一份提取日志可能上万条，全铺上去界面就废了。
+    MAX_FILES = 300
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Root")
         self._root = ""            # 空 = 看全部目录的日志
         self._rows: List[dict] = []
         self.runner = W.TaskRunner(self, max_threads=1)
+        # 展开状态：按日志路径记，刷新列表后仍保持展开的那几条
+        self._open: set = set()
+        self._detail_cache: dict = {}   # path -> 已读到的详情（不重复读盘）
+        self._detail_w: dict = {}       # path -> 当前挂在界面上的详情面板
+        self._chev: dict = {}           # path -> 行首的箭头标签
+        # 详情读取走独立线程池：列表刷新（reload）会占住主 runner，
+        # 共用的话「点开一行」得排队等一整次日志扫描才响应。
+        self.detail_runner = W.TaskRunner(self, max_threads=2)
 
         outer = vbox(self, (20, 18, 20, 12), 12)
         refresh = Button("刷新", "refresh")
@@ -77,11 +89,13 @@ class HistoryPage(QWidget):
 
         card = Card()
         lay = vbox(card, 0, 0)
-        lay.addWidget(grid_row([Item(("执行时间", 150)), Item(("类型", 76)),
+        # 列宽只有「目标目录」是 1fr，其余全部定宽。两个 1fr 会让剩余空间
+        # 被对半分，结果列后面拖出一大片空白（就是我们一开始看到的怪样子）。
+        lay.addWidget(grid_row([Item(("", 24)), Item(("执行时间", 150)), Item(("类型", 76)),
                                 Item("目标目录"),
-                                Item(("数量", 80), align_right=True), Item("结果"),
-                                Item(("日志状态", 200)),
-                                Item(("操作", 110), align_right=True)],
+                                Item(("数量", 80), align_right=True), Item(("结果", 150)),
+                                Item(("日志文件", 200)),
+                                Item(("操作", 90), align_right=True)],
                                36, pad=(0, 14), holder=Strip(C["s1"])))
         lay.addWidget(hline())
         self.body = QWidget()
@@ -165,8 +179,10 @@ class HistoryPage(QWidget):
             w = item.widget()
             if w is not None:
                 w.deleteLater()
+        self._detail_w = {}
+        self._chev = {}
         for row in self._rows:
-            self.body_lay.addWidget(self._row(row))
+            self.body_lay.addWidget(self._block(row))
         fit_scroll_content(self.body_scroll)
         if not self._rows:
             tip = Label("还没有执行记录；执行一次重命名或文件提取后会出现在这里。"
@@ -188,14 +204,51 @@ class HistoryPage(QWidget):
             % (len(self._rows), n_ren, n_ext))
         self.foot_right.setText("Name_backup 与 Extract/Rollback_Log")
 
+    # ---------------- 行 + 可展开详情 ----------------
+    def _block(self, row) -> QWidget:
+        """一条记录 = 一行可点击的摘要 + 一个默认收起的详情面板。
+
+        用容器包住两者，点击行只切容器里那块面板的可见性，滚动区里始终只有
+        「条数」这么多个顶层控件，不会因为展开而重建整个列表。
+        """
+        path = str(row.get("path") or "")
+        box = QWidget()
+        bl = vbox(box, 0, 0)
+        bl.addWidget(self._row(row))
+        panel = self._detail_panel(path)
+        open_now = path in self._open
+        # collapsed 属性是给 fit_scroll_content 看的：它会把滚动区里所有
+        # 「因为还没显示过而 isHidden」的控件统一 show 一遍，收起的详情面板
+        # 必须能被它认出来跳过，否则刷新一次抽屉就自己弹开了。
+        panel.setProperty("collapsed", not open_now)
+        panel.setVisible(open_now)
+        bl.addWidget(panel)
+        self._detail_w[path] = panel
+        return box
+
     def _row(self, row):
         is_extract = row.get("record_type") == "extract"
         pairs = row.get("pairs") or []
-        w = QWidget()
+        path = str(row.get("path") or "")
+
+        # 行本身是 Clickable（左键 = 展开 / 收起），里面的「撤销」是独立按钮，
+        # 点它不会冒泡成展开 —— 撤销是破坏性动作，不该跟浏览混在一次点击里。
+        w = Clickable()
         w.setObjectName("LRow")
         w.setAttribute(Qt.WA_StyledBackground, True)
-        w.setFixedHeight(62)
-        lay = hbox(w, (14, 0, 14, 0), 0)
+        w.setFixedHeight(52)
+        w.setToolTip("点击查看这份日志的详情")
+        w.clicked.connect(lambda p=path: self._toggle(p))
+        lay = hbox(w, (14, 4, 14, 4), 0)
+
+        # 展开箭头：收起时朝右，展开时朝下
+        chev = QLabel()
+        chev.setFixedSize(24, 24)
+        chev.setAlignment(Qt.AlignCenter)
+        chev.setPixmap(svg_pixmap("down" if path in self._open else "right", C["t3"], 13))
+        chev.setStyleSheet("background: transparent;")
+        self._chev[path] = chev
+        lay.addWidget(chev, 0, Qt.AlignVCenter)
 
         when = Label(str(row.get("time") or "未记录"), 12, 400, C["t1"])
         when.setFixedWidth(150)
@@ -203,15 +256,14 @@ class HistoryPage(QWidget):
         kind = Badge("文件提取" if is_extract else "文件重命名",
                      "info" if is_extract else "muted")
         kind.setFixedWidth(76)
+        kind.setAlignment(Qt.AlignCenter)
         # 目标目录：日志现在全存在一个文件夹里，这一列必须看得出是哪个目录
         root = str(row.get("root") or "")
         target = Elided(root, 12, 400, C["t1"])
         target.setToolTip(root)
         target.setMinimumWidth(0)
-        # 目标目录是表头里的 1fr 列。QLabel 默认 Preferred 只肯拿 sizeHint
-        # 那么宽，于是「路径短的行」停在自身宽度、「路径长的行」才被压缩，
-        # 每行分到的剩余宽度都不一样 → 后面的「数量/结果/日志状态/操作」
-        # 逐行右移，长路径那行最明显。改 Ignored 让这列真正按栅格分配。
+        # 唯一的 1fr 列。QLabel 默认 Preferred 只肯拿 sizeHint 那么宽，短路径
+        # 的行就停在自身宽度、后面的列跟着左移；改 Ignored 才真正按栅格分配。
         target.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
         count = Label("%d 项" % (row.get("count") or 0), 12, 400, C["t2"])
@@ -219,20 +271,20 @@ class HistoryPage(QWidget):
         count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         count.setContentsMargins(0, 0, 10, 0)
 
-        res_w = QWidget()
-        # 结果列同理（同样是 1fr）：默认策略下它会按「提取完成」的字宽把整行
-        # 撑开，把右边的「日志状态 / 操作」顶出去。
-        res_w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        rl = hbox(res_w, (8, 0, 0, 0), 0)
-        rl.addWidget(self._result(row))
-        rl.addStretch(1)
+        res = self._result(row)
+        res.setFixedWidth(150)
+        res.setContentsMargins(0, 0, 10, 0)
 
         log = Elided(str(row.get("name") or ""), 11, 400, C["t2"])
         log.setFixedWidth(200)
-        log.setToolTip("日志文件：%s" % row.get("path", ""))
+        log.setToolTip("日志文件：%s" % path)
+        # 定宽单元格必须保留默认的 Preferred 策略：换成 Ignored 后 QWidgetItem
+        # 的 sizeHint 在这一维会变成 0，布局按 0 分配完再被 min/max 夹回 200，
+        # 结果是这一列「不占位但占地方」，右边两列整片重叠 —— 前面那个大空隙
+        # 就是这么来的。Ignored 只给唯一那条 1fr 列用。
 
         act_w = QWidget()
-        act_w.setFixedWidth(110)
+        act_w.setFixedWidth(90)
         al = hbox(act_w, 0, 0)
         al.addStretch(1)
         # 提取日志已撤销 / 重命名日志无 pairs → 不显示撤销按钮
@@ -252,9 +304,164 @@ class HistoryPage(QWidget):
         lay.addWidget(kind, 0, Qt.AlignVCenter)
         lay.addWidget(target, 1)
         lay.addWidget(count, 0)
-        lay.addWidget(res_w, 1)
+        lay.addWidget(res, 0)
         lay.addWidget(log, 0)
         lay.addWidget(act_w, 0)
+        return w
+
+    def _detail_panel(self, path) -> QWidget:
+        """详情面板骨架：先放「正在读取」，读到后由 _detail_done 填充内容。"""
+        panel = QWidget()
+        panel.setObjectName("DetailPanel")
+        panel.setAttribute(Qt.WA_StyledBackground, True)
+        lay = vbox(panel, (38, 8, 16, 12), 6)
+        tip = Label("正在读取日志…" if path else "这条记录没有日志文件路径", 11, 400, C["t3"])
+        lay.addWidget(tip)
+        panel.setProperty("loaded", False)
+        return panel
+
+    def _toggle(self, path: str):
+        if not path:
+            return
+        panel = self._detail_w.get(path)
+        if panel is None:
+            return
+        # 用 isHidden() 而不是 isVisible()：页面没切到前台时，isVisible()
+        # 对所有子控件都是 False，会让人以为「一直是收起的」，点一下反而收起。
+        # isHidden() 只看这个控件自己有没有被显式藏起来。
+        opening = panel.isHidden()
+        panel.setProperty("collapsed", not opening)
+        panel.setVisible(opening)
+        if opening:
+            self._open.add(path)
+            if not panel.property("loaded"):
+                self._load_detail(path, panel)
+        else:
+            self._open.discard(path)
+        chev = self._chev.get(path)
+        if chev is not None:
+            chev.setPixmap(svg_pixmap("down" if opening else "right", C["t3"], 13))
+        fit_scroll_content(self.body_scroll)
+
+    def _load_detail(self, path: str, panel: QWidget):
+        row = next((r for r in self._rows if str(r.get("path") or "") == path), {})
+        cached = self._detail_cache.get(path)
+        if cached is not None:
+            self._fill_detail(panel, cached)
+            return
+        task = W.history_detail_task(row)
+        task.signals.done.connect(
+            lambda data, p=path, w=panel: self._detail_done(p, w, data))
+        task.signals.failed.connect(
+            lambda msg, w=panel: self._detail_failed(w, msg))
+        # 详情读取走自己的池子：列表刷新（reload）会把主 runner 占满，
+        # 这里再排队会让「点开没反应」。独立池子互不阻塞。
+        self.detail_runner.submit(task)
+
+    def _detail_done(self, path: str, panel: QWidget, data):
+        if not isinstance(data, dict):
+            self._detail_failed(panel, "日志内容无法解析")
+            return
+        self._detail_cache[path] = data
+        self._fill_detail(panel, data)
+
+    def _detail_failed(self, panel: QWidget, message):
+        self._clear_layout(panel.layout())
+        lab = Label("读不出这份日志：%s" % message, 11, 400, C["err"])
+        lab.setWordWrap(True)
+        panel.layout().addWidget(lab)
+        panel.setProperty("loaded", True)
+        fit_scroll_content(self.body_scroll)
+
+    @staticmethod
+    def _clear_layout(lay):
+        while lay.count():
+            item = lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+    def _fill_detail(self, panel: QWidget, data: dict):
+        lay = panel.layout()
+        self._clear_layout(lay)
+        files = data.get("files") or []
+        dirs = data.get("dirs") or []
+        errors = data.get("errors") or []
+
+        # 顶部：日志元信息（文件数 / 类型 / schema / 路径），一行读完
+        meta = " · ".join(x for x in (
+            "%s %s" % (data.get("app") or "FileCat", data.get("version") or ""),
+            "schema %s" % data.get("schema") if data.get("schema") else "",
+            "%d 个文件" % len(files),
+            "%d 个目录" % len(dirs) if dirs else "",
+            "%d 条错误" % len(errors) if errors else "",
+            data.get("conflict") or "",
+            "试运行" if data.get("dry_run") else "",
+        ) if str(x).strip())
+        head = Elided(meta, 11, 400, C["t3"])
+        head.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(head)
+
+        path_lab = Elided("日志文件：%s" % (data.get("path") or ""), 11, 400, C["t4"])
+        path_lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(path_lab)
+
+        if not files:
+            lay.addWidget(Label("这份日志里没有文件条目（空计划或已全部撤销）。",
+                                11, 400, C["t3"]))
+        else:
+            # 表内最多列 MAX_FILES 条：一份日志能有上万条，全铺上去会把界面
+            # 拖死；超出部分明确写出总数，并提示用「打开日志目录」看原文件。
+            shown = files[:self.MAX_FILES]
+            grid = QWidget()
+            gl = vbox(grid, 0, 0)
+            for it in shown:
+                gl.addWidget(self._detail_line(it))
+            lay.addWidget(grid)
+            if len(files) > len(shown):
+                lay.addWidget(Label("… 其余 %d 条未列出（点「打开日志目录」看完整 JSON）"
+                                    % (len(files) - len(shown)), 11, 400, C["t3"]))
+        if dirs:
+            lay.addWidget(Label("清理的空目录 %d 个（撤销时会一并恢复）" % len(dirs),
+                                11, 400, C["t3"]))
+        for err in errors[:5]:
+            lab = Label("· %s" % err, 11, 400, C["err"])
+            lab.setWordWrap(True)
+            lay.addWidget(lab)
+        panel.setProperty("loaded", True)
+        for child in panel.findChildren(QWidget):
+            if child.isHidden():
+                child.show()
+        fit_scroll_content(self.body_scroll)
+
+    def _detail_line(self, item) -> QWidget:
+        """一条文件条目：原名 → 新名（+ 状态 / 大小）。"""
+        w = QWidget()
+        w.setObjectName("DetailLine")
+        lay = hbox(w, (0, 2, 0, 2), 8)
+        src = str(item.get("from") or "")
+        dst = str(item.get("to") or "")
+        arrow = Label("→", 11, 400, C["t4"])
+        arrow.setFixedWidth(14)
+        left = Elided(os.path.basename(src) or src, 11, 400, C["t2"])
+        left.setToolTip(src)
+        left.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        right = Elided(os.path.basename(dst) or dst, 11, 400, C["t1"])
+        right.setToolTip(dst)
+        right.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        size = int(item.get("size") or 0)
+        tail_bits = []
+        if size:
+            tail_bits.append(EA.human_size(size))
+        if item.get("overwritten"):
+            tail_bits.append("已覆盖")
+        tail = Label(" · ".join(tail_bits), 11, 400, C["t3"])
+        tail.setFixedWidth(110)
+        tail.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        lay.addWidget(left, 1)
+        lay.addWidget(arrow, 0)
+        lay.addWidget(right, 1)
+        lay.addWidget(tail, 0)
         return w
 
     @staticmethod
@@ -396,3 +603,4 @@ class HistoryPage(QWidget):
 
     def shutdown(self):
         self.runner.wait(2000)
+        self.detail_runner.wait(2000)

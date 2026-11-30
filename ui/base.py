@@ -630,7 +630,9 @@ def fit_scroll_content(area):
     # 新加入的行在第一次 show 之前 isHidden() 为真，布局会把它们当不存在
     # （sizeHint 全是 0），量出来的内容高度就是错的。先显式显示一遍。
     for child in w.findChildren(QWidget):
-        if child.isHidden():
+        # 故意收起的控件（可展开行的详情面板）用 collapsed 属性标出来：
+        # 这里不能替它 show，否则每次刷新列表都会把用户收起来的详情重新摊开。
+        if child.isHidden() and not child.property("collapsed"):
             child.show()
     need = max(w.minimumSizeHint().height(), w.sizeHint().height())
     vp_h = area.viewport().height()

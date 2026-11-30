@@ -867,6 +867,83 @@ def backup_dir() -> str:
     return C.log_dir("")
 
 
+def history_log_detail(row: dict, progress=None) -> dict:
+    """读一份执行日志的全文，摊平成界面「详情」面板要的字段。
+
+    两类日志的 schema 完全不同（重命名 = pairs[old,new]；文件提取 = entries
+    [source,target,size,status,renamed,overwritten] + cleaned_dirs + errors），
+    在这里统一，界面就不用知道任何一侧的结构 —— ui 层只认这个函数的返回值：
+        {type, path, time, root, kind/mode, schema, app, version, note,
+         result/state, files: [{from, to, size, status, message}],
+         dirs: [...], errors: [...], extra: {…}}
+    读不出来抛异常，由调用的后台任务转成 failed 信号。
+    """
+    path = str(row.get("path") or "")
+    if not path:
+        raise ValueError("这条记录没有日志文件路径")
+    is_extract = row.get("record_type") == "extract"
+    out: dict = {
+        "type": "extract" if is_extract else "rename",
+        "path": path,
+        "files": [],
+        "dirs": [],
+        "errors": [],
+        "extra": {},
+    }
+    if is_extract:
+        from adapters import extract_adapter as EA
+        data = EA.read_log(path) or {}
+        entries = data.get("entries") or []
+        for e in entries:
+            e = dict(e)
+            out["files"].append({
+                "from": str(e.get("source") or ""),
+                "to": str(e.get("target") or ""),
+                "size": int(e.get("size") or 0),
+                "status": str(e.get("status") or ""),
+                "message": str(e.get("message") or ""),
+                "renamed": bool(e.get("renamed")),
+                "overwritten": bool(e.get("overwritten")),
+            })
+        out["dirs"] = [str(d.get("path") or "") for d in (data.get("cleaned_dirs") or [])]
+        out["errors"] = [str(x) for x in (data.get("errors") or [])]
+        out.update({
+            "time": str(data.get("time") or row.get("time") or ""),
+            "root": str(data.get("root") or row.get("root") or ""),
+            "kind": str(data.get("mode") or ""),
+            "schema": data.get("schema"),
+            "app": str(data.get("app") or ""),
+            "result": str(data.get("result") or ""),
+            "state": str(data.get("state") or ""),
+            "dry_run": bool(data.get("dry_run")),
+            "conflict": str(data.get("conflict") or ""),
+            "note": str(data.get("note") or ""),
+            "version": "",
+        })
+    else:
+        data = C.load_log(path) or {}
+        for pair in C.log_pairs(data) or []:
+            old, new = (pair if isinstance(pair, (tuple, list)) else ("", ""))
+            out["files"].append({"from": str(old), "to": str(new), "size": 0,
+                                 "status": "", "message": "", "renamed": True,
+                                 "overwritten": False})
+        out.update({
+            "time": str(data.get("time") or row.get("time") or ""),
+            "root": str(data.get("root") or row.get("root") or ""),
+            "kind": str(data.get("kind") or ""),
+            "schema": data.get("schema"),
+            "app": str(data.get("app") or ""),
+            "result": "",
+            "state": "",
+            "dry_run": False,
+            "conflict": "",
+            "note": str(data.get("note") or ""),
+            "version": str(data.get("version") or ""),
+        })
+        out["extra"] = {"summary": data.get("summary") or {}, "exec": data.get("exec") or {}}
+    return out
+
+
 # --------------------------------------------------------------------------- #
 # LLM
 # --------------------------------------------------------------------------- #

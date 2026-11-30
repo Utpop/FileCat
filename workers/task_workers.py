@@ -205,6 +205,15 @@ def history_all_task(root: str) -> BaseTask:
     return BaseTask(_read)
 
 
+def history_detail_task(row: dict) -> BaseTask:
+    """读一份执行日志的全文（展开某条记录时用）。
+
+    读盘 + 反序列化放在后台：日志可能上千条 entries，主线程同步读会卡一下。
+    """
+    from adapters import engine_adapter as A
+    return BaseTask(A.history_log_detail, dict(row or {}))
+
+
 def history_extract_undo_task(log_path: str = "") -> BaseTask:
     """撤销某一份文件提取日志（走提取 Adapter，与重命名撤销隔离）。"""
     from adapters import extract_adapter as EA
