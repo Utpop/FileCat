@@ -13,7 +13,7 @@ from typing import List, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QDialog, QInputDialog, QMessageBox, QPushButton,
-                                QWidget)
+                                QSizePolicy, QWidget)
 
 from adapters import engine_adapter as A
 from ui import prefs
@@ -199,6 +199,9 @@ class PresetDialog(QDialog):
         num.setContentsMargins(0, 0, 12, 0)
         note = Elided(row["note"], 12, 400, C["err"] if row["kind"] == "bad" else C["t2"])
         note.setContentsMargins(8, 0, 0, 0)
+        # 「说明」是表头里的 1fr 列。不给 Ignored 的话它按每一行自己的字宽
+        # 去分剩余空间，长说明那种行会把后面的操作列推得跟表头对不上。
+        note.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
         bind = dict(row)
         bind.update({"apply": lambda: self._apply(row),

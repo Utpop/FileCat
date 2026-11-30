@@ -12,7 +12,7 @@ import os
 from typing import List
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QMessageBox, QPushButton, QWidget
+from PySide6.QtWidgets import QFrame, QMessageBox, QPushButton, QSizePolicy, QWidget
 
 from adapters import engine_adapter as A
 from adapters import extract_adapter as EA
@@ -208,6 +208,11 @@ class HistoryPage(QWidget):
         target = Elided(root, 12, 400, C["t1"])
         target.setToolTip(root)
         target.setMinimumWidth(0)
+        # 目标目录是表头里的 1fr 列。QLabel 默认 Preferred 只肯拿 sizeHint
+        # 那么宽，于是「路径短的行」停在自身宽度、「路径长的行」才被压缩，
+        # 每行分到的剩余宽度都不一样 → 后面的「数量/结果/日志状态/操作」
+        # 逐行右移，长路径那行最明显。改 Ignored 让这列真正按栅格分配。
+        target.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
         count = Label("%d 项" % (row.get("count") or 0), 12, 400, C["t2"])
         count.setFixedWidth(80)
@@ -215,6 +220,9 @@ class HistoryPage(QWidget):
         count.setContentsMargins(0, 0, 10, 0)
 
         res_w = QWidget()
+        # 结果列同理（同样是 1fr）：默认策略下它会按「提取完成」的字宽把整行
+        # 撑开，把右边的「日志状态 / 操作」顶出去。
+        res_w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         rl = hbox(res_w, (8, 0, 0, 0), 0)
         rl.addWidget(self._result(row))
         rl.addStretch(1)
