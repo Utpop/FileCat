@@ -360,7 +360,7 @@ def pack_zip(exe: str) -> str:
             "   说明当前账号的 %%TEMP%% 不可写。把 TEMP / TMP 指到可写目录再启动即可\r\n"
             "   （命令行：set TEMP=%%LOCALAPPDATA%%\\Temp 然后重新双击）。\r\n"
             "3. 命令行用法（在解压目录里打开终端）：\r\n"
-            "     %s.exe rules                 列出全部 28 种规则\r\n"
+            "     %s.exe rules                 列出全部 24 种规则\r\n"
             "     %s.exe presets               列出内置预设\r\n"
             "     %s.exe preview <目录> --rule \"template={n}\" --width 3\r\n"
             "     %s.exe rename  <目录> --rule \"replace=_:- \" --apply\r\n"

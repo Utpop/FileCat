@@ -514,7 +514,7 @@ pub fn attach(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = shim::new_submodule(py, parent, "rules")?;
     m.add(
         "__doc__",
-        "规则链（Rust 实现）：28 种规则、替换串解析、序列化与命令行写法。",
+        "规则链（Rust 实现）：24 种规则、替换串解析、序列化与命令行写法。",
     )?;
 
     // ---- 规则类型表：list[(kind, 中文名, 参数提示 dict, 说明)] ----

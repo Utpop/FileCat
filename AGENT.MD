@@ -157,6 +157,7 @@ _apply_done()     :2117  报结果 + stale=True + _refresh_preview()/_refresh_su
 | 加一个页面 | `ui/pages/<name>.py` + `window.py` 的 `NAV`/`stack`/`_wire`/`_goto` | 否 | `status_message` 信号接状态栏；`_goto` 里的 reload 分支 |
 | 预览表加列 | `workspace.py`：`cols`、`_preview_rows`、`paintEvent`、`_tooltip_at`；必要时 `ui/base.py:grid_row` | 否 | 表头与自绘列几何同源，勿另算一套 |
 | 加一条规则类型 | `crates/namecat-core/src/rules.rs` → `py_rules.rs` 导出 → `engine_adapter.py` 的 `KIND_FIELDS` / `KIND_FLAGS` / `RULE_GROUPS` / `DEFAULTS` / `rule_problems()` / `rule_advisories()`；必要时 CLI 别名、内置预设 | **是** | 同步 `verify/engine_symbols.json`（若新增公开符号）、`README.md` 规则数、`ui/pages/workspace.py` 的属性渲染分支 |
+| 规则种类合并 / 去重 | `core/rules.rs` 的 `RULE_KINDS` + `transform()` + `normalize()`；`engine_adapter.py` 的 `KIND_FIELDS` / `KIND_FLAGS` / `RULE_GROUPS` / `DEFAULTS` | **是** | 3.0.2 起：四种切取并成 `cut`（a=keep/remove，b=分隔符，c=after/before）、前后缀并进 `insert`、新增 `ext_fix`。旧 kind 必须在 `normalize()` 里连同**参数位**一起迁移，CLI 旧写法在 `parse_cli_rule()` 里翻译（不能只靠 `CLI_ALIASES`，那张表不改参数）。回归闸门：`verify/rules_chain_smoke.py` |
 | 规则属性面板字段 | `workspace.py:_refresh_props / _number_props / _flag_props / _advisory_label` | 否 | 编号规则的 `extras.*` 字段走 `A.get_field/set_field`；「锚点字符」写的是 `rule.charset` |
 | 扫描过滤 / 排序档 | `core/scan.rs` + `py_scan.rs` + `FormState.scan_options/apply_scan_dict` + `AdvancedDialog` + `engine/cli.py` 的 `--sort` | **是** | 排序影响发号顺序；`SORT_MODES` 十档，预设里显式存的不受默认值变更影响 |
 | 算名 / 校验语义 | `core/plan.rs`、`validate.rs`、`names.rs` + `py_plan.rs` | **是** | 行为对齐现有实现（含 Python `str.title()` 怪癖），非法正则原样返回 |

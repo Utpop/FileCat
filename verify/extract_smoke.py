@@ -112,7 +112,7 @@ def main():
     logs2 = X.list_logs(program)
     check(logs2[0]["state"] == "undone", "日志标记已撤销")
     # 原引擎仍然可用（新旧隔离）
-    check(len(R.RULE_KINDS) == 28, "原重命名引擎 28 条规则未受影响")
+    check(len(R.RULE_KINDS) == 24, "重命名引擎 24 条规则（切取已合并）")
 
     shutil.rmtree(base, ignore_errors=True)
     return 1 if FAILS else 0

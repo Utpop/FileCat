@@ -121,7 +121,8 @@ CHAIN_RULES = {
 
 def test_rules_unit():
     case("A1 规则类型表完整")
-    eq(len(R.RULE_KINDS), 28, "28 种规则（编号 / 序列化 / 模板…）")
+    # 28 → 24：四条切取规则并成 cut、前后缀并进 insert、新增 ext_fix
+    eq(len(R.RULE_KINDS), 24, "24 种规则（切取已合并、新增扩展名纠错）")
     ok(len(set(R.RULE_KIND_IDS)) == len(R.RULE_KIND_IDS), "类型名无重复")
     ok(all(k in R.RULE_KIND_IDS for k in
            ("insert", "delete", "replace", "regex", "case", "template", "number")),
@@ -145,18 +146,32 @@ def test_rules_unit():
     eq(R.transform(R.make_rule("remove_chars", "-_"), "a-b_c.txt"), "abc.txt")
     eq(R.transform(R.make_rule("replace", "a", "b"), "banana"), "bbnbnb")
 
-    case("A5 keep/remove before/after（BatchRenamer 语义）")
-    rule = R.make_rule("keep_after", "-")
-    eq(R.transform(rule, "a-b-c"), "b-c", "keep_after 第一次")
-    eq(R.transform(R.make_rule("keep_after", "-", occurrence=-1), "a-b-c"), "c", "最后一次")
-    eq(R.transform(R.make_rule("keep_before", "-"), "a-b-c"), "a")
-    eq(R.transform(R.make_rule("remove_after", "-"), "a-b-c"), "a")
-    eq(R.transform(R.make_rule("remove_before", "-"), "a-b-c"), "b-c")
-    eq(R.transform(R.make_rule("keep_after", "!"), "abc"), "abc", "找不到分隔符原样返回")
+    case("A5 按分隔符切取（cut 一条规则覆盖四个旧方向）")
+    eq(R.transform(R.make_rule("cut", "keep", "-", "after"), "a-b-c"), "b-c", "keep+after")
+    eq(R.transform(R.make_rule("cut", "keep", "-", "after", occurrence=-1), "a-b-c"), "c", "最后一次")
+    eq(R.transform(R.make_rule("cut", "keep", "-", "before"), "a-b-c"), "a", "keep+before")
+    eq(R.transform(R.make_rule("cut", "remove", "-", "after"), "a-b-c"), "a", "remove+after")
+    eq(R.transform(R.make_rule("cut", "remove", "-", "before"), "a-b-c"), "b-c", "remove+before")
+    eq(R.transform(R.make_rule("cut", "keep", "!", "after"), "abc"), "abc", "找不到分隔符原样返回")
+    rule_keep_sep = R.make_rule("cut", "remove", "-", "after")
+    rule_keep_sep.keep_sep = True
+    eq(R.transform(rule_keep_sep, "a-b-c"), "a-", "keep_sep 保留分隔符")
+
+    case("A5b 旧 kind 迁移到 cut / insert（旧预设不能变味）")
+    eq(R.normalize(R.Rule(kind="keep_after", a="-")).kind, "cut", "keep_after → cut")
+    migrated = R.normalize(R.Rule(kind="remove_before", a="-"))
+    eq((migrated.a, migrated.b, migrated.c), ("remove", "-", "before"),
+       "参数从 a 搬到 b，方向进 c")
+    eq(R.transform(migrated, "a-b-c"), "b-c", "迁移后结果与旧 remove_before 一致")
+    eq(R.normalize(R.Rule(kind="prefix", a="P_")).kind, "insert", "prefix → insert")
+    eq(R.transform(R.normalize(R.Rule(kind="prefix", a="A_")), "b.txt"), "A_b.txt",
+       "旧 prefix 结果不变")
+    eq(R.transform(R.normalize(R.Rule(kind="suffix", a="_x")), "b.txt"), "b.txt_x",
+       "旧 suffix 结果不变")
 
     case("A6 空字符时的对半兜底（BatchRenamer 老行为）")
-    eq(R.transform(R.make_rule("keep_after", ""), "abcdef"), "abc")
-    eq(R.transform(R.make_rule("remove_after", ""), "abcdef"), "abc")
+    eq(R.transform(R.make_rule("cut", "keep", "", "after"), "abcdef"), "abc")
+    eq(R.transform(R.make_rule("cut", "remove", "", "after"), "abcdef"), "abc")
 
     case("A7 正则替换与非法正则")
     eq(R.transform(R.make_rule("regex", r"(\d+)", r"<\1>"), "a12b3"), "a<12>b<3>")
@@ -199,8 +214,11 @@ def test_rules_unit():
     eq(R.apply_rule(rule, "abcd"), "aBCd")
 
     case("A14 规则别名（旧命令行写法）")
-    eq(R.parse_cli_rule("remove-after=-").kind, "remove_after")
-    eq(R.parse_cli_rule("keep-before=_").kind, "keep_before")
+    eq(R.parse_cli_rule("remove-after=-").kind, "cut")
+    eq(R.parse_cli_rule("keep-before=_").kind, "cut")
+    eq(R.parse_cli_rule("keep-before=_").b, "_", "旧写法的分隔符落到 cut 的 b")
+    eq(R.parse_cli_rule("prefix=P_").kind, "insert", "prefix → insert")
+    eq(R.transform(R.parse_cli_rule("prefix=P_"), "a.txt"), "P_a.txt", "旧 prefix 结果不变")
     eq(R.parse_cli_rule("remove-char=-_").kind, "remove_chars")
     eq(R.parse_cli_rule("lower").kind, "case")
     eq(R.parse_cli_rule("lower").a, "lower")
@@ -210,7 +228,7 @@ def test_rules_unit():
 
     case("A15 命令行后缀选项")
     r = R.parse_cli_rule("remove-after=-;occ=-1")
-    eq(r.occurrence, -1)
+    eq((r.kind, r.occurrence, r.b), ("cut", -1, "-"), "翻译成 cut 的同时选项不丢")
     r = R.parse_cli_rule("case=upper;sel=after;sep=._")
     eq((r.selector, r.charset), ("after", "._"))
 

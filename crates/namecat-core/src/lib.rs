@@ -10,6 +10,7 @@ pub mod consts;
 pub mod context;
 pub mod error;
 pub mod ctx;
+pub mod filetype;
 pub mod http;
 pub mod llm;
 pub mod logs;

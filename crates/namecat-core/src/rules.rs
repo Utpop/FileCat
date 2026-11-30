@@ -38,7 +38,8 @@ const A: &str = "a";
 const B: &str = "b";
 const C: &str = "c";
 
-/// 28 种规则。与 `engine/rules.py:RULE_KINDS` 逐条对应，文案一个字都别改
+/// 24 种规则。切取四条已并成 cut、前后缀已并进 insert、新增 ext_fix；
+/// 旧 kind 由 normalize() 迁移，旧预设与旧命令行不受影响。
 /// （`--list-rules` 与界面提示直接用它）。
 pub const RULE_KINDS: &[RuleKind] = &[
     RuleKind {
@@ -75,41 +76,19 @@ pub const RULE_KINDS: &[RuleKind] = &[
         params: &[(A, "正则表达式"), (B, "替换为（\\1 或 {name} 引用）"), (C, "")],
         note: "非法正则原样返回，不抛异常",
     },
+    // 四条「只保留 / 删除 某字符之前 / 之后」原本是四个独立规则，实际只是
+    // 「保留还是删除」×「之前还是之后」两个轴的四种组合：同一套 cut_index 逻辑
+    // 抄了四遍，参数面板也长得一模一样。现在并成一条，轴交给参数选。
     RuleKind {
-        id: "keep_after",
-        text: "只保留某字符之后",
-        params: &[(A, "分隔符"), (B, ""), (C, "")],
-        note: "",
-    },
-    RuleKind {
-        id: "keep_before",
-        text: "只保留某字符之前",
-        params: &[(A, "分隔符"), (B, ""), (C, "")],
-        note: "留空则按长度对半截断（与另外三条切取规则一致）",
-    },
-    RuleKind {
-        id: "remove_after",
-        text: "删除某字符之后",
-        params: &[(A, "分隔符"), (B, ""), (C, "")],
-        note: "keep_sep=1 时连同分隔符保留",
-    },
-    RuleKind {
-        id: "remove_before",
-        text: "删除某字符之前",
-        params: &[(A, "分隔符"), (B, ""), (C, "")],
-        note: "",
-    },
-    RuleKind {
-        id: "prefix",
-        text: "添加前缀",
-        params: &[(A, "前缀"), (B, ""), (C, "")],
-        note: "",
-    },
-    RuleKind {
-        id: "suffix",
-        text: "添加后缀",
-        params: &[(A, "后缀"), (B, ""), (C, "")],
-        note: "文件加在扩展名之前",
+        id: "cut",
+        text: "按分隔符切取",
+        params: &[
+            (A, "keep/remove（保留还是删除）"),
+            (B, "分隔符"),
+            (C, "after/before（切哪一边）"),
+        ],
+        note: "keep+after=只保留其后，remove+before=删除其前；分隔符留空则按长度对半截断；\
+               keep_sep=1 时连同分隔符一起保留",
     },
     RuleKind {
         id: "case",
@@ -221,6 +200,14 @@ pub const RULE_KINDS: &[RuleKind] = &[
         note: "默认取文件修改时间",
     },
     RuleKind {
+        id: "ext_fix",
+        text: "按真实类型改正扩展名",
+        params: &[(A, "识别不出时怎么办 keep/guess"), (B, ""), (C, "")],
+        note: "读文件头判断真实格式，只改「与内容明显不符」的扩展名：压缩包.jpg → 压缩包.zip，\
+               图片.txt → 图片.png；.docx/.apk 这类同属 zip 容器的正常后缀不会被误改，\
+               识别不出时按参数决定原样保留或兜底改成 .bin",
+    },
+    RuleKind {
         id: "extension",
         text: "扩展名",
         params: &[
@@ -242,14 +229,13 @@ pub const RULE_KINDS: &[RuleKind] = &[
 
 /// 未知规则种类时的兜底（`--list-rules` 的可用列表也用它）。
 pub const CLI_ALIASES: &[(&str, &str)] = &[
-    ("keep-after", "keep_after"), ("keep_after", "keep_after"),
-    ("keep-before", "keep_before"), ("keep_before", "keep_before"),
-    ("remove-after", "remove_after"), ("remove_after", "remove_after"),
-    ("remove-before", "remove_before"), ("remove_before", "remove_before"),
+    ("cut", "cut"),
     ("remove-char", "remove_chars"), ("remove-chars", "remove_chars"),
     ("remove_char", "remove_chars"), ("strip-chars", "remove_chars"),
     ("replace", "replace"), ("regex", "regex"), ("regexp", "regex"),
-    ("template", "template"), ("prefix", "prefix"), ("suffix", "suffix"),
+    ("template", "template"),
+    ("ext-fix", "ext_fix"), ("extfix", "ext_fix"), ("filetype", "ext_fix"),
+    ("insert", "insert"),
     ("lower", "case_lower"), ("upper", "case_upper"), ("title", "case_title"),
     ("case-sentence", "case_sentence"), ("sentence", "case_sentence"),
     ("trim", "trim"), ("insert", "insert"), ("delete", "delete"),
@@ -439,6 +425,34 @@ pub fn normalize(mut rule: Rule) -> Rule {
             kind = "case".to_string();
             rule.a = mode.to_string();
         }
+    }
+    // 旧配置里的四条切取规则 → cut。参数含义原样搬过去：
+    // keep_after(a=sep)  → cut(a=keep,   b=sep, c=after)
+    // keep_before(a=sep) → cut(a=keep,   b=sep, c=before)
+    // remove_after(a=sep)→ cut(a=remove, b=sep, c=after)
+    // remove_before(a=sep)→cut(a=remove, b=sep, c=before)
+    // 用户原来填的分隔符在 a，必须搬到 b，否则旧预设会静默变成"删掉前几个字符"。
+    if let Some((keep, side)) = match kind.as_str() {
+        "keep_after" => Some(("keep", "after")),
+        "keep_before" => Some(("keep", "before")),
+        "remove_after" => Some(("remove", "after")),
+        "remove_before" => Some(("remove", "before")),
+        _ => None,
+    } {
+        rule.c = side.to_string();
+        rule.b = rule.a.clone();
+        rule.a = keep.to_string();
+        kind = "cut".to_string();
+    }
+    // 「添加前缀 / 添加后缀」是 insert 的两种位置，本来是同一个操作的两份实现：
+    // insert(a=prefix, c=文字) 与 prefix(a=文字) 逐字等价。这里把旧规则翻译过去，
+    // 旧预设与旧命令行照旧得到同样的名字。
+    if kind == "prefix" || kind == "suffix" {
+        let payload = rule.a.clone();
+        rule.a = if kind == "prefix" { "prefix".to_string() } else { "suffix".to_string() };
+        rule.b = String::new();
+        rule.c = payload;
+        kind = "insert".to_string();
     }
     if !rule_kind_ids().contains(&kind.as_str()) {
         // 认不出来的 kind（手改过的预设/旧版本规则）：按"文本替换"兜底，
@@ -1192,6 +1206,15 @@ pub fn transform(
     let a = rule.a.as_str();
     let b = rule.b.as_str();
     let c = rule.c.as_str();
+    // cut 的两个轴。空值按最常用的组合兜底（keep + after），与旧规则默认等价。
+    let keep_side = match a.trim().to_lowercase().as_str() {
+        "remove" | "del" | "delete" | "去掉" | "删除" => "remove",
+        _ => "keep",
+    };
+    let side = match c.trim().to_lowercase().as_str() {
+        "before" | "left" | "之前" | "前" => "before",
+        _ => "after",
+    };
     match rule.kind.as_str() {
         "insert" => insert_text(text, a, b, c),
         "delete" => {
@@ -1251,50 +1274,27 @@ pub fn transform(
             }
             result.into_owned()
         }
-        "keep_after" => {
-            if a.is_empty() {
+        // 切取：四个旧规则（keep/remove × before/after）合并后的唯一实现。
+        // 旧 kind 在 normalize() 里已被翻译成 cut 的参数，所以这里只认 cut。
+        "cut" => {
+            if b.is_empty() {
+                // 分隔符留空 = 按长度对半截断。旧的四条规则在这种情况下统统返回前半，
+                // 这里保持一致：改语义会让用户已有的规则链产出不同的名字。
                 return tpl::split_half(text);
             }
-            let idx = tpl::cut_index(text, a, rule.occurrence);
+            let idx = tpl::cut_index(text, b, rule.occurrence);
             if idx < 0 {
+                // 找不到分隔符：原样返回，不做"猜一个位置"的处理
                 return text.to_string();
             }
-            chars_from(text, idx + 1)
+            let with_sep = rule.keep_sep || c == "1";
+            match (keep_side, side) {
+                ("keep", "before") => chars_take(text, if with_sep { idx + 1 } else { idx }),
+                ("keep", _) => chars_from(text, if with_sep { idx } else { idx + 1 }),
+                ("remove", "before") => chars_from(text, if with_sep { idx } else { idx + 1 }),
+                _ => chars_take(text, if with_sep { idx + 1 } else { idx }),
+            }
         }
-        "keep_before" => {
-            if a.is_empty() {
-                return tpl::split_half(text);
-            }
-            let idx = tpl::cut_index(text, a, rule.occurrence);
-            if idx < 0 {
-                return text.to_string();
-            }
-            chars_take(text, idx)
-        }
-        "remove_after" => {
-            if a.is_empty() {
-                return tpl::split_half(text);
-            }
-            let idx = tpl::cut_index(text, a, rule.occurrence);
-            if idx < 0 {
-                return text.to_string();
-            }
-            let keep = rule.keep_sep || c == "1";
-            chars_take(text, if keep { idx + 1 } else { idx })
-        }
-        "remove_before" => {
-            if a.is_empty() {
-                return tpl::split_half(text);
-            }
-            let idx = tpl::cut_index(text, a, rule.occurrence);
-            if idx < 0 {
-                return text.to_string();
-            }
-            let keep = rule.keep_sep || c == "1";
-            chars_from(text, if keep { idx } else { idx + 1 })
-        }
-        "prefix" => format!("{a}{text}"),
-        "suffix" => format!("{text}{a}"),
         "case" => case_convert(text, a),
         "trim" => {
             let out = if a.is_empty() {
@@ -1397,6 +1397,29 @@ pub fn transform(
             }
             let pos = if c.is_empty() { "prefix" } else { c }.trim().to_lowercase();
             if pos == "prefix" { format!("{val}{text}") } else { format!("{text}{val}") }
+        }
+        // 按真实类型改正扩展名：只动「与内容明显不符」的，不猜、不误伤容器格式。
+        "ext_fix" => {
+            let path = ctx.and_then(|x| x.path()).unwrap_or_default();
+            if path.is_empty() {
+                return text.to_string();
+            }
+            let (stem, ext) = split_ext(text);
+            let current: String = ext.trim_start_matches('.').to_lowercase();
+            let detected = match crate::filetype::detect(&path) {
+                Some(k) => k,
+                None => {
+                    // 认不出来：按参数决定「原样保留」还是兜底成 .bin
+                    if a.trim().eq_ignore_ascii_case("guess") {
+                        return format!("{stem}.bin");
+                    }
+                    return text.to_string();
+                }
+            };
+            if crate::filetype::accepts(detected, &current) {
+                return text.to_string();
+            }
+            format!("{stem}.{detected}")
         }
         "extension" => {
             let mode = b.trim().to_lowercase();
@@ -1693,7 +1716,32 @@ pub fn parse_cli_rule(spec: &str) -> Result<Rule, crate::Error> {
     let parts: Vec<&str> = if rest.is_empty() { Vec::new() } else { rest.split('=').collect() };
     let mut a = parts.first().map(|s| s.to_string()).unwrap_or_default();
     let mut b = parts.get(1).map(|s| s.to_string()).unwrap_or_default();
-    let c = parts.get(2).map(|s| s.to_string()).unwrap_or_default();
+    let mut c = parts.get(2).map(|s| s.to_string()).unwrap_or_default();
+    // 旧规则名翻译后要写回第三参数位（cut 的 side / insert 的文字）。
+    let mut c_override: Option<String> = None;
+    // 旧规则名在命令行里的参数位置和合并后不一样，必须在这里显式翻译，
+    // 不能靠 CLI_ALIASES（那张表只换名字、不动参数，会把分隔符塞进 keep 位）。
+    //   keep_after=-   → cut(a=keep, b=-, c=after)
+    //   prefix=A_      → insert(a=prefix, c=A_)
+    // 翻译完必须继续往下走：occ=-1 这类选项解析在函数末尾，提前 return 会把它丢掉。
+    if let Some((keep, side)) = match name.to_lowercase().as_str() {
+        "keep-after" | "keep_after" => Some(("keep", "after")),
+        "keep-before" | "keep_before" => Some(("keep", "before")),
+        "remove-after" | "remove_after" => Some(("remove", "after")),
+        "remove-before" | "remove_before" => Some(("remove", "before")),
+        _ => None,
+    } {
+        kind = "cut".to_string();
+        b = a.clone();
+        a = keep.to_string();
+        c_override = Some(side.to_string());
+    }
+    if name.eq_ignore_ascii_case("prefix") || name.eq_ignore_ascii_case("suffix") {
+        c_override = Some(a.clone());
+        a = if name.eq_ignore_ascii_case("prefix") { "prefix".to_string() } else { "suffix".to_string() };
+        b = String::new();
+        kind = "insert".to_string();
+    }
     if kind == "replace" && a.contains(':') && b.is_empty() {
         if let Some((left, right)) = a.split_once(':').map(|(l, r)| (l.to_string(), r.to_string())) {
             a = left;
@@ -1722,6 +1770,9 @@ pub fn parse_cli_rule(spec: &str) -> Result<Rule, crate::Error> {
     }
     if kind == "zhconv" && a.is_empty() && (name.to_lowercase() == "s2t" || name.to_lowercase() == "t2s") {
         a = name.to_lowercase();
+    }
+    if let Some(v) = c_override {
+        c = v;
     }
     let mut rule = make_rule(&kind, &a, &b, &c);
     if !sel_part.is_empty() {

@@ -413,12 +413,11 @@ KIND_FIELDS: Dict[str, List[Tuple[str, str, str, object]]] = {
     "replace": [("a", "查找", "line", ""), ("b", "替换为", "line", "留空表示删除")],
     "regex": [("a", "正则表达式", "line", r"例如 (\d+)"),
               ("b", "替换为", "line", r"支持 \1 与 {1} {name} {n}")],
-    "keep_after": [("a", "分隔符", "line", "只保留它之后的内容；留空则按长度对半切")],
-    "keep_before": [("a", "分隔符", "line", "只保留它之前的内容")],
-    "remove_after": [("a", "分隔符", "line", "删除它之后的内容")],
-    "remove_before": [("a", "分隔符", "line", "删除它之前的内容")],
-    "prefix": [("a", "前缀", "line", "")],
-    "suffix": [("a", "后缀", "line", "文件加在扩展名之前")],
+    # 四条切取规则合并后：两个轴 + 分隔符。旧 kind 由引擎 normalize() 迁移过来，
+    # 界面不会再出现四个长得一样的入口。
+    "cut": [("a", "动作", "combo", [("keep", "保留这一边"), ("remove", "删掉这一边")]),
+            ("c", "哪一边", "combo", [("after", "分隔符之后"), ("before", "分隔符之前")]),
+            ("b", "分隔符", "line", "留空则按长度对半截断；选项中可开「保留分隔符」")],
     "case": [("a", "转换方式", "combo", [("lower", "全部小写"), ("upper", "全部大写"),
                                      ("title", "每个词首字母大写"),
                                      ("sentence", "句首大写"),
@@ -461,6 +460,8 @@ KIND_FIELDS: Dict[str, List[Tuple[str, str, str, object]]] = {
                                             ("yyyymmdd", "20261019"),
                                             ("hh-nn-ss", "21:44:42")]),
                     ("c", "位置", "combo", [("prefix", "名字前面"), ("suffix", "名字后面")])],
+    "ext_fix": [("a", "认不出来时", "combo", [("keep", "原样保留（推荐）"),
+                                          ("guess", "兜底改成 .bin")])],
     "extension": [("a", "改成这个扩展名", "line", "含点，例如 .md；留空则看下面"),
                   ("b", "特殊处理", "combo", [("", "不改（除非上面填了）"),
                                           ("remove", "去掉扩展名"),
@@ -485,16 +486,17 @@ KIND_FLAGS["extension"] = set()
 KIND_FLAGS["number"] = {"skip_ext", "occurrence"}
 # 序列化整名就是号码，选择器与「不含扩展名」都无从谈起
 KIND_FLAGS["renumber"] = {"occurrence"}
-KIND_FLAGS["remove_after"] = {"selector", "skip_ext", "occurrence", "keep_sep"}
-KIND_FLAGS["remove_before"] = {"selector", "skip_ext", "occurrence", "keep_sep"}
+KIND_FLAGS["cut"] = {"selector", "skip_ext", "occurrence", "keep_sep"}
+# 扩展名纠错直接读写当前扩展名，选择器与「不含扩展名」都没有意义
+KIND_FLAGS["ext_fix"] = set()
 
 RULE_GROUPS: List[Tuple[str, List[str]]] = [
     ("增删", ["insert", "delete", "remove_chars", "replace", "regex"]),
-    ("切取", ["keep_after", "keep_before", "remove_after", "remove_before"]),
-    ("修饰", ["prefix", "suffix", "case", "trim", "collapse", "zhconv"]),
+    ("切取", ["cut"]),
+    ("修饰", ["insert", "case", "trim", "collapse", "zhconv"]),
     ("编号与序列", ["number", "renumber", "pad_numbers", "randomize", "date_insert"]),
     ("模板与规范化", ["template", "slug", "translit", "filename_clean", "move",
-                 "hash", "extension"]),
+                 "hash", "extension", "ext_fix"]),
     ("智能", ["llm"]),
 ]
 
@@ -502,9 +504,8 @@ RULE_GROUPS: List[Tuple[str, List[str]]] = [
 COMMON_RULES = ["template", "replace", "regex", "case", "number", "trim", "llm"]
 
 DEFAULTS: Dict[str, dict] = {
-    "keep_after": {"a": "-"}, "keep_before": {"a": "-"},
-    "remove_after": {"a": "-"}, "remove_before": {"a": "-"},
-    "prefix": {"a": "新_"}, "suffix": {"a": "_备份"},
+    "cut": {"a": "keep", "c": "after", "b": "-"},
+    "ext_fix": {"a": "keep"},
     "insert": {"a": "suffix", "b": "", "c": "补充"},
     "number": {"a": "1", "extras.step": "1", "b": "", "extras.scope": "global",
                "extras.reverse": "", "c": "prefix"},
@@ -604,7 +605,7 @@ def rule_problems(rule: R.Rule) -> List[str]:
         if not str(value or "").strip():
             probs.append("「%s」不能为空" % label)
 
-    if kind in ("delete", "remove_chars", "prefix", "suffix"):
+    if kind in ("delete", "remove_chars"):
         need(a, R.RULE_PARAM_HINT.get(kind, {}).get("a", "参数"))
     if kind in ("replace", "regex"):
         need(a, "查找" if kind == "replace" else "正则表达式")
@@ -668,13 +669,15 @@ def rule_problems(rule: R.Rule) -> List[str]:
 def rule_advisories(rule: R.Rule) -> List[str]:
     """**不阻断**生成预览、但值得提醒的情况（属性面板底部以橙色小字显示）。
 
-    这些都不是错误：`extension` 填 `md` 引擎会自动补点、`keep_after` 留空
+    这些都不是错误：`extension` 填 `md` 引擎会自动补点、`cut` 分隔符留空
     引擎按长度对半截断。之前它们和真正的"参数缺失"混在 rule_problems 里，
     结果一条合法的规则被拒绝预览。
     """
     out: List[str] = []
-    if rule.kind == "keep_after" and not str(rule.a or "").strip():
+    if rule.kind == "cut" and not str(rule.b or "").strip():
         out.append("分隔符留空：会按长度对半截断")
+    if rule.kind == "ext_fix":
+        out.append("按文件头识别真实格式；.docx / .apk 这类同属压缩包的正常后缀不会被改")
     if rule.kind == "extension" and rule.a and not rule.a.startswith("."):
         out.append("会自动补成「.%s」" % rule.a.lstrip("."))
     if rule.kind == "regex" and rule.a:
