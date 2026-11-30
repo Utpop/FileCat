@@ -42,7 +42,7 @@ class HistoryPage(QWidget):
     # 结果列按**本批记录里最长的结果文字**定宽，再夹在上下限之间。
     # 写死 150 的时候「成功 12776」只有 96px，右边平白空出 54px —— 就是那条
     # 又宽又没内容的竖带。结果列永远左对齐，宽度跟着内容走才对得上眼。
-    RES_MIN = 64            # 下限：容得下「无统计信息」，再小就裁字了
+    RES_MIN = 40            # 下限：只防止极端情况下列被压成一条线
     RES_MAX = 200           # 上限：免得多一条超长附注就把整行推开
     RES_PAD = 16            # 文字右侧留白，与 COUNT_RES_GAP 同宽，列间距一致
     RES_W = COL_W[5]        # 兜底宽度（_res_width 会给真实值）
@@ -179,16 +179,7 @@ class HistoryPage(QWidget):
         fm = Label("", 12, 500).fontMetrics()
         w = 0
         for row in self._rows:
-            ok_n, bad_n, phrase, _ = self._result_bits(row)
-            if phrase:
-                text = phrase
-            elif ok_n is None:
-                text = "无统计信息"
-            elif bad_n:
-                text = "成功 %d · 失败 %d" % (ok_n, bad_n)
-            else:
-                text = "成功 %d" % ok_n
-            w = max(w, fm.horizontalAdvance(text))
+            w = max(w, fm.horizontalAdvance(self._result_text(row)))
         return max(self.RES_MIN, min(self.RES_MAX, w + self.RES_PAD))
 
     def _res_width(self) -> int:
@@ -597,20 +588,55 @@ class HistoryPage(QWidget):
         return w
 
     @staticmethod
-    def _result(row):
-        """结果列：两类记录用**同一套说法**。
+    def _result_text(row) -> str:
+        """结果列的文字（纯文本）。表头量宽度、数据行建标签都走这一个函数。
 
-        以前重命名写「成功 2」、提取写「提取完成」，同一列里两种口径并排放着，
-        读的人得先判断这句话属于哪种记录才能比较。现在统一成「成功 N」，有失败
-        再加「· 失败 M」；停止 / 撤销 / 执行中这类不是"做完 N 个"的状态单独用短语。
+        这一列只回答「成没成」，不再跟在「成功」后面报数 —— 具体多少件
+        左边「数量」列已经写了（"12776 项"），结果列再写一遍"成功 12776"
+        就是同一句话在一行里说了两次，还把列撑得老宽。
         """
         ok_n, bad_n, phrase, tone = HistoryPage._result_bits(row)
         if phrase:
-            return Label(phrase, 12, 500, tone)
+            return phrase
         if ok_n is None:
-            return Label("无统计信息", 12, 400, C["t2"])
-        text = "成功 %d" % ok_n if not bad_n else "成功 %d · 失败 %d" % (ok_n, bad_n)
-        return Label(text, 12, 500, tone)
+            return "无统计信息"
+        return "成功" if not bad_n else "失败 %d" % bad_n
+
+    @staticmethod
+    def _result_tip(row) -> str:
+        """结果列的详细说明（鼠标悬停）。「成功/失败」只有一个词，细节都在这里。"""
+        ok_n, bad_n, phrase, _ = HistoryPage._result_bits(row)
+        bits = []
+        if ok_n is not None:
+            bits.append("成功 %d 项" % ok_n)
+        if bad_n:
+            bits.append("失败 %d 项" % bad_n)
+        summary = row.get("summary") or {}
+        if isinstance(summary, dict) and not phrase:
+            for key, label in (("same", "名称未变"), ("skip", "跳过"),
+                               ("conflict", "冲突")):
+                n = int(summary.get(key, 0) or 0)
+                if n:
+                    bits.append("%s %d 项" % (label, n))
+        if phrase:
+            bits.append(phrase)
+        return " · ".join(bits)
+
+    @staticmethod
+    def _result(row):
+        """结果列：两类记录用**同一套说法**，且不再重复报数。
+
+        · 全部成功            → 「成功」（绿）
+        · 有失败              → 「失败 N」（红，N 就是失败件数）
+        · 已停止/已撤销/执行中 → 状态短语
+        · 老日志没统计        → 「无统计信息」
+        """
+        tone = HistoryPage._result_bits(row)[3]
+        lab = Label(HistoryPage._result_text(row), 12, 500, tone)
+        tip = HistoryPage._result_tip(row)
+        if tip:
+            lab.setToolTip(tip)
+        return lab
 
     @staticmethod
     def _result_bits(row):
@@ -645,7 +671,7 @@ class HistoryPage(QWidget):
                 return None, None, "执行中", C["info"]
             if state == "partial":
                 return None, None, "部分完成", C["warn"]
-            return None, None, result or "无结果", C["t2"]
+            return None, None, result or "无统计信息", C["t2"]
         # 重命名：优先用执行阶段的真实成败（schema 5 的 exec 段）
         ex = row.get("exec") or {}
         if isinstance(ex, dict) and ("done" in ex or "failed" in ex):
@@ -658,16 +684,12 @@ class HistoryPage(QWidget):
         summary = row.get("summary") or {}
         ok_n = int(summary.get("ok", 0) or 0)
         bad_n = int(summary.get("error", 0) or 0) + int(summary.get("conflict", 0) or 0)
-        notes = []
-        for key, label in (("same", "名称未变"), ("skip", "跳过"),
-                           ("conflict", "冲突"), ("error", "失败")):
-            n = int(summary.get(key, 0) or 0)
-            if n:
-                notes.append("%s %d" % (label, n))
         tone = C["err"] if bad_n else (C["ok"] if ok_n else C["t2"])
+        # 细节（名称未变 / 跳过 / 冲突）走 tooltip，不再挤进结果列 ——
+        # 这一列只说「成功」还是「失败 N」，附注混进来会让每行长短不一。
         if not ok_n and not bad_n:
-            return None, None, " · ".join(notes) or None, tone
-        return ok_n, bad_n, (" · ".join(notes) if notes else ""), tone
+            return None, None, None, tone
+        return ok_n, bad_n, "", tone
 
     # ---------------- 撤销 ----------------
     def _undo(self, row):

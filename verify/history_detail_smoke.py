@@ -28,6 +28,7 @@ from ui.window import MainWindow
 from adapters import engine_adapter as A
 from adapters import extract_adapter as EA
 from workers import task_workers as W
+from ui.base import C
 from ui.pages.history import HistoryPage
 
 FAILS = []
@@ -212,15 +213,40 @@ def main():
         style = badge.styleSheet()
         check("FDF4" in style.upper() or "15803D" in style.upper(),
               "重命名胶囊是绿色（不是灰色 muted）：%s" % style)
-    # 结果口径：两类都用「成功 N」
+    # 结果口径：只报「成没成」，不再跟在「成功」后面重复报数
+    # （件数在左边的「数量」列已经写了，再写一遍是同一句话说了两次）
     rename_row = next((r for r in hist._rows if r.get("record_type") == "rename"), None)
     extract_row = next((r for r in hist._rows if r.get("record_type") == "extract"), None)
     if rename_row is not None:
         ok_n, bad_n, phrase, _ = hist._result_bits(rename_row)
-        check(ok_n is not None and not phrase, "重命名结果走「成功 N」口径")
+        text = hist._result_text(rename_row)
+        check(ok_n is not None and not phrase, "重命名结果有统计口径")
+        check(bool(text) and not any(ch.isdigit() for ch in text),
+              "重命名结果不再写数字：%r" % text)
+        check(text == ("成功" if not bad_n else "失败 %d" % bad_n),
+              "重命名全成功写「成功」、有失败写「失败 N」：%r" % text)
     if extract_row is not None:
         ok_n, bad_n, phrase, _ = hist._result_bits(extract_row)
-        check(phrase or ok_n is not None, "提取结果与重命名同一口径（成功 N 或状态短语）")
+        text = hist._result_text(extract_row)
+        check(phrase or ok_n is not None, "提取结果与重命名同一口径")
+        if not phrase:
+            check(bool(text) and not any(ch.isdigit() for ch in text),
+                  "提取结果不再写数字：%r" % text)
+    # 失败必须看得出件数、且是红的
+    fail_row = {"record_type": "extract", "result": "completed_with_errors:280/3",
+                "count": 283}
+    check(hist._result_text(fail_row) == "失败 3",
+          "有失败时写「失败 N」：%r" % hist._result_text(fail_row))
+    check(hist._result_bits(fail_row)[3] == C["err"], "失败用红色语气")
+    ok_row = {"record_type": "extract", "result": "completed", "count": 379}
+    check(hist._result_text(ok_row) == "成功", "全成功只写「成功」：%r"
+          % hist._result_text(ok_row))
+    check(hist._result_bits(ok_row)[3] == C["ok"], "成功用绿色语气")
+    # 老日志的「名称未变/跳过/冲突」细节挪到 tooltip，不挤进结果列
+    legacy = {"record_type": "rename", "summary": {"ok": 5, "same": 4, "skip": 2}}
+    check(hist._result_text(legacy) == "成功",
+          "老日志结果列只写「成功」：%r" % hist._result_text(legacy))
+    check("名称未变" in hist._result_tip(legacy), "细节进了 tooltip")
 
 main()
 print()
