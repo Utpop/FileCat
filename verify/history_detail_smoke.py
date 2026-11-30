@@ -162,8 +162,39 @@ def main():
         kind_cell = head.layout().itemAt(2).widget()
         check(bool(kind_cell.alignment() & _Qt.AlignHCenter),
               "「类型」表头居中（数据行是胶囊，左对齐会看着错位）")
-        check(head.layout().itemAt(7).widget().contentsMargins().right() > 0,
-              "「操作」表头带右留白")
+        # 表头每一格必须与数据行的同名格同宽，否则两边永远差几个像素
+        box = hist.body_lay.itemAt(0).widget()
+        body_row = None
+        for ch in box.findChildren(QWidget):
+            if ch.objectName() == "LRow":
+                body_row = ch
+                break
+        check(body_row is not None, "找到数据行")
+        if body_row is not None:
+            deltas = []
+            for i in range(8):
+                hw = head.layout().itemAt(i).widget()
+                rw = body_row.layout().itemAt(i).widget()
+                deltas.append((hw.mapTo(hist, hw.rect().topLeft()).x()
+                               - rw.mapTo(hist, rw.rect().topLeft()).x(),
+                               hw.width() - rw.width()))
+            check(all(d == (0, 0) for d in deltas),
+                  "表头与数据行的列位逐列一致：%s" % (deltas,))
+            # 数量/结果都左对齐，两者之间的空隙由内边距给出
+            count_cell = body_row.layout().itemAt(4).widget()
+            res_cell = body_row.layout().itemAt(5).widget()
+            check(bool(count_cell.alignment() & _Qt.AlignLeft)
+                  and bool(res_cell.alignment() & _Qt.AlignLeft),
+                  "数量与结果都左对齐")
+            check(count_cell.contentsMargins().right() >= 12,
+                  "数量与结果之间有明确空隙：%dpx"
+                  % count_cell.contentsMargins().right())
+            # 撤销离右边框要留够距离，不能贴着卡片边
+            act_cell = body_row.layout().itemAt(7).widget()
+            check(act_cell.layout().contentsMargins().right() >= 24,
+                  "撤销距右边缘留白：%dpx" % act_cell.layout().contentsMargins().right())
+        check(head.layout().itemAt(7).widget().contentsMargins().right() >= 24,
+              "「操作」表头与数据行同一份右留白")
     badge = None
     for lbl in hist.findChildren(QLabel):
         if lbl.text() in ("文件重命名", "文件提取"):

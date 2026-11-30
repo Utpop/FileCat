@@ -33,11 +33,19 @@ class HistoryPage(QWidget):
     # 详情面板最多列多少条文件：一份提取日志可能上万条，全铺上去界面就废了。
     MAX_FILES = 300
 
-    # 列宽常量。表头与数据行必须引用同一份数字，否则改一处就错位。
-    KIND_W = 84        # 类型胶囊
-    KIND_GAP = 12      # 胶囊与「目标目录」之间的呼吸距离
-    ACT_W = 90         # 操作列
-    ACT_PAD = 8        # 撤销按钮距右边缘的留白
+    # 列宽表：按表头顺序排，0 表示这一列是 1fr（只有「目标目录」一条）。
+    # 表头与数据行都从这一份数字取宽度，改一处才不可能只改到一半。
+    COL_W = (24, 150, 84, 0, 96, 150, 200, 90)
+    KIND_W = COL_W[2]       # 类型胶囊所在列
+    COUNT_W = COL_W[4]      # 数量列
+    RES_W = COL_W[5]        # 结果列
+    ACT_W = COL_W[7]        # 操作列
+    KIND_GAP = 12           # 胶囊与「目标目录」之间的呼吸距离
+    COUNT_RES_GAP = 16      # 数量与结果之间的空隙：两列都左对齐，靠它撑开
+    PATH_GAP = 16           # 目标目录与「数量」之间的空隙（省略号不要贴到数字上）
+    ACT_PAD = 44            # 「操作」/撤销距右边缘的留白（往里收，别贴卡片边）
+    HEAD_PAD = 14           # 表头左右外边距，与数据行一致
+    SCROLL_PAD = 10         # 滚动条占的宽度：表头同步让出，列位才不会跳
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -99,22 +107,16 @@ class HistoryPage(QWidget):
         lay = vbox(card, 0, 0)
         # 列宽只有「目标目录」是 1fr，其余全部定宽。两个 1fr 会让剩余空间
         # 被对半分，结果列后面拖出一大片空白（就是我们一开始看到的怪样子）。
-        # 「类型」表头必须居中：数据行里是胶囊，胶囊贴着左侧留白 + 居中文字，
-        # 表头若左对齐，看起来就像两列错开。
-        kind_head = Item(("类型", self.KIND_W))
-        kind_head.setAlignment(Qt.AlignCenter)
-        act_head = Item(("操作", 90), align_right=True)
-        act_head.setContentsMargins(0, 0, self.ACT_PAD, 0)
-        lay.addWidget(grid_row([Item(("", 24)), Item(("执行时间", 150)), kind_head,
-                                Item("目标目录"),
-                                Item(("数量", 80), align_right=True), Item(("结果", 150)),
-                                Item(("日志文件", 200)),
-                                act_head],
-                               36, pad=(0, 14), holder=Strip(C["s1"])))
+        lay.addWidget(self._header())
         lay.addWidget(hline())
         self.body = QWidget()
         self.body_lay = vbox(self.body, 0, 0)
+        # 滚动条**常驻**：按需显隐的话，出现的那一刻视口突然窄 10px，数据行
+        # 比表头窄，右边几列整片左移 —— 而 rangeChanged 早于可见性刷新，
+        # 想事后补那 10px 也补不上。常驻 + 表头同样让出 SCROLL_PAD，
+        # 无论几行记录，两边宽度都是同一个数。
         self.body_scroll = scroll_area(self.body, min_height=62 * 3)
+        self.body_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
         lay.addWidget(self.body_scroll, 1)
         lay.addWidget(hline())
 
@@ -128,6 +130,56 @@ class HistoryPage(QWidget):
         lay.addWidget(foot)
         outer.addWidget(card, 1)
         self._fill()
+
+    # ---------------- 表头 ----------------
+    def _header(self) -> QWidget:
+        """表头：每一格都跟数据行的同名格**同宽、同对齐**，不是"看起来差不多"。
+
+        表头和数据行各写一遍列宽是这类错位的根源：改了一边、另一边还是旧值，
+        于是表头比数据宽/窄几个像素，扫一眼就觉得没对齐。现在两边都取 COL_W，
+        对齐方式也成对出现（类型=居中、数量/结果=左、操作=右内缩）。
+        """
+        def cell(text, width, align, pad_right=0, pad_left=0):
+            it = Item((text, width))
+            it.setAlignment(align | Qt.AlignVCenter)
+            if pad_right or pad_left:
+                it.setContentsMargins(pad_left, 0, pad_right, 0)
+            return (it, width)
+
+        kind_head = cell("类型", self.KIND_W, Qt.AlignHCenter)
+        # 「目标目录」在数据行里让出了 KIND_GAP（胶囊与文字之间的呼吸距离），
+        # 表头若不跟着让，标题就比它下面的路径左移 12px —— 上一版就是这么错开的。
+        # 这一格是唯一能拉伸的列，所以不进 cell()（cell 会固定宽度、失去拉伸）。
+        dir_head = Item("目标目录")
+        dir_head.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        dir_head.setContentsMargins(self.KIND_GAP, 0, 0, 0)
+        count_head = cell("数量", self.COUNT_W, Qt.AlignLeft, self.COUNT_RES_GAP)
+        res_head = cell("结果", self.RES_W, Qt.AlignLeft)
+        act_head = cell("操作", self.ACT_W, Qt.AlignRight, self.ACT_PAD)
+        self._head = grid_row([Item(("", 24)), (Item(("执行时间", 150)), 150),
+                               kind_head, dir_head, count_head, res_head,
+                               (Item(("日志文件", 200)), 200), act_head],
+                              36, pad=(0, self.HEAD_PAD), holder=Strip(C["s1"]))
+        return self._head
+
+    def _sync_head_pad(self):
+        """表头右边让出滚动条那条宽度。
+
+        表头在滚动区外面，数据行的可用宽度被常驻滚动条吃掉 10px。表头不让出
+        同样宽度的话，它就比数据行宽 10px，撑在 1fr 上的「目标目录」一分走，
+        右边的数量/结果/日志/操作整体错开 10px。
+        """
+        head = getattr(self, "_head", None)
+        if head is None or head.layout() is None:
+            return
+        want = self.HEAD_PAD + self.SCROLL_PAD
+        m = head.layout().contentsMargins()
+        if m.right() != want:
+            head.layout().setContentsMargins(self.HEAD_PAD, 0, want, 0)
+
+    def resizeEvent(self, event):  # noqa: N802 - Qt 命名
+        super().resizeEvent(event)
+        self._sync_head_pad()
 
     # ---------------- 目录 ----------------
     def set_root(self, root: str, reload: bool = True):
@@ -198,6 +250,7 @@ class HistoryPage(QWidget):
         for row in self._rows:
             self.body_lay.addWidget(self._block(row))
         fit_scroll_content(self.body_scroll)
+        self._sync_head_pad()
         if not self._rows:
             tip = Label("还没有执行记录；执行一次重命名或文件提取后会出现在这里。"
                         if not self._root else "这个目录里还没有执行记录。",
@@ -271,27 +324,36 @@ class HistoryPage(QWidget):
         # 也跟结果列的绿色对上，一眼扫过去不会把两类记录混成一片灰色。
         kind = Badge("文件提取" if is_extract else "文件重命名",
                      "info" if is_extract else "ok")
-        kind.setFixedWidth(self.KIND_W)
-        kind.setAlignment(Qt.AlignCenter)
+        # 表头「类型」与数据列是同一个盒：都取 KIND_W、内容居中。
+        # 胶囊本身只按文字撑开、在这个盒里居中 —— 原来把它拉满整列，
+        # 绿色块变成一条通栏色带，读的人把色带左右边当成"列边界"，
+        # 反而觉得表头没对齐；胶囊贴着文字的时候，两者是同心的一眼可见。
+        kind_box = QWidget()
+        kind_box.setFixedWidth(self.KIND_W)
+        kl = hbox(kind_box, 0, 0)
+        kl.addWidget(kind, 0, Qt.AlignCenter)
         # 目标目录：日志现在全存在一个文件夹里，这一列必须看得出是哪个目录
         root = str(row.get("root") or "")
         target = Elided(root, 12, 400, C["t1"])
         target.setToolTip(root)
         target.setMinimumWidth(0)
         # 胶囊与目录原来首尾相接，读起来像 "文件提取C:\..." 一坨。
-        target.setContentsMargins(self.KIND_GAP, 0, 0, 0)
+        target.setContentsMargins(self.KIND_GAP, 0, self.PATH_GAP, 0)
         # 唯一的 1fr 列。QLabel 默认 Preferred 只肯拿 sizeHint 那么宽，短路径
         # 的行就停在自身宽度、后面的列跟着左移；改 Ignored 才真正按栅格分配。
         target.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
+        # 数量、结果两列都左对齐。右对齐会把「12776 项」推到列的左边缘之外、
+        # 紧贴「成功 12776」，两个数字糊成一团；左对齐后各自从列首起排，
+        # 中间的空隙由 COUNT_RES_GAP 统一给出，看得清是两列两个数。
         count = Label("%d 项" % (row.get("count") or 0), 12, 400, C["t2"])
-        count.setFixedWidth(80)
-        count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        count.setContentsMargins(0, 0, 10, 0)
+        count.setFixedWidth(self.COUNT_W)
+        count.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        count.setContentsMargins(0, 0, self.COUNT_RES_GAP, 0)
 
         res = self._result(row)
-        res.setFixedWidth(150)
-        res.setContentsMargins(0, 0, 10, 0)
+        res.setFixedWidth(self.RES_W)
+        res.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
         log = Elided(str(row.get("name") or ""), 11, 400, C["t2"])
         log.setFixedWidth(200)
@@ -320,7 +382,7 @@ class HistoryPage(QWidget):
             al.addWidget(Label("—", 12, 400, C["t4"]), 0, Qt.AlignRight | Qt.AlignVCenter)
 
         lay.addWidget(when, 0)
-        lay.addWidget(kind, 0, Qt.AlignVCenter)
+        lay.addWidget(kind_box, 0, Qt.AlignVCenter)
         lay.addWidget(target, 1)
         lay.addWidget(count, 0)
         lay.addWidget(res, 0)
