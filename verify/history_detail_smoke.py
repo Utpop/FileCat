@@ -18,7 +18,7 @@ _TMP = tempfile.mkdtemp(prefix="filecat_detail_")
 os.environ["NAMECAT_LOG_DIR"] = os.path.join(_TMP, "rename_logs")
 
 from PySide6.QtCore import QEventLoop, QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
 app = QApplication([])
 from ui import base
 base.FAMILY = base.load_fonts()
@@ -147,6 +147,42 @@ def main():
     check(panel3 is not None and not panel3.isHidden(),
           "刷新列表后展开的面板仍是展开的")
 
+
+
+    # ---- 6. 布局与口径（这几条曾经踩过坑，锁住）----
+    from PySide6.QtCore import Qt as _Qt
+    head = None
+    for ch in hist.findChildren(QWidget):
+        lay = ch.layout()
+        if lay is not None and lay.count() == 8 and ch.height() <= 40 and ch.width() > 400:
+            head = ch
+            break
+    check(head is not None, "找到表头行")
+    if head is not None:
+        kind_cell = head.layout().itemAt(2).widget()
+        check(bool(kind_cell.alignment() & _Qt.AlignHCenter),
+              "「类型」表头居中（数据行是胶囊，左对齐会看着错位）")
+        check(head.layout().itemAt(7).widget().contentsMargins().right() > 0,
+              "「操作」表头带右留白")
+    badge = None
+    for lbl in hist.findChildren(QLabel):
+        if lbl.text() in ("文件重命名", "文件提取"):
+            badge = lbl
+            break
+    check(badge is not None, "找到类型胶囊")
+    if badge is not None:
+        style = badge.styleSheet()
+        check("FDF4" in style.upper() or "15803D" in style.upper(),
+              "重命名胶囊是绿色（不是灰色 muted）：%s" % style)
+    # 结果口径：两类都用「成功 N」
+    rename_row = next((r for r in hist._rows if r.get("record_type") == "rename"), None)
+    extract_row = next((r for r in hist._rows if r.get("record_type") == "extract"), None)
+    if rename_row is not None:
+        ok_n, bad_n, phrase, _ = hist._result_bits(rename_row)
+        check(ok_n is not None and not phrase, "重命名结果走「成功 N」口径")
+    if extract_row is not None:
+        ok_n, bad_n, phrase, _ = hist._result_bits(extract_row)
+        check(phrase or ok_n is not None, "提取结果与重命名同一口径（成功 N 或状态短语）")
 
 main()
 print()

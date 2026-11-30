@@ -33,6 +33,12 @@ class HistoryPage(QWidget):
     # 详情面板最多列多少条文件：一份提取日志可能上万条，全铺上去界面就废了。
     MAX_FILES = 300
 
+    # 列宽常量。表头与数据行必须引用同一份数字，否则改一处就错位。
+    KIND_W = 84        # 类型胶囊
+    KIND_GAP = 12      # 胶囊与「目标目录」之间的呼吸距离
+    ACT_W = 90         # 操作列
+    ACT_PAD = 8        # 撤销按钮距右边缘的留白
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Root")
@@ -93,11 +99,17 @@ class HistoryPage(QWidget):
         lay = vbox(card, 0, 0)
         # 列宽只有「目标目录」是 1fr，其余全部定宽。两个 1fr 会让剩余空间
         # 被对半分，结果列后面拖出一大片空白（就是我们一开始看到的怪样子）。
-        lay.addWidget(grid_row([Item(("", 24)), Item(("执行时间", 150)), Item(("类型", 76)),
+        # 「类型」表头必须居中：数据行里是胶囊，胶囊贴着左侧留白 + 居中文字，
+        # 表头若左对齐，看起来就像两列错开。
+        kind_head = Item(("类型", self.KIND_W))
+        kind_head.setAlignment(Qt.AlignCenter)
+        act_head = Item(("操作", 90), align_right=True)
+        act_head.setContentsMargins(0, 0, self.ACT_PAD, 0)
+        lay.addWidget(grid_row([Item(("", 24)), Item(("执行时间", 150)), kind_head,
                                 Item("目标目录"),
                                 Item(("数量", 80), align_right=True), Item(("结果", 150)),
                                 Item(("日志文件", 200)),
-                                Item(("操作", 90), align_right=True)],
+                                act_head],
                                36, pad=(0, 14), holder=Strip(C["s1"])))
         lay.addWidget(hline())
         self.body = QWidget()
@@ -255,15 +267,19 @@ class HistoryPage(QWidget):
         when = Label(str(row.get("time") or "未记录"), 12, 400, C["t1"])
         when.setFixedWidth(150)
         # 类型徽章：一眼区分两类记录，不靠颜色单独表意
+        # 两类记录用两种语气：提取=蓝、重命名=绿。绿色更贴「改名成功」的语义，
+        # 也跟结果列的绿色对上，一眼扫过去不会把两类记录混成一片灰色。
         kind = Badge("文件提取" if is_extract else "文件重命名",
-                     "info" if is_extract else "muted")
-        kind.setFixedWidth(76)
+                     "info" if is_extract else "ok")
+        kind.setFixedWidth(self.KIND_W)
         kind.setAlignment(Qt.AlignCenter)
         # 目标目录：日志现在全存在一个文件夹里，这一列必须看得出是哪个目录
         root = str(row.get("root") or "")
         target = Elided(root, 12, 400, C["t1"])
         target.setToolTip(root)
         target.setMinimumWidth(0)
+        # 胶囊与目录原来首尾相接，读起来像 "文件提取C:\..." 一坨。
+        target.setContentsMargins(self.KIND_GAP, 0, 0, 0)
         # 唯一的 1fr 列。QLabel 默认 Preferred 只肯拿 sizeHint 那么宽，短路径
         # 的行就停在自身宽度、后面的列跟着左移；改 Ignored 才真正按栅格分配。
         target.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -286,8 +302,9 @@ class HistoryPage(QWidget):
         # 就是这么来的。Ignored 只给唯一那条 1fr 列用。
 
         act_w = QWidget()
-        act_w.setFixedWidth(90)
-        al = hbox(act_w, 0, 0)
+        act_w.setFixedWidth(self.ACT_W)
+        # 右留白：撤销贴到卡片边框上既难点、也不像可点的链接
+        al = hbox(act_w, (0, 0, self.ACT_PAD, 0), 0)
         al.addStretch(1)
         # 提取日志已撤销 / 重命名日志无 pairs → 不显示撤销按钮
         already_undone = is_extract and row.get("state") == "undone"
@@ -468,59 +485,76 @@ class HistoryPage(QWidget):
 
     @staticmethod
     def _result(row):
-        # 文件提取日志：result 是引擎写实的结果串（completed / stopped /
-        # completed_with_errors:N/M / undone / undo_partial:…），state 是撤销状态。
+        """结果列：两类记录用**同一套说法**。
+
+        以前重命名写「成功 2」、提取写「提取完成」，同一列里两种口径并排放着，
+        读的人得先判断这句话属于哪种记录才能比较。现在统一成「成功 N」，有失败
+        再加「· 失败 M」；停止 / 撤销 / 执行中这类不是"做完 N 个"的状态单独用短语。
+        """
+        ok_n, bad_n, phrase, tone = HistoryPage._result_bits(row)
+        if phrase:
+            return Label(phrase, 12, 500, tone)
+        if ok_n is None:
+            return Label("无统计信息", 12, 400, C["t2"])
+        text = "成功 %d" % ok_n if not bad_n else "成功 %d · 失败 %d" % (ok_n, bad_n)
+        return Label(text, 12, 500, tone)
+
+    @staticmethod
+    def _result_bits(row):
+        """把任意一种日志折成 (成功数, 失败数, 短语, 语气)。
+
+        短语非空表示这行不是"做完 N 个"（已停止 / 已撤销 / 执行中），此时前两个
+        数不用；成功数返回 None 表示连数字都没有（老日志）。
+        """
         if row.get("record_type") == "extract":
             result = str(row.get("result") or "")
             state = str(row.get("state") or "active")
-            parts = []
-            if result.startswith("completed"):
-                parts.append("提取完成")
-            elif result == "stopped":
-                parts.append("已停止")
-            elif result == "undone":
-                parts.append("已撤销")
-            elif result.startswith("undo_partial"):
-                parts.append("部分撤销")
-            elif result == "running":
-                parts.append("执行中")
-            else:
-                parts.append(result or "无结果")
-            if "completed_with_errors" in result:
-                parts.append("有失败")
+            total = int(row.get("count") or 0)
+            if result.startswith("completed_with_errors"):
+                # completed_with_errors:成功/失败 —— 引擎就是这么写实的
+                tail = result.split(":", 1)[1] if ":" in result else ""
+                left, _, right = tail.partition("/")
+                try:
+                    return int(left), int(right), "", C["err"]
+                except ValueError:
+                    return 0, 0, "", C["err"]
+            if result == "completed":
+                if state == "undone":
+                    return None, None, "已撤销", C["t2"]
+                return total, 0, "", C["ok"]
+            if result == "stopped":
+                return None, None, "已停止", C["warn"]
+            if result == "undone":
+                return None, None, "已撤销", C["t2"]
+            if result.startswith("undo_partial"):
+                return None, None, "部分撤销", C["warn"]
+            if result == "running":
+                return None, None, "执行中", C["info"]
             if state == "partial":
-                parts.append("部分")
-            elif state == "undone":
-                parts.append("已撤销")
-            text = " · ".join(parts)
-            tone = C["err"] if "有失败" in parts else (
-                C["warn"] if state in ("partial",) or result == "stopped" else C["ok"])
-            return Label(text, 12, 500, tone)
-        # 重命名日志：优先显示**执行阶段**的真实成败（schema 5 起写进日志的
-        # exec 段）；老日志没有这一段，才回落到校验阶段的 summary。
+                return None, None, "部分完成", C["warn"]
+            return None, None, result or "无结果", C["t2"]
+        # 重命名：优先用执行阶段的真实成败（schema 5 的 exec 段）
         ex = row.get("exec") or {}
         if isinstance(ex, dict) and ("done" in ex or "failed" in ex):
             done = int(ex.get("done") or 0)
             failed = int(ex.get("failed") or 0)
-            text = "成功 %d · 失败 %d" % (done, failed) if failed else "成功 %d" % done
-            return Label(text, 12, 500, C["err"] if failed else C["ok"])
+            return done, failed, "", (C["err"] if failed else C["ok"])
+        # 老日志没有 exec 段：回落到校验阶段的 summary。口径仍然统一 ——
+        # 成功 = ok，失败 = error + conflict，"名称未变 / 跳过"不是失败也不是成功，
+        # 拼在末尾当附注（它们本来就一件文件都没动）。
         summary = row.get("summary") or {}
-        parts = []
-        tone = C["t2"]
-        labels = {"ok": "成功", "same": "名称未变", "conflict": "冲突",
-                  "error": "失败", "skip": "跳过"}
-        for key, color in (("ok", C["ok"]), ("same", C["t2"]), ("conflict", C["warn"]),
-                           ("error", C["err"]), ("skip", C["t2"])):
+        ok_n = int(summary.get("ok", 0) or 0)
+        bad_n = int(summary.get("error", 0) or 0) + int(summary.get("conflict", 0) or 0)
+        notes = []
+        for key, label in (("same", "名称未变"), ("skip", "跳过"),
+                           ("conflict", "冲突"), ("error", "失败")):
             n = int(summary.get(key, 0) or 0)
-            if not n:
-                continue
-            if key in ("conflict", "error"):
-                tone = color
-            elif key == "ok" and tone == C["t2"]:
-                tone = C["ok"]
-            parts.append("%s %d" % (labels[key], n))
-        text = " · ".join(parts) if parts else "无统计信息"
-        return Label(text, 12, 500 if parts else 400, tone)
+            if n:
+                notes.append("%s %d" % (label, n))
+        tone = C["err"] if bad_n else (C["ok"] if ok_n else C["t2"])
+        if not ok_n and not bad_n:
+            return None, None, " · ".join(notes) or None, tone
+        return ok_n, bad_n, (" · ".join(notes) if notes else ""), tone
 
     # ---------------- 撤销 ----------------
     def _undo(self, row):
