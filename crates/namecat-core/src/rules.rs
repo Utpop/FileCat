@@ -1407,7 +1407,9 @@ pub fn transform(
             }
             let (stem, ext) = split_ext(text);
             let current: String = ext.trim_start_matches('.').to_lowercase();
-            let detected = match crate::filetype::detect(&path) {
+            // detect_for 会先按当前扩展名排除掉「本来就是合法 zip 后缀」的情况，
+            // 免得上千个 .docx 每个都去解析一遍中央目录。
+            let detected = match crate::filetype::detect_for(&path, &current) {
                 Some(k) => k,
                 None => {
                     // 认不出来：按参数决定「原样保留」还是兜底成 .bin

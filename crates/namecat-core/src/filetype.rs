@@ -99,35 +99,244 @@ fn utf16_name(raw: &[u8], len_bytes: usize) -> String {
     }
     out
 }
+/// 中央目录里最多读多少个条目名。一份 zip 动辄上千个文件，全读完没必要 ——
+/// 判断类型只需要头几个（mimetype 必须排第一，Office 的 [Content_Types].xml
+/// 和 APK 的 AndroidManifest.xml 也都在最前面）。
+const ZIP_SCAN_ENTRIES: usize = 48;
+
+/// 从中央目录里读文件名的上限：越界说明文件坏了，及时收手。
+const ZIP_CD_LIMIT: u64 = 8 * 1024 * 1024;
+
+/// zip 容器细分：读中央目录，按里面的文件名 / mimetype 判断是哪一种。
+///
+/// 光看魔数只能知道「这是个 zip」，docx 与 apk 与 kra 在字节层面没有区别。
+/// 真正的区分点在条目名上：
+///   · mimetype（EPUB / ODF / Krita 都有这个未压缩的条目，内容是 MIME 串）
+///   · [Content_Types].xml 里的 Override 部分（docx / xlsx / pptx）
+///   · AndroidManifest.xml（apk / aab）、META-INF/（jar / apk / whl）
+///
+/// 认不出来就返回 "zip"（原样放过 .zip，其它扩展名按白名单判断）。
+fn zip_kind(path: &str) -> &'static str {
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return "zip",
+    };
+    let size = match file.metadata() {
+        Ok(m) => m.len(),
+        Err(_) => return "zip",
+    };
+    if size < 22 {
+        return "zip";
+    }
+    // EOCD 在文件尾，最长 22 + 65535 字节注释
+    let tail_len = size.min(22 + 65_535);
+    let tail = read_at(path, size - tail_len, tail_len as usize);
+    if tail.len() < 22 {
+        return "zip";
+    }
+    // 从后往前找 EOCD 签名
+    let mut eocd = None;
+    for i in (0..=tail.len() - 22).rev() {
+        if &tail[i..i + 4] == b"PK\x05\x06" {
+            eocd = Some(i);
+            break;
+        }
+    }
+    let eocd = match eocd {
+        Some(i) => i,
+        None => return "zip",
+    };
+    let cd_size = u32::from_le_bytes([
+        tail[eocd + 12], tail[eocd + 13], tail[eocd + 14], tail[eocd + 15],
+    ]) as u64;
+    let cd_off = u32::from_le_bytes([
+        tail[eocd + 16], tail[eocd + 17], tail[eocd + 18], tail[eocd + 19],
+    ]) as u64;
+    if cd_size == 0 || cd_size > ZIP_CD_LIMIT || cd_off >= size {
+        return "zip";
+    }
+    if file.seek(SeekFrom::Start(cd_off)).is_err() {
+        return "zip";
+    }
+    let cd = read_at(path, cd_off, cd_size.min(ZIP_CD_LIMIT) as usize);
+    if cd.len() < 4 {
+        return "zip";
+    }
+
+    // 顺便把 mimetype 条目的内容读出来（未压缩时就在条目数据里）
+    let mut has_mimetype = false;
+    let mut has_content_types = false;
+    let mut has_android = false;
+    let mut has_meta_inf = false;
+    let mut has_mimetype_app = false;
+    let mut has_index = false;
+    let mut has_3mf_model = false;
+
+    let mut p = 0usize;
+    let mut seen = 0usize;
+    while p + 46 <= cd.len() && seen < ZIP_SCAN_ENTRIES {
+        if &cd[p..p + 4] != b"PK\x01\x02" {
+            break;
+        }
+        let name_len = u16::from_le_bytes([cd[p + 28], cd[p + 29]]) as usize;
+        let extra_len = u16::from_le_bytes([cd[p + 30], cd[p + 31]]) as usize;
+        let comment_len = u16::from_le_bytes([cd[p + 32], cd[p + 33]]) as usize;
+        let method = u16::from_le_bytes([cd[p + 10], cd[p + 11]]);
+        let local_off = u32::from_le_bytes([
+            cd[p + 42], cd[p + 43], cd[p + 44], cd[p + 45],
+        ]) as u64;
+        let name_start = p + 46;
+        if name_start + name_len > cd.len() {
+            break;
+        }
+        let name = String::from_utf8_lossy(&cd[name_start..name_start + name_len]).to_string();
+        seen += 1;
+
+        let lower = name.to_lowercase();
+        if lower == "mimetype" {
+            has_mimetype = true;
+            // mimetype 规范要求不压缩：method 0 且后面就是内容
+            if method == 0 {
+                let body = read_at(path, local_off + 30 + name_len as u64, 64);
+                let mime = String::from_utf8_lossy(&body).to_lowercase();
+                if mime.starts_with("application/epub+zip") {
+                    return "epub";
+                }
+                if mime.starts_with("application/vnd.oasis.opendocument") {
+                    if mime.contains("text") {
+                        return "odt";
+                    }
+                    if mime.contains("spreadsheet") {
+                        return "ods";
+                    }
+                    if mime.contains("presentation") {
+                        return "odp";
+                    }
+                    if mime.contains("graphics") {
+                        return "odg";
+                    }
+                    return "odf";
+                }
+                if mime.starts_with("application/x-krita") {
+                    return "kra";
+                }
+                if mime.starts_with("image/openraster") {
+                    return "ora";
+                }
+                if mime.starts_with("application/vnd.3mf") {
+                    return "3mf";
+                }
+                if mime.contains("mozilla") || mime.contains("x-xpinstall") {
+                    has_mimetype_app = true;
+                }
+            }
+        } else if name == "[Content_Types].xml" {
+            has_content_types = true;
+            // Office 的三个家族靠两路证据认：ContentType 里的 *ml 关键词，
+            // 以及 PartName 的目录（/word/ /xl/ /ppt/）。两路都看是因为不同
+            // 工具写出的 [Content_Types].xml 措辞不一 —— 有的只写 Override
+            // 路径不写完整 ContentType 名。
+            let body = read_at(path, local_off + 30 + name_len as u64, 4096);
+            let text = String::from_utf8_lossy(&body).to_lowercase();
+            if text.contains("wordprocessingml") || text.contains("partname=\"/word/") {
+                return "docx";
+            }
+            if text.contains("spreadsheetml") || text.contains("partname=\"/xl/") {
+                return "xlsx";
+            }
+            if text.contains("presentationml") || text.contains("partname=\"/ppt/") {
+                return "pptx";
+            }
+        } else if name == "AndroidManifest.xml" {
+            has_android = true;
+        } else if lower.starts_with("meta-inf/") {
+            has_meta_inf = true;
+        } else if (lower == "index.html" || lower == "index.htm")
+            && !lower.starts_with("web/")
+        {
+            has_index = true;
+        } else if lower.starts_with("3d/3dmodel.model") {
+            has_3mf_model = true;
+        } else if lower.starts_with("content.xml") || lower.starts_with("mimetype") {
+            // ODF 结构
+        }
+
+        p = name_start + name_len + extra_len + comment_len;
+    }
+
+    // —— 按证据强弱逐条判定 ——
+    if has_3mf_model {
+        return "3mf";
+    }
+    if has_android {
+        // aab（Android App Bundle）与 apk 都有清单；aab 的清单在 base/manifest/
+        return "apk";
+    }
+    if has_content_types {
+        // 有 [Content_Types].xml 但没匹配到具体 part（.vsdx / .xps 这类）。
+        // 不能默认当成 docx —— 那会把 Visio 图纸改成 .docx。回到 zip，
+        // 交给白名单判断：原后缀合法就不动。
+        return "zip";
+    }
+    if has_mimetype_app {
+        return "xpi";
+    }
+    if has_meta_inf {
+        return "jar";
+    }
+    if has_index && !has_mimetype {
+        return "epub";
+    }
+    if has_mimetype {
+        return "epub";
+    }
+    "zip"
+}
+
 /// ISO-BMFF 家族的全部扩展名。同族互认，理由见 accepted_exts 里 "mp4" 那段。
 const ISO_BMFF_EXTS: &[&str] = &[
     "mp4", "m4v", "m4a", "m4b", "m4p", "f4a", "f4b", "f4v", "mov", "qt", "3gp",
     "3g2", "3gs", "3gg", "heic", "heif", "avif",
 ];
 
+/// zip 容器家族的全部扩展名（小写、不含点）。
+///
+/// Office / OpenDocument / 电子书 / 安装包 / 绘图工程 本质都是 zip 容器。
+/// 这张表要尽量全：漏一个就是「把用户的正常文件改成 .zip」。
+const ZIPPED_EXTS: &[&str] = &[
+    // Microsoft Office 与模板
+    "zip", "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm",
+    "xlsb", "pptx", "pptm", "potx", "potm", "ppsx", "ppsm", "vsdx", "vssx",
+    "vstx", "xps", "oxps",
+    // OpenDocument
+    "odt", "ods", "odp", "odg", "odf", "odb", "odc", "ott", "ots", "otp",
+    // 运行时包 / 安装包
+    "jar", "apk", "aar", "aab", "whl", "egg", "xpi", "crx", "vsix", "nupkg",
+    "ipa", "kmz",
+    // 电子书 / 漫画
+    "epub", "cbz",
+    // 3D / 设计 / 创作工程
+    "3mf", "usdz", "sketch", "fig", "kra", "ora", "sb3", "love", "watch",
+    // Apple iWork
+    "pages", "numbers", "key",
+];
+
+/// 能靠中央目录细分出来的 zip 子类型（zip_kind 的返回池）。
+///
+/// 它们共用 ZIPPED_EXTS 那张白名单。理由和 ISO-BMFF 家族一样：把 .docm 存成
+/// .docx、把 .apk 存成 .zip 都是常规操作，文件本身完全合法 —— 细分只用来回答
+/// 「该改成哪个规范后缀」，不用来判断「当前的规范后缀对不对」。
+const ZIP_FAMILY_KINDS: &[&str] = &[
+    "zip", "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub",
+    "apk", "aab", "jar", "whl", "kra", "ora", "3mf", "xpi", "vsix",
+];
+
 /// 每种类型「本来就该长这样」的扩展名（小写、不含点）。
 fn accepted_exts(kind: &str) -> &'static [&'static str] {
+    if ZIP_FAMILY_KINDS.contains(&kind) {
+        return ZIPPED_EXTS;
+    }
     match kind {
-        // ---- 容器：zip ----
-        // Office / OpenDocument / 电子书 / 安装包 / 绘图工程 本质都是 zip 容器。
-        // 这张表要尽量全：漏一个就是「把用户的正常文件改成 .zip」。
-        "zip" => &[
-            // Microsoft Office 与模板
-            "zip", "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm",
-            "xlsb", "pptx", "pptm", "potx", "potm", "ppsx", "ppsm", "vsdx", "vssx",
-            "vstx", "xps", "oxps",
-            // OpenDocument
-            "odt", "ods", "odp", "odg", "odf", "odb", "odc", "ott", "ots", "otp",
-            // 运行时包 / 安装包
-            "jar", "apk", "aar", "aab", "whl", "egg", "xpi", "crx", "vsix", "nupkg",
-            "ipa", "kmz",
-            // 电子书 / 漫画
-            "epub", "cbz",
-            // 3D / 设计 / 创作工程
-            "3mf", "usdz", "sketch", "fig", "kra", "ora", "sb3", "love", "watch",
-            // Apple iWork
-            "pages", "numbers", "key",
-        ],
         "rar" => &["rar", "cbr"],
         "7z" => &["7z"],
         "gz" => &["gz", "tgz"],
@@ -323,7 +532,10 @@ pub fn detect(path: &str) -> Option<&'static str> {
     if starts_with(&data, b"PK\x03\x04") || starts_with(&data, b"PK\x05\x06")
         || starts_with(&data, b"PK\x07\x08")
     {
-        return Some("zip");
+        // 光靠魔数只能知道「这是个 zip」；再读一次中央目录，能分出 docx / apk /
+        // epub / kra 这些 —— 否则一个 .jpg 里装着 docx 会被改成「.zip」而不是
+        // 它真正的格式。zips 的同族判断仍由 accepted_exts 的白名单兜底。
+        return Some(zip_kind(path));
     }
     if starts_with(&data, b"Rar!\x1a\x07") {
         return Some("rar");
@@ -531,4 +743,27 @@ pub fn accepts(kind: &str, ext: &str) -> bool {
         return false;
     }
     accepted_exts(kind).iter().any(|e| *e == ext)
+}
+
+/// 给「扩展名纠错」用的识别入口：先按扩展名做一次快速排除。
+///
+/// zip 的中央目录解析要读文件尾和目录区，比读 128 字节头贵得多。而绝大多数
+/// 文件本来就带正确后缀 —— 先看头上是不是 zip 魔数、当前后缀在不在白名单里，
+/// 是就不必再解析目录。否则每扫几千个 .docx/.apk 都白付一次 seek。
+pub fn detect_for(path: &str, ext: &str) -> Option<&'static str> {
+    let data = head(path);
+    if data.is_empty() {
+        return None;
+    }
+    let is_zip = starts_with(&data, b"PK\x03\x04")
+        || starts_with(&data, b"PK\x05\x06")
+        || starts_with(&data, b"PK\x07\x08");
+    if is_zip {
+        let e = ext.trim_start_matches('.').to_lowercase();
+        if !e.is_empty() && ZIPPED_EXTS.contains(&e.as_str()) {
+            // 后缀本来就合法，不必细分
+            return Some("zip");
+        }
+    }
+    detect(path)
 }

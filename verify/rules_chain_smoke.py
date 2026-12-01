@@ -195,6 +195,43 @@ def main():
     got = R.transform(fix, name, ctx=ctx_for(mk(name, b"Great news, plain text."), name))
     check(got == name, "G 开头的文本不被判成 MPEG-TS", got)
 
+    # ---- 4f. zip 中央目录细分：光有 PK 魔数只能知道"是个 zip" ----
+    print("== 4f. zip 容器按中央目录细分 ==")
+    import zipfile
+
+    def mkzip(name, entries, stored_mime=None):
+        p = os.path.join(box, name)
+        with zipfile.ZipFile(p, "w") as z:
+            if stored_mime:
+                zi = zipfile.ZipInfo("mimetype")
+                zi.compress_type = zipfile.ZIP_STORED
+                z.writestr(zi, stored_mime)
+            for en, body in entries:
+                z.writestr(en, body)
+        return p
+
+    sub = [
+        ("书.jpg", [("META-INF/container.xml", "<x/>")], "application/epub+zip", ".epub"),
+        ("画.jpg", [("preview.png", "x")], "application/x-krita", ".kra"),
+        ("文.jpg", [], "application/vnd.oasis.opendocument.text", ".odt"),
+        ("表.jpg", [], "application/vnd.oasis.opendocument.spreadsheet", ".ods"),
+        ("文档.jpg", [("[Content_Types].xml",
+                      '<Override PartName="/word/document.xml"/>')], None, ".docx"),
+        ("表格.jpg", [("[Content_Types].xml",
+                      '<Override PartName="/xl/workbook.xml"/>')], None, ".xlsx"),
+        ("幻灯.jpg", [("[Content_Types].xml",
+                      '<Override PartName="/ppt/presentation.xml"/>')], None, ".pptx"),
+        ("应用.jpg", [("AndroidManifest.xml", "bin")], None, ".apk"),
+        ("库.jpg", [("META-INF/MANIFEST.MF", "Manifest-Version: 1.0")], None, ".jar"),
+        ("模型.jpg", [("3D/3dmodel.model", "xml")], None, ".3mf"),
+        ("认不出.jpg", [("a.txt", "hello")], None, ".zip"),
+    ]
+    for name, entries, mime, want in sub:
+        p = mkzip(name, entries, mime)
+        got = R.transform(fix, name, ctx=ctx_for(p, name))
+        check(got == os.path.splitext(name)[0] + want,
+              "zip 细分 %s → %s" % (name, want), got)
+
     guess = R.make_rule("ext_fix", "guess", "", "")
     path = mk("认不出.bin", b"no-magic-here")
     check(R.transform(guess, "认不出.bin", ctx=ctx_for(path)) == "认不出.bin",

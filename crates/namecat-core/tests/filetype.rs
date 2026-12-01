@@ -258,3 +258,128 @@ fn unknown_input_stays_unknown() {
     let path = put(&d, "fake.txt", b"MZ this is not a real executable");
     assert_eq!(detect(&path), None);
 }
+
+/// 造一个最小 zip：中央目录 + EOCD，条目只写文件名（内容可选）。
+///
+/// zip_kind 只看条目名和 mimetype 内容，不需要真的能解压，所以这里手搓
+/// 结构而不是引入 zip crate —— 测试要保持零额外依赖。
+fn make_zip(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut cd = Vec::new();
+    for (name, body, stored) in entries {
+        let off = out.len() as u32;
+        let method: u16 = if *stored { 0 } else { 8 };
+        let crc: u32 = 0;
+        let nlen = name.len() as u16;
+        // local file header
+        out.extend_from_slice(b"PK\x03\x04");
+        out.extend_from_slice(&20u16.to_le_bytes()); // version
+        out.extend_from_slice(&0u16.to_le_bytes()); // flags
+        out.extend_from_slice(&method.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes()); // time
+        out.extend_from_slice(&0u16.to_le_bytes()); // date
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes()); // comp size
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes()); // uncomp size
+        out.extend_from_slice(&nlen.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(body);
+        // central directory entry
+        cd.extend_from_slice(b"PK\x01\x02");
+        cd.extend_from_slice(&20u16.to_le_bytes()); // version made by
+        cd.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        cd.extend_from_slice(&0u16.to_le_bytes()); // flags
+        cd.extend_from_slice(&method.to_le_bytes());
+        cd.extend_from_slice(&0u16.to_le_bytes());
+        cd.extend_from_slice(&0u16.to_le_bytes());
+        cd.extend_from_slice(&crc.to_le_bytes());
+        cd.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        cd.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        cd.extend_from_slice(&nlen.to_le_bytes());
+        cd.extend_from_slice(&0u16.to_le_bytes()); // extra
+        cd.extend_from_slice(&0u16.to_le_bytes()); // comment
+        cd.extend_from_slice(&0u16.to_le_bytes()); // disk
+        cd.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+        cd.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+        cd.extend_from_slice(&off.to_le_bytes());
+        cd.extend_from_slice(name.as_bytes());
+    }
+    let cd_off = out.len() as u32;
+    let cd_size = cd.len() as u32;
+    out.extend_from_slice(&cd);
+    out.extend_from_slice(b"PK\x05\x06");
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_off.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+#[test]
+fn zip_container_is_narrowed_by_central_directory() {
+    let d = tmpdir("zipkind");
+    let ct = |kind: &str| -> Vec<u8> {
+        format!(
+            "<?xml version=\"1.0\"?><Types><Override PartName=\"/{kind}\"/></Types>"
+        )
+        .into_bytes()
+    };
+    let cases: Vec<(&str, Vec<u8>, &str)> = vec![
+        ("a.jpg", make_zip(&[("mimetype", b"application/epub+zip", true)]), "epub"),
+        ("a.jpg", make_zip(&[("mimetype", b"application/x-krita", true)]), "kra"),
+        ("a.jpg", make_zip(&[("mimetype", b"image/openraster", true)]), "ora"),
+        (
+            "a.jpg",
+            make_zip(&[("mimetype", b"application/vnd.oasis.opendocument.text", true)]),
+            "odt",
+        ),
+        (
+            "a.jpg",
+            make_zip(&[(
+                "mimetype",
+                b"application/vnd.oasis.opendocument.spreadsheet",
+                true,
+            )]),
+            "ods",
+        ),
+        ("a.jpg", make_zip(&[("[Content_Types].xml", &ct("wordprocessingml.document"), false)]), "docx"),
+        ("a.jpg", make_zip(&[("[Content_Types].xml", &ct("spreadsheetml.sheet"), false)]), "xlsx"),
+        ("a.jpg", make_zip(&[("[Content_Types].xml", &ct("presentationml.presentation"), false)]), "pptx"),
+        ("a.jpg", make_zip(&[("AndroidManifest.xml", b"x", false)]), "apk"),
+        ("a.jpg", make_zip(&[("META-INF/MANIFEST.MF", b"x", false)]), "jar"),
+        ("a.jpg", make_zip(&[("3D/3dmodel.model", b"x", false)]), "3mf"),
+        // 认不出的 zip：老老实实回到 zip
+        ("a.jpg", make_zip(&[("random.txt", b"hello", false)]), "zip"),
+    ];
+    let mut fails = Vec::new();
+    for (name, data, want) in cases {
+        let path = put(&d, name, &data);
+        let got = detect(&path).unwrap_or("(none)");
+        if got != want {
+            fails.push(format!("{name}: 期望 {want}，实得 {got}"));
+        }
+    }
+    assert!(fails.is_empty(), "{} 例不符：\n{}", fails.len(), fails.join("\n"));
+}
+
+#[test]
+fn zip_family_extensions_stay_put() {
+    // 细分出来的子类型共用同一张白名单：合法后缀一律不动
+    let d = tmpdir("zipfam");
+    let epub = make_zip(&[("mimetype", b"application/epub+zip", true)]);
+    for ext in ["epub", "zip"] {
+        let name = format!("书.{ext}");
+        let path = put(&d, &name, &epub);
+        assert_eq!(detect(&path), Some("epub"));
+        assert!(
+            accepts("epub", ext),
+            ".{ext} 是合法的 epub 家族后缀，不该被改"
+        );
+    }
+    // 但 .jpg 不是
+    assert!(!accepts("epub", "jpg"));
+}
