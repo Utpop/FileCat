@@ -204,8 +204,9 @@ pub const RULE_KINDS: &[RuleKind] = &[
         text: "按真实类型改正扩展名",
         params: &[(A, "识别不出时怎么办 keep/guess"), (B, ""), (C, "")],
         note: "读文件头判断真实格式，只改「与内容明显不符」的扩展名：压缩包.jpg → 压缩包.zip，\
-               图片.txt → 图片.png；.docx/.apk 这类同属 zip 容器的正常后缀不会被误改，\
-               识别不出时按参数决定原样保留或兜底改成 .bin",
+               图片.txt → 图片.png；能识别压缩包/Office/文档/图片/音视频/字体/可执行等 60 多种格式，\
+               老 Office（.doc/.xls/.ppt）按复合文档内部的流名区分，同族容器（zip、mp4 家族）\
+               的正常后缀不会被误改，识别不出时按参数决定原样保留或兜底改成 .bin",
     },
     RuleKind {
         id: "extension",

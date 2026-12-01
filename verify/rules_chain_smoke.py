@@ -113,6 +113,88 @@ def main():
         path = mk(name, data)
         got = R.transform(fix, name, ctx=ctx_for(path, name))
         check(got == want, "ext_fix %s → %r" % (name, want), got)
+    # ---- 4b. 正常文件绝不能被误改：这比「多认几种格式」更要紧 ----
+    # 这些扩展名本来就是 zip 容器，白名单漏一个就会被改成 .zip
+    print("== 4b. zip 容器白名单：正常文件一个都不许改 ==")
+    ZIP = b"PK\x03\x04" + b"\x00" * 120
+    legit = ["kra", "ora", "sb3", "love", "crx", "nupkg", "aab", "dotx", "potx",
+             "xltx", "pages", "numbers", "key", "usdz", "watch", "docx", "xlsx",
+             "pptx", "jar", "apk", "epub", "cbz", "3mf", "whl", "vsix", "xpi",
+             "ipa", "kmz", "sketch", "fig"]
+    wrong = []
+    for ext in legit:
+        name = "正常." + ext
+        got = R.transform(fix, name, ctx=ctx_for(mk(name, ZIP), name))
+        if got != name:
+            wrong.append("%s→%s" % (ext, got))
+    check(not wrong, "30 个正常容器扩展名都不被改成 .zip：%s" % (wrong or "无"))
+
+    # ---- 4c. OLE2 复合文档按目录项流名分 doc/xls/ppt/msg/msi ----
+    print("== 4c. OLE2 复合文档按流名区分 ==")
+    import struct
+
+    def ole2(stream):
+        S = 512
+        buf = bytearray(S * 3)
+        buf[0:8] = bytes([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+        buf[0x1e:0x20] = struct.pack("<H", 9)
+        buf[0x20:0x22] = struct.pack("<H", 6)
+        buf[0x30:0x34] = struct.pack("<I", 1)
+        buf[0x4c:0x50] = struct.pack("<I", 0)
+        buf[S:S + 4] = struct.pack("<I", 0xFFFFFFFD)
+        buf[S + 4:S + 8] = struct.pack("<I", 0xFFFFFFFE)
+        d = S * 2
+        u = stream.encode("utf-16-le")
+        buf[d:d + len(u)] = u
+        buf[d + 64:d + 66] = struct.pack("<H", len(u) + 2)
+        buf[d + 66] = 2
+        return bytes(buf)
+
+    for stream, want in (("WordDocument", ".doc"), ("Book", ".xls"),
+                         ("PowerPoint Document", ".ppt"),
+                         ("__properties_version1.0", ".msg"),
+                         ("_StringPool", ".msi")):
+        name = "复合文档" + want
+        got = R.transform(fix, name, ctx=ctx_for(mk(name, ole2(stream)), name))
+        check(got == name, "OLE2 %s → %s（流名已能区分）" % (stream, want), got)
+
+    # ---- 4d. ISO-BMFF 家族：分得清 heic/avif/m4a，且同族不互斥 ----
+    print("== 4d. ISO-BMFF 按 brand 细分，同族不互改 ==")
+
+    def ftyp(brand, compat=b""):
+        b = brand.encode("ascii") if isinstance(brand, str) else brand
+        if not isinstance(compat, bytes):
+            compat = compat.encode("ascii")
+        v = bytearray(b"\x00\x00\x00\x20ftyp" + b + b"\x00\x00\x00\x00" + compat)
+        v.extend(b"\x00" * (128 - len(v)))
+        return bytes(v)
+
+    for brand, compat, cur, want in (("heic", b"heicmif1", ".jpg", ".heic"),
+                                     ("avif", b"avifmif1", ".webp", ".avif"),
+                                     ("M4A ", b"M4A mp42", ".mp3", ".m4a"),
+                                     ("qt  ", b"qt  ", ".mkv", ".mov"),
+                                     ("3gp4", b"3gp4", ".mkv", ".3gp")):
+        name = "音视频" + cur
+        got = R.transform(fix, name, ctx=ctx_for(mk(name, ftyp(brand, compat)), name))
+        check(got == "音视频" + want, "brand %s → %s" % (brand.strip(), want), got)
+    # 同族互相之间不该改（.mov 存成 mp4 容器是合法的）
+    for ext in (".mov", ".m4v", ".f4v", ".3gp", ".m4b"):
+        name = "家族" + ext
+        got = R.transform(fix, name, ctx=ctx_for(mk(name, ftyp(b"M4A ", b"M4A mp42")), name))
+        check(got == name, "ISO-BMFF 同族 %s 不被改成别的后缀" % ext, got)
+
+    # ---- 4e. MPEG-TS 要多个同步字节，别把 G 开头的文本判成视频 ----
+    print("== 4e. MPEG-TS 多点同步 ==")
+    ts = bytearray(600)
+    for off in (0, 188, 376):
+        ts[off] = 0x47
+    name = "节目.mp4"
+    got = R.transform(fix, name, ctx=ctx_for(mk(name, bytes(ts)), name))
+    check(got == "节目.ts", "MPEG-TS → .ts", got)
+    name = "G开头.txt"
+    got = R.transform(fix, name, ctx=ctx_for(mk(name, b"Great news, plain text."), name))
+    check(got == name, "G 开头的文本不被判成 MPEG-TS", got)
+
     guess = R.make_rule("ext_fix", "guess", "", "")
     path = mk("认不出.bin", b"no-magic-here")
     check(R.transform(guess, "认不出.bin", ctx=ctx_for(path)) == "认不出.bin",
