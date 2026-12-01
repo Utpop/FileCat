@@ -490,10 +490,12 @@ KIND_FLAGS["cut"] = {"selector", "skip_ext", "occurrence", "keep_sep"}
 # 扩展名纠错直接读写当前扩展名，选择器与「不含扩展名」都没有意义
 KIND_FLAGS["ext_fix"] = set()
 
+# 每条 kind 只能出现在一个分组里（见 verify/ui_smoke.py 的重复检测）：
+# 同一个规则在弹窗里列两遍，用户会以为是两套不同的东西。
 RULE_GROUPS: List[Tuple[str, List[str]]] = [
     ("增删", ["insert", "delete", "remove_chars", "replace", "regex"]),
     ("切取", ["cut"]),
-    ("修饰", ["insert", "case", "trim", "collapse", "zhconv"]),
+    ("修饰", ["case", "trim", "collapse", "zhconv"]),
     ("编号与序列", ["number", "renumber", "pad_numbers", "randomize", "date_insert"]),
     ("模板与规范化", ["template", "slug", "translit", "filename_clean", "move",
                  "hash", "extension", "ext_fix"]),

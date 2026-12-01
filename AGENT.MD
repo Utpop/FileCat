@@ -3,7 +3,7 @@
 > 面向后续维护者 / Agent 的项目地图与改动手册。
 > 依据 2026-11-14 对当前工作树的静态审查写成（含 `git log` 至 `8e66c73`），只记录实读代码与文档，审查过程未改动源码、未运行测试与构建。
 > **仓库根**：`C:\Users\LocalAcc\WorkBuddy\NameCAT\NameCAT\`（外层同名目录只是工作区容器，`.git` 在内层）。本文所有路径都相对仓库根。
-> **当前版本 3.0.8**（`engine/__init__.py:APP_VER` 与 `Cargo.toml:[workspace.package].version` 两处一致）；程序名 FileCat；四个页面：文件重命名 / 文件提取 / 执行记录 / 供应商配置（预设改为页内弹窗）。§11 记录文件提取引擎与 GUI 集成，§11.12 记录 3.0.1 审计修复。
+> **当前版本 3.0.9**（`engine/__init__.py:APP_VER` 与 `Cargo.toml:[workspace.package].version` 两处一致）；程序名 FileCat；四个页面：文件重命名 / 文件提取 / 执行记录 / 供应商配置（预设改为页内弹窗）。§11 记录文件提取引擎与 GUI 集成，§11.12 记录 3.0.1 审计修复。
 
 ---
 
@@ -269,6 +269,10 @@ py -3 build_exe.py --zip                  :: 额外压 zip
 - 卡片表头行的上下留白必须相等：用 `hbox(None, (L, HEAD_GAP, R, HEAD_GAP), s)`，卡片自身别再叠顶边距。
   老写法 `(14, 0, 14, 0)` 会让 26px 控件贴着卡片 1px 边框，上下差一截肉眼可见。
 - 表头行里别塞「无条件占位」的 `addSpacing(1)`：它在表头隐藏时仍然占位，空状态的上/下留白就永远对不齐。
+- `RULE_GROUPS` 里同一条 kind 只能出现一次（`insert` 曾在「增删」和「修饰」各列一遍）；
+  `verify/ui_smoke.py` 会检查重复与遗漏。
+- 规则属性面板「装得下就别出滚动条」：`_props_fit()` 逐档收行距（`PROP_GAP` → `PROP_GAP_MIN`）实测
+  `scrollBar.maximum()` 归零为止；收到最紧还装不下就恢复默认行距，别白受紧行距。
 
 **数据安全 / 行为**
 - `MoveFileExW(flags=0)`；禁止 `std::fs::rename`（Windows 会覆盖已存在目标）。

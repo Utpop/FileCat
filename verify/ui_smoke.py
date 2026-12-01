@@ -125,6 +125,21 @@ def picker():
 
 step("RulePicker 构造/过滤/选择", picker)
 
+
+def picker_unique():
+    # 同一个 kind 不能在弹窗里出现两次（insert 曾在「增删」和「修饰」里各列一遍，
+    # 用户以为是两套不同的规则）。也顺带保证没有漏掉任何一种规则。
+    dlg = RulePicker(ws)
+    kinds = [k for k, _b in dlg._rows]
+    dups = sorted({k for k in kinds if kinds.count(k) > 1})
+    assert not dups, "规则重复出现：%s" % dups
+    from namecat_py.rules import RULE_KIND_IDS
+    missing = sorted(set(RULE_KIND_IDS) - set(kinds))
+    assert not missing, "规则漏列：%s" % missing
+
+
+step("RulePicker 每条规则只列一次且无遗漏", picker_unique)
+
 print("== 4. 高级筛选弹窗 ==")
 
 
@@ -192,6 +207,34 @@ def head_centered():
 
 
 step("表头居中且上下留白相等", head_centered)
+
+print("== 4d. 规则属性面板：装得下就不许出滚动条 ==")
+
+
+def props_no_scrollbar():
+    from namecat_py.rules import RULE_KINDS
+    keep_rules, keep_sel = list(ws.rules), ws.selected_id
+    bad = []
+    for kind, text, _p, _n in RULE_KINDS:
+        ws.rules = [A.new_rule(kind)]
+        ws.selected_id = ws.rules[0].id
+        ws._refresh_rules()
+        for _ in range(4):
+            app.processEvents()
+        sc = ws.props_scroll
+        need = sc.widget().minimumSizeHint().height()
+        room = sc.viewport().height()
+        bar = sc.verticalScrollBar()
+        # 内容装得下（含收行距兜底）就不该留一个只能滚几像素的空滚动条
+        if need <= room + 2 and bar.maximum() != 0:
+            bad.append((kind, text, need, room, bar.maximum()))
+    ws.rules, ws.selected_id = keep_rules, keep_sel
+    ws._refresh_rules()
+    app.processEvents()
+    assert not bad, "装得下却仍有滚动条：%s" % bad
+
+
+step("属性面板装得下时无滚动条", props_no_scrollbar)
 
 print("== 5. 编号规则：发号 + 插号同一条 ==")
 

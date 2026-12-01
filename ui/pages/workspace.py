@@ -40,6 +40,13 @@ SCAN_DARK = C["t2"]        # 深灰文字（扫完 5 秒内）
 # 26px 的控件放在 40px 的行里，上下各 7，加上卡片边框刚好对称。
 HEAD_GAP = 7
 
+# 规则属性面板的行距：默认 6px；内容超出卡片时先收行距，而不是立刻出滚动条。
+PROP_GAP = 6
+# 再紧就不成行了，到此为止仍然溢出就老实出滚动条。
+PROP_GAP_MIN = 3
+# 溢出不超过这个像素数才值得收行距；再多就是真的放不下（例如「按分隔符切取」多两行）。
+PROP_FIT_SLACK = 24
+
 
 class Item(QLabel):
     """表头单元格：定宽元组或 1fr。"""
@@ -1363,12 +1370,21 @@ class WorkspacePage(QWidget):
         bar = self.props_scroll.verticalScrollBar()
         keep = bar.value()
         fit_scroll_content(self.props_scroll)
-        # 只差几个像素也出滚动条，最难看：行间距收紧 1~3px 把这点溢出换回来
-        if 0 < bar.maximum() <= 6:
-            self.props_lay.setSpacing(max(3, 6 - bar.maximum()))
-            fit_scroll_content(self.props_scroll)
+        # 只差几个像素也出滚动条最难看：先按行距一档一档试，能装下就收掉滚动条。
+        # 旧公式「maximum <= 6 就减 spacing」算不准：行高与间距不整除时会差一格，
+        # 于是正好 7px 溢出反而留了个空滚动条。这里逐档实测（最多几次 fit，代价可忽略）。
+        if 0 < bar.maximum() <= PROP_FIT_SLACK:
+            for sp in range(PROP_GAP, PROP_GAP_MIN - 1, -1):
+                self.props_lay.setSpacing(sp)
+                fit_scroll_content(self.props_scroll)
+                if bar.maximum() == 0:
+                    break
+            else:
+                # 收到最紧还是装不下：既然反正要滚动，就别白受这个紧行距
+                self.props_lay.setSpacing(PROP_GAP)
+                fit_scroll_content(self.props_scroll)
         else:
-            self.props_lay.setSpacing(6)
+            self.props_lay.setSpacing(PROP_GAP)
         bar.setValue(min(keep, bar.maximum()))
 
     # ---------------- 编号规则：发号 + 插号同一条 ----------------
