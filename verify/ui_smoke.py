@@ -346,7 +346,30 @@ def llm_page():
 
 step("LLM 页刷新", llm_page)
 
-print("== 13. 收尾 ==")
+print("== 13. 帮助按钮 ==")
+# 帮助正文里有 %APPDATA%\FileCat 这种路径。曾经用 % 做格式化，%A 被当成
+# 占位符直接抛 ValueError，而异常被 Qt 的槽吞掉 —— 表现是点按钮毫无反应。
+# 断言两件事：能弹出来、正文里带着真实路径。
+_help = {}
+_orig_info = QMessageBox.information
+QMessageBox.information = staticmethod(
+    lambda parent, title, text, *a, **k:
+    (_help.update(title=title, text=text), QMessageBox.Ok)[1])
+try:
+    step("点帮助按钮", lambda: w.findChild(QPushButton, "HelpBtn").click())
+    app.processEvents()
+    step("帮助框弹出", lambda: _help.get("title") == "帮助" or (_ for _ in ()).throw(
+        AssertionError("没有弹出帮助框（异常被吞了？）")))
+    step("正文含 %APPDATA% 路径", lambda: "%APPDATA%" in _help.get("text", "") or (
+        _ for _ in ()).throw(AssertionError("正文里没有存储位置")))
+    step("正文含仓库地址", lambda: "github.com/Utpop/FileCat" in _help.get("text", "") or (
+        _ for _ in ()).throw(AssertionError("正文里没有仓库地址")))
+    step("正文含撤销日志目录", lambda: A.backup_dir() in _help.get("text", "") or (
+        _ for _ in ()).throw(AssertionError("正文里没有撤销日志目录")))
+finally:
+    QMessageBox.information = _orig_info
+
+print("== 14. 收尾 ==")
 w.close()
 shutil.rmtree(_TMP_LOGS, ignore_errors=True)
 print()

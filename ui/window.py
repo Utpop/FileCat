@@ -282,20 +282,22 @@ class MainWindow(QMainWindow):
         self.show_status("已保存预设：%s" % path)
 
     def show_help(self):
+        """帮助：只写存储位置与仓库地址，别的不放。
+
+        这里不用 % 做格式化：路径里本来就有 %APPDATA%\\FileCat，% 会被当成
+        占位符，%A 直接抛 ValueError，点按钮什么都不会发生。用 f-string。
+        """
         from PySide6.QtWidgets import QMessageBox
-        QMessageBox.information(
-            self, "帮助",
-            "%s %s —— 批量重命名与文件提取\n\n"
-            "重命名工作台：选择目录 → 扫描 → 加规则 → 预览 → 执行，可在「执行记录」撤回。\n"
-            "文件提取：选择目标文件夹 → 扫描预览 → 模拟或开始提取 → 撤销上次。\n"
-            "两类撤销日志都存放在 %APPDATA%\\FileCat：Name_backup（重命名）与 "
-            "Extract\\Rollback_Log（文件提取）。\n\n"
-            "快捷键：F5 重新扫描 · Ctrl+Enter 生成预览 · Ctrl+1…4 切页\n\n"
-            "执行记录：点任意一条记录可展开该次执行的明细（逐条文件对应关系）。\n\n"
-            "预设目录：%s\n重命名撤销日志：%s\n要求文件：%s\n\n"
-            "项目主页：https://github.com/Utpop/FileCat"
-            % (A.APP_NAME, A.APP_VER, A.preset_dir(), A.backup_dir(),
-               A.llm_instruction_path()))
+        from adapters import extract_adapter as EA
+        body = (
+            f"文件都存放在 %APPDATA%\\FileCat 下：\n\n"
+            f"重命名撤销日志：\n{A.backup_dir()}\n\n"
+            f"文件提取撤销日志：\n{EA.rollback_dir()}\n\n"
+            f"预设：\n{A.preset_dir()}\n\n"
+            f"LLM 要求文件：\n{A.llm_instruction_path()}\n\n"
+            f"项目主页：https://github.com/Utpop/FileCat"
+        )
+        QMessageBox.information(self, "帮助", body)
 
     # ---------------- 偏好 ----------------
     def _restore(self):
