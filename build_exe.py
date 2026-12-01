@@ -144,6 +144,20 @@ DROP_BINARIES = [
 ]
 
 
+# 单文件模式的自解包目录（PyInstaller 的 runtime_tmpdir）。
+#
+# 为什么不能留空用系统默认：默认取 %TEMP%，而 %TEMP% 的值**随进程权限变**。
+# 管理员身份运行时它会指到 C:\WINDOWS\TEMP —— 那个目录的 ACL 允许普通用户
+# 建目录、却不允许删除，PyInstaller 引导器管理不了自己的解包目录，直接弹
+# "Could not create temporary directory!"。这个弹窗在 Python 解释器启动之前，
+# 所以既没有 traceback 也没有日志，用户只会看到「要管理员权限」。
+#
+# 固定到 %LOCALAPPDATA%\Temp 下就与权限无关了：无论提不提权，都是同一个
+# 当前用户可读写的目录。写 %LOCALAPPDATA% 而不是绝对路径，是因为引导器会调
+# ExpandEnvironmentStringsW 展开它（Windows 上会展开；POSIX 上不会，见
+# PyInstaller 的 makespec 帮助），这样同一个 exe 换台机器、换个账号也能用。
+RUNTIME_TMPDIR = r"%LOCALAPPDATA%\Temp\FileCat"
+
 SPEC_TEMPLATE = """# -*- mode: python ; coding: utf-8 -*-
 # 由 build_exe.py 生成（每次打包都会覆盖），不要手改。
 import os
@@ -198,7 +212,9 @@ exe = EXE(
     strip=False,
     upx=True,
     upx_exclude=[],
-    runtime_tmpdir=None,
+    # 固定自解包目录，别用系统默认的 %TEMP%（原因见 build_exe.py 的
+    # RUNTIME_TMPDIR 注释：管理员身份下 %TEMP% 会指到不可删的系统 Temp）
+    runtime_tmpdir=@TMPDIR@,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -227,6 +243,7 @@ def write_spec(pyd: str, keep_opengl: bool = False) -> str:
         ("@ICON@", ICON),
         ("@NAME@", APP_NAME),
         ("@DROP@", drop),
+        ("@TMPDIR@", RUNTIME_TMPDIR),
     ):
         text = text.replace(token, repr(value))
     path = os.path.join(HERE, APP_NAME + ".spec")

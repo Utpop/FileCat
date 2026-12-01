@@ -3,7 +3,7 @@
 > 面向后续维护者 / Agent 的项目地图与改动手册。
 > 依据 2026-11-14 对当前工作树的静态审查写成（含 `git log` 至 `8e66c73`），只记录实读代码与文档，审查过程未改动源码、未运行测试与构建。
 > **仓库根**：`C:\Users\LocalAcc\WorkBuddy\NameCAT\NameCAT\`（外层同名目录只是工作区容器，`.git` 在内层）。本文所有路径都相对仓库根。
-> **当前版本 3.0.1**（`engine/__init__.py:APP_VER` 与 `Cargo.toml:[workspace.package].version` 两处一致）；程序名 FileCat；四个页面：文件重命名 / 文件提取 / 执行记录 / 供应商配置（预设改为页内弹窗）。§11 记录文件提取引擎与 GUI 集成，§11.12 记录 3.0.1 审计修复。
+> **当前版本 3.0.4**（`engine/__init__.py:APP_VER` 与 `Cargo.toml:[workspace.package].version` 两处一致）；程序名 FileCat；四个页面：文件重命名 / 文件提取 / 执行记录 / 供应商配置（预设改为页内弹窗）。§11 记录文件提取引擎与 GUI 集成，§11.12 记录 3.0.1 审计修复。
 
 ---
 
@@ -168,6 +168,7 @@ _apply_done()     :2117  报结果 + stale=True + _refresh_preview()/_refresh_su
 | 工作台消息 / 状态槽 | `workspace.py:_notice_msg` + `_scan_status_*` | 否 | 横幅已退场，别再加独立提示条 |
 | 版本号 | `engine/__init__.py:APP_VER` **与** `Cargo.toml:[workspace.package].version` 两处同改；`README.md` 页眉 / 更新记录随动 | **是** | `rust_build.py` 校验两处一致；`namecat_py.APP_VER` 取自 Cargo，`pyproject.toml` 是 dynamic version |
 | 打包 / 瘦身 | `build_exe.py`（`DROP_BINARIES`、`write_spec()`、`verify_exe()`） | 否（但需先有 `.pyd`） | `FileCat.spec` 每次覆盖；`--keep-opengl` / `--zip` / `--no-verify` / `--allow-stale-engine` |
+| 自解包目录 | `build_exe.py` 的 `RUNTIME_TMPDIR` → spec 的 `runtime_tmpdir` | 否 | **别改回 None**。默认取 `%TEMP%`，而它随权限变：管理员身份下是 `C:\WINDOWS\TEMP`（可建不可删），引导器会弹 `Could not create temporary directory!` —— 该弹窗在 Python 启动前，无 traceback / 无日志。现固定为 `%LOCALAPPDATA%\Temp\FileCat`（引导器会 `ExpandEnvironmentStringsW` 展开）。回归闸门：`verify/runtime_tmpdir_smoke.py` |
 | 启动器 | `FileCat.bat`（ASCII）、`FileCat.vbs`（**UTF-16 LE + BOM**） | 否 | VBS `sh.Run cmd, 1, False`，写 0 会以 SW_HIDE 启动并藏掉主窗口；`cscript //nologo FileCat.vbs --print-launch` 排障 |
 
 **是否重编的判断**：只改 `ui/`、`adapters/`、`engine/*.py`、`workers/` → 源码即时生效，发 exe 时重新 `build_exe.py` 即可。改 `crates/` 任何 `.rs` / `.toml` → `cargo test` → `py -3 rust_build.py` → `rust_check.py` → 行为自检 → 重新打包。
