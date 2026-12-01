@@ -28,6 +28,9 @@ from workers import task_workers as W
 COLS = ["文件名", "来源目录", "原位置", "目标位置", "大小", "状态", "说明"]
 COL_W = [200, 200, 260, 260, 84, 92, 300]
 
+# 清单卡表头行的上下留白：28px 输入框 + 上下各 10 = 48px 的行，分隔线正好压在行底。
+HEAD_GAP = 10
+
 
 class ExtractPage(QWidget):
     """文件提取工作台：选目录 → 配选项 → 扫描 → 模拟/执行/停止 → 撤销/CSV。"""
@@ -160,7 +163,7 @@ class ExtractPage(QWidget):
         card = Card()
         lay = vbox(card, 0, 0)
 
-        head = hbox(None, (14, 0, 14, 0), 8)
+        head = hbox(None, (14, HEAD_GAP, 14, HEAD_GAP), 8)
         head.addWidget(Label("提取清单", 14, 600, C["t1"]), 0, Qt.AlignVCenter)
         head.addSpacing(8)
         self.ed_filter = QLineEdit()

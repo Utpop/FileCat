@@ -39,6 +39,33 @@ def step(name, fn):
         print("  FAIL %s -> %s: %s" % (name, type(exc).__name__, exc))
 
 
+def head_card(widget):
+    """沿父链找到表头所在的卡片。"""
+    w = widget
+    while w is not None and w.__class__.__name__ != "Card":
+        w = w.parentWidget()
+    return w
+
+
+def head_gaps(card, kids):
+    """表头行的 (上方留白, 下方留白)，以卡片 1px 边框内侧为基准；两者必须相等。"""
+    tops, bots = [], []
+    for k in kids:
+        p = k.mapTo(card, k.rect().topLeft())
+        tops.append(p.y())
+        bots.append(p.y() + k.height())
+    top, bottom = min(tops), max(bots)
+    nxt = None
+    lay = card.layout()
+    for i in range(lay.count()):
+        wd = lay.itemAt(i).widget()
+        if wd is not None and wd.isVisible() and wd not in kids:
+            y = wd.mapTo(card, wd.rect().topLeft()).y()
+            if y >= bottom and (nxt is None or y < nxt):
+                nxt = y
+    return top - 1, (nxt - bottom) if nxt is not None else -1
+
+
 def wait_until(pred, timeout_ms=8000):
     loop = QEventLoop()
     state = {"n": 0}
@@ -112,6 +139,22 @@ def main():
         _assert(ep.tree.header().sectionSize(2) == ep.tree.columnWidth(2)),
         _assert(ep.tree.header().sectionSize(5) == ep.tree.columnWidth(5)),
         _assert(ep.tree.header().height() == 30)))
+
+    # 清单卡表头：控件居中对齐、上下留白相等（曾因 (14,0,14,0) 让表头贴着卡片顶边）
+    def head_centered():
+        from ui.pages.extract import HEAD_GAP
+        card = head_card(ep.ed_filter)
+        kids = [ep.ed_filter, ep.btn_collapse, ep.btn_expand, ep.btn_csv]
+        above, below = head_gaps(card, kids)
+        _assert(above == below)          # 上下留白必须相等
+        _assert(above == HEAD_GAP)       # 与常量同步，改动要一起改
+        centers = set()
+        for k in kids:
+            p = k.mapTo(card, k.rect().topLeft())
+            centers.add(round(p.y() + k.height() / 2.0))
+        _assert(max(centers) - min(centers) <= 1)   # 同一行共用一条中线
+
+    step("表头居中且上下留白相等", head_centered)
 
     step("文本筛选", lambda: (
         ep.ed_filter.setText("深"),

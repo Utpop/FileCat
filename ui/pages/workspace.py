@@ -36,6 +36,10 @@ STATUS_TONE = {"ok": C["info"], "same": C["t2"], "conflict": C["warn"],
 SCAN_GRAY = C["t3"]        # 色板里的 #999 档灰
 SCAN_DARK = C["t2"]        # 深灰文字（扫完 5 秒内）
 
+# 卡片表头行的上下留白（上=下，肉眼可测的等距）：
+# 26px 的控件放在 40px 的行里，上下各 7，加上卡片边框刚好对称。
+HEAD_GAP = 7
+
 
 class Item(QLabel):
     """表头单元格：定宽元组或 1fr。"""
@@ -1004,8 +1008,10 @@ class WorkspacePage(QWidget):
     def _preview(self):
         card = DropCard()
         card.dropped.connect(self.add_paths)
-        lay = vbox(card, (12, 12, 12, 12), 0)
-        head = hbox(None, 0, 8)
+        # 顶边距交给表头自己（head_m），卡片的顶边距归零：
+        # 上下留白才会真正对称，否则「上 12+… / 下 …」永远差一截。
+        lay = vbox(card, (12, 0, 12, 12), 0)
+        head = hbox(None, (0, HEAD_GAP, 0, HEAD_GAP), 8)
         head.addWidget(Label("预览", 13, 600))
         self.preview_hint = Elided("", 11, 400, C["t2"])   # 未扫描时留空，别和拖放区重复
         self.preview_hint.setMinimumWidth(120)
@@ -1037,13 +1043,13 @@ class WorkspacePage(QWidget):
         self.btn_expand.clicked.connect(lambda: self._toggle_focus())
         head.addWidget(self.btn_expand)
         lay.addLayout(head)
-        lay.addSpacing(4)
 
         cols = [("", 34), ("序号", 56), ("类型", 74), "原名称", "新名称",
                 ("所在文件夹", 200), ("状态", 104), "说明"]
         self.phead = grid_row([Item(c) for c in cols], 30, holder=Strip(C["s1"], 4))
         lay.addWidget(self.phead)
-        lay.addSpacing(1)
+        # 这里不能留 addSpacing(1)：它是无条件占位的，表头隐藏时那 1px 还在，
+        # 结果空状态的「上 7 / 下 8」永远差一格。分隔线紧贴表头即可。
         # 表头下面这条分隔线要跟着表头一起显隐，否则空状态下会留一条孤零零的横线
         self.phead_line = hline()
         lay.addWidget(self.phead_line)

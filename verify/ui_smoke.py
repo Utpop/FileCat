@@ -53,6 +53,36 @@ def step(name, fn):
         print("  FAIL %s -> %s: %s" % (name, type(exc).__name__, exc))
 
 
+def head_card(widget):
+    """沿父链找到表头所在的卡片（Card / DropCard）。"""
+    w = widget
+    while w is not None and w.__class__.__name__ not in ("Card", "DropCard"):
+        w = w.parentWidget()
+    return w
+
+
+def head_gaps(card, kids):
+    """返回表头行的 (上方留白, 下方留白)，以卡片 1px 边框内侧为基准。
+
+    这两个数必须相等：表头行靠上下等距居中，不靠猜像素。
+    """
+    tops, bots = [], []
+    for k in kids:
+        p = k.mapTo(card, k.rect().topLeft())
+        tops.append(p.y())
+        bots.append(p.y() + k.height())
+    top, bottom = min(tops), max(bots)
+    nxt = None
+    lay = card.layout()
+    for i in range(lay.count()):
+        wd = lay.itemAt(i).widget()
+        if wd is not None and wd.isVisible() and wd not in kids:
+            y = wd.mapTo(card, wd.rect().topLeft()).y()
+            if y >= bottom and (nxt is None or y < nxt):
+                nxt = y
+    return top - 1, (nxt - bottom) if nxt is not None else -1
+
+
 def wait_until(pred, timeout_ms=6000):
     loop = QEventLoop()
     state = {"n": 0}
@@ -141,6 +171,27 @@ def sort_combo():
 
 
 step("排序方式下拉（预览卡表头）", sort_combo)
+
+print("== 4c. 预览卡表头：控件居中、上下等距 ==")
+
+
+def head_centered():
+    from ui.pages.workspace import HEAD_GAP
+    card = head_card(ws.sort)
+    kids = [ws.sort, ws.btn_all, ws.btn_none, ws.btn_expand,
+            ws.preview_hint, ws.sort_lb]
+    above, below = head_gaps(card, kids)
+    _ck(above == below)
+    _ck(above == HEAD_GAP)
+    # 同一行里所有可点控件必须共用同一条垂直中线（±0.5px 只容得下 1px 取整）
+    centers = set()
+    for k in kids:
+        p = k.mapTo(card, k.rect().topLeft())
+        centers.add(round(p.y() + k.height() / 2.0))
+    _ck(max(centers) - min(centers) <= 1)
+
+
+step("表头居中且上下留白相等", head_centered)
 
 print("== 5. 编号规则：发号 + 插号同一条 ==")
 
