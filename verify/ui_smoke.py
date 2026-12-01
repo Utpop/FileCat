@@ -23,7 +23,7 @@ _TMP_LOGS = os.path.join(tempfile.gettempdir(), "namecat_ui_smoke_logs")
 os.environ["NAMECAT_LOG_DIR"] = _TMP_LOGS
 
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QDialog, QMessageBox,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QMessageBox,  # noqa: E402
                                QPushButton, QWidget)
 
 app = QApplication([])
@@ -225,16 +225,41 @@ def props_no_scrollbar():
         need = sc.widget().minimumSizeHint().height()
         room = sc.viewport().height()
         bar = sc.verticalScrollBar()
-        # 内容装得下（含收行距兜底）就不该留一个只能滚几像素的空滚动条
-        if need <= room + 2 and bar.maximum() != 0:
+        # 24 种规则的属性现在都装得下 240 高的卡片：只要有一条冒出滚动条就是回归
+        if bar.maximum() != 0:
             bad.append((kind, text, need, room, bar.maximum()))
     ws.rules, ws.selected_id = keep_rules, keep_sel
     ws._refresh_rules()
     app.processEvents()
-    assert not bad, "装得下却仍有滚动条：%s" % bad
+    assert not bad, "属性面板不该有滚动条：%s" % bad
 
 
-step("属性面板装得下时无滚动条", props_no_scrollbar)
+step("属性面板全部规则都无滚动条", props_no_scrollbar)
+
+
+def flag_row_horizontal():
+    # 多个开关必须横排一行：每个开关独占一行会把面板撑出滚动条
+    keep_rules, keep_sel = list(ws.rules), ws.selected_id
+    ws.rules = [A.new_rule("cut")]          # skip_ext + keep_sep 两个开关
+    ws.selected_id = ws.rules[0].id
+    ws._refresh_rules()
+    for _ in range(4):
+        app.processEvents()
+    holder = ws.props_scroll.widget()
+    rows = {}
+    for lb in holder.findChildren(QLabel):
+        if lb.text() in ("不作用于扩展名", "保留分隔符"):
+            rows[lb.text()] = lb.mapTo(holder, lb.rect().topLeft())
+    ws.rules, ws.selected_id = keep_rules, keep_sel
+    ws._refresh_rules()
+    app.processEvents()
+    assert len(rows) == 2, "两个开关都要渲染：%s" % sorted(rows)
+    a, b = rows["不作用于扩展名"], rows["保留分隔符"]
+    assert a.y() == b.y(), "两个开关应同一行：y=%d vs %d" % (a.y(), b.y())
+    assert b.x() > a.x(), "第二个开关应在第一个右侧：x=%d vs %d" % (a.x(), b.x())
+
+
+step("多个开关横排一行", flag_row_horizontal)
 
 print("== 5. 编号规则：发号 + 插号同一条 ==")
 

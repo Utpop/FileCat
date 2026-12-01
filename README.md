@@ -2,7 +2,7 @@
 
 FileCat 是 Windows 批量重命名与文件整理工具。扫描文件 / 文件夹 / 图片 / 视频，用一条可排序的规则链算出新名字，**先预览、再落盘、全程可撤销**。图形界面与命令行共用同一套引擎；引擎是 Rust 实现的 PyO3 扩展，界面基于 PySide6。
 
-`v3.0.9` · Windows 10/11 64 位 · 引擎 Rust（Python 3.15 扩展） · 界面 PySide6 6.10
+`v3.0.10` · Windows 10/11 64 位 · 引擎 Rust（Python 3.15 扩展） · 界面 PySide6 6.10
 
 不想装 Python / Rust？Releases 里有免安装的 `FileCat.exe`，下载双击即用。
 
@@ -265,4 +265,4 @@ py -3 build_exe.py                          :: 打包 + 自检（产出 dist/Fil
 
 ---
 
-FileCat 3.0.9 · 引擎 Rust · 界面基于 PySide6 6.10 · 设计稿见 `docs/design-preview/boards.png`
+FileCat 3.0.10 · 引擎 Rust · 界面基于 PySide6 6.10 · 设计稿见 `docs/design-preview/boards.png`

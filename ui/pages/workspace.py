@@ -40,12 +40,14 @@ SCAN_DARK = C["t2"]        # 深灰文字（扫完 5 秒内）
 # 26px 的控件放在 40px 的行里，上下各 7，加上卡片边框刚好对称。
 HEAD_GAP = 7
 
-# 规则属性面板的行距：默认 6px；内容超出卡片时先收行距，而不是立刻出滚动条。
-PROP_GAP = 6
+# 规则属性面板的行距：默认 10px；内容超出卡片时先收行距，而不是立刻出滚动条。
+PROP_GAP = 10
 # 再紧就不成行了，到此为止仍然溢出就老实出滚动条。
-PROP_GAP_MIN = 3
+PROP_GAP_MIN = 4
 # 溢出不超过这个像素数才值得收行距；再多就是真的放不下（例如「按分隔符切取」多两行）。
 PROP_FIT_SLACK = 24
+# 一行里多个勾选项之间的间距（勾选框与它的文字之间固定 6，不在这里）
+FLAG_GAP = 24
 
 
 class Item(QLabel):
@@ -1315,7 +1317,7 @@ class WorkspacePage(QWidget):
         self._props_fit()
 
     # ---------------- 通用开关（引擎支持、以前界面没有入口） ----------------
-    def _flag_props(self, rule):
+    def _flag_props(self, rule, hint=""):
         """按引擎声明的 KIND_FLAGS 渲染通用开关。
 
         `skip_ext` / `occurrence` / `keep_sep` 一直是引擎能力，但属性面板只渲染了
@@ -1328,23 +1330,46 @@ class WorkspacePage(QWidget):
             occ.edit.setToolTip("1 = 第一次出现，-1 = 最后一次，N = 第 N 次")
             occ.edited.connect(lambda r=rule, w=occ: self._set_occurrence(r, w.text()))
             self.props_lay.addWidget(self._field_row("第几次出现", occ, grow=False))
+        # 几个开关合成**一行横排**：每条开关单占一行会把面板撑出一截，
+        # 「按分隔符切取」这种带两个开关的规则就因此多出一条滚动条。
+        pairs = []
         if "skip_ext" in flags:
-            self.props_lay.addWidget(self._flag_row(
-                "不作用于扩展名", bool(rule.skip_ext),
-                lambda on, r=rule: self._set_flag(r, "skip_ext", on)))
+            pairs.append(("不作用于扩展名", bool(rule.skip_ext),
+                          lambda on, r=rule: self._set_flag(r, "skip_ext", on)))
         if "keep_sep" in flags:
-            self.props_lay.addWidget(self._flag_row(
-                "保留分隔符", bool(rule.keep_sep),
-                lambda on, r=rule: self._set_flag(r, "keep_sep", on)))
+            pairs.append(("保留分隔符", bool(rule.keep_sep),
+                          lambda on, r=rule: self._set_flag(r, "keep_sep", on)))
+        if pairs:
+            self.props_lay.addWidget(self._flag_row(pairs, hint))
+        elif hint:
+            # 没有开关可挂：退化成独立一行灰色说明
+            self.props_lay.addWidget(self._hint_row(hint))
 
-    def _flag_row(self, text, checked, slot):
+    def _flag_row(self, pairs, hint=""):
+        """一行放多个勾选项，横向排列，项间距 FLAG_GAP；hint 靠右同排。"""
         holder = QWidget()
-        row = hbox(holder, 0, 6)
-        cb = Check(checked)
-        cb.toggled.connect(slot)
-        row.addWidget(cb, 0, Qt.AlignVCenter)
-        row.addWidget(Label(text, 12, 400, C["t1"]), 0, Qt.AlignVCenter)
-        row.addStretch(1)
+        row = hbox(holder, 0, FLAG_GAP)
+        for text, checked, slot in pairs:
+            cb = Check(checked)
+            cb.toggled.connect(slot)
+            row.addWidget(cb, 0, Qt.AlignVCenter)
+            row.addWidget(Label(text, 12, 400, C["t1"]), 0, Qt.AlignVCenter)
+        if hint:
+            # 说明文字塞进这一行的右侧空白：单独占一行会把面板顶出一条滚动条
+            lab = Elided(hint, 11, 400, C["t3"])
+            lab.setToolTip(hint)
+            row.addWidget(lab, 1, Qt.AlignVCenter | Qt.AlignRight)
+        else:
+            row.addStretch(1)
+        holder.setFixedHeight(24)
+        return self._wrap_row(holder)
+
+    def _hint_row(self, hint):
+        lab = Elided(hint, 11, 400, C["t3"])
+        lab.setToolTip(hint)
+        holder = QWidget()
+        row = hbox(holder, 0, 0)
+        row.addWidget(lab, 1, Qt.AlignVCenter)
         holder.setFixedHeight(24)
         return self._wrap_row(holder)
 
@@ -1447,22 +1472,21 @@ class WorkspacePage(QWidget):
                     lambda r=rule, w=anchor: self._set_field(r, "charset", w.text()))
                 self.props_lay.addWidget(self._field_row("锚点字符", anchor, grow=True))
 
-        self._flag_props(rule)
+        # 这句说明本来独占一行挂在面板底部，正好把「编号」挤出视口一格出滚动条。
+        # 现在并进开关那一行的右侧空白：信息不丢，面板也不再为它多长一行。
+        tip = ("号码按扫描顺序发号；整个名字换成序号，扩展名原样保留。"
+               if rule.kind == "renumber" else
+               "号码按扫描顺序发号；这条规则同时负责发号与摆放位置。")
+        self._flag_props(rule, hint=tip)
         self._advisory_label(rule)
 
-        tip = Label("号码按扫描顺序发号；整个名字换成序号，扩展名原样保留。"
-                    if rule.kind == "renumber" else
-                    "号码按扫描顺序发号；这条规则同时负责发号与摆放位置。",
-                    11, 400, C["t3"])
-        tip.setWordWrap(True)
-        self.props_lay.addSpacing(4)
-        self.props_lay.addWidget(tip)
-
     def _wrap_row(self, control):
+        # 行距一律交给 props_lay 的 spacing，行内不再垫 6px：
+        # 垫在行里的话，_props_fit 收 spacing 收不动它，内容高度永远差那几十像素，
+        # 于是「明明显示全了却挂着一条极细滚动条」。
         wrap = QWidget()
         wl = vbox(wrap, 0, 0)
         wl.addWidget(control)
-        wl.addSpacing(6)
         return wrap
 
     def _field_row(self, label, control, grow=True):
@@ -1478,11 +1502,7 @@ class WorkspacePage(QWidget):
             row.addStretch(1)
         # 容器必须容得下控件本身：30 高的输入框放进 28 高的 holder，底边框就被裁掉了
         holder.setFixedHeight(max(28, control.height() or control.sizeHint().height()))
-        wrap = QWidget()
-        wl = vbox(wrap, 0, 0)
-        wl.addWidget(holder)
-        wl.addSpacing(6)
-        return wrap
+        return self._wrap_row(holder)
 
     @staticmethod
     def _pill(text):
