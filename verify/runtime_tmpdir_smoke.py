@@ -44,6 +44,11 @@ def main():
     check("LOCALAPPDATA" in up, "指向 %%LOCALAPPDATA%% 下（当前用户可读写）：%s" % tmpdir)
     check("%TEMP%" not in up and "%TMP%" not in up,
           "不依赖 %%TEMP%%（它会随权限变到 C:\\WINDOWS\\TEMP）：%s" % tmpdir)
+    # 也不能落在 ...\Temp\ 下面：火绒的 sysdiag.sys 对「向 Temp 写 PE」有独立
+    # HIPS 规则，触发时引导器报 "Could not create temporary directory!"，且该规则
+    # 不进 Defender 事件日志、没有可见开关，排查成本极高。
+    check("\\TEMP\\" not in up and up.rstrip("\\").endswith("RUNTIME"),
+          "不落在 Temp 目录下（火绒会对向 Temp 写 exe 拦截）：%s" % tmpdir)
     check("FileCat" in tmpdir, "带独立子目录，不和别的程序混用：%s" % tmpdir)
     check(":" not in tmpdir,
           "用环境变量而不是绝对路径（引导器会展开，换机器/账号也能用）：%s" % tmpdir)

@@ -156,7 +156,7 @@ DROP_BINARIES = [
 # 当前用户可读写的目录。写 %LOCALAPPDATA% 而不是绝对路径，是因为引导器会调
 # ExpandEnvironmentStringsW 展开它（Windows 上会展开；POSIX 上不会，见
 # PyInstaller 的 makespec 帮助），这样同一个 exe 换台机器、换个账号也能用。
-RUNTIME_TMPDIR = r"%LOCALAPPDATA%\Temp\FileCat"
+RUNTIME_TMPDIR = r"%LOCALAPPDATA%\FileCat\runtime"
 
 SPEC_TEMPLATE = """# -*- mode: python ; coding: utf-8 -*-
 # 由 build_exe.py 生成（每次打包都会覆盖），不要手改。
