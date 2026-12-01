@@ -203,16 +203,22 @@ def main():
             check(res_w >= want, "结果列不裁字：列宽 %d >= 文字 %d" % (res_w, want))
         check(head.layout().itemAt(7).widget().contentsMargins().right() >= 24,
               "「操作」表头与数据行同一份右留白")
-    badge = None
+    # 两类胶囊按**类型**分别取色。原来只取"第一个匹配的标签"，而列表按时间
+    # 倒序、第一条可能是文件提取（蓝），于是随机判「重命名不是绿」—— flaky
+    # 了十几轮才抓到。断言必须指名道姓，不能靠"碰到的第一个"。
+    badges = {}
     for lbl in hist.findChildren(QLabel):
         if lbl.text() in ("文件重命名", "文件提取"):
-            badge = lbl
-            break
-    check(badge is not None, "找到类型胶囊")
-    if badge is not None:
-        style = badge.styleSheet()
-        check("FDF4" in style.upper() or "15803D" in style.upper(),
-              "重命名胶囊是绿色（不是灰色 muted）：%s" % style)
+            badges.setdefault(lbl.text(), []).append(lbl)
+    check(bool(badges), "找到类型胶囊：%s" % sorted(badges))
+    rename_style = (badges.get("文件重命名") or [None])[0].styleSheet() if badges.get("文件重命名") else ""
+    extract_style = (badges.get("文件提取") or [None])[0].styleSheet() if badges.get("文件提取") else ""
+    if badges.get("文件重命名"):
+        check("FDF4" in rename_style.upper() or "15803D" in rename_style.upper(),
+              "重命名胶囊是绿色（不是灰色 muted）：%s" % rename_style)
+    if badges.get("文件提取"):
+        check("EFF6FF" in extract_style.upper() or "2563EB" in extract_style.upper(),
+              "提取胶囊是蓝色（两类不靠颜色单独表意）：%s" % extract_style)
     # 结果口径：只报「成没成」，不再跟在「成功」后面重复报数
     # （件数在左边的「数量」列已经写了，再写一遍是同一句话说了两次）
     rename_row = next((r for r in hist._rows if r.get("record_type") == "rename"), None)
