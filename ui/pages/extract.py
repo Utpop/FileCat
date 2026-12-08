@@ -162,10 +162,18 @@ class ExtractPage(QWidget):
         row.addWidget(self.btn_scan)
         lay.addLayout(row)
 
-        # 状态槽：与文件重命名页共用 ui/base.py 的 StatusSlot（同一套四态 +
-        # 5 秒淡出 + 语气消息）。count_provider 注入当前清单条数。
+        # 第二行：左边是「提取类型」，右边是状态槽。
+        # 类型是「提什么」的第一决策，和上面那个路径输入同属「这次要干嘛」，
+        # 所以放在路径这一行的正下方、紧贴输入框左对齐——扫之前就要选定，
+        # 不跟搬运方式/排除规则挤在选项卡里。
         row2 = hbox(None, 0, 8)
-        row2.addWidget(QWidget(), 1)     # 唯一 stretch 项，胶囊贴右
+        self.seg_kind = KindSwitch(EA.KINDS, self.state.kind)
+        self.seg_kind.changed.connect(self._on_kind)
+        self.kind_wrap = self._labeled("提取类型", self.seg_kind)
+        row2.addWidget(self.kind_wrap, 0, Qt.AlignVCenter)
+        # 类型提示跟在控件后面（不是贴右边），选具体类型时说明被挡掉了多少项
+        self.kind_hint = Elided(EA.KIND_HINT["all"], 11, 400, C["t3"])
+        row2.addWidget(self.kind_hint, 1, Qt.AlignVCenter)
         self.status = StatusSlot(
             count_provider=lambda: len(self.bundle.items) if self.bundle else 0)
         row2.addWidget(self.status, 0, Qt.AlignVCenter)
@@ -193,19 +201,6 @@ class ExtractPage(QWidget):
         r1.addWidget(self.cb_clean)
         r1.addWidget(QWidget(), 1)
         lay.addLayout(r1)
-
-        # 提取类型单独一行：它是「提什么」的维度，和上面「怎么搬」的三个下拉框
-        # 不是一回事。放同一行会把 4 个控件挤在一起，也让类型这个最重要的开关
-        # 淹没在搬运参数里。
-        rk = hbox(None, 0, 14)
-        self.seg_kind = KindSwitch(EA.KINDS, self.state.kind)
-        self.seg_kind.changed.connect(self._on_kind)
-        rk.addWidget(self._labeled("提取类型", self.seg_kind))
-        # 类型提示贴在右侧空白：选「全部」时说明叠加关系，选具体类型时说明
-        # 有多少被类型挡掉——用户看到数量比磁盘少时不会以为扫描漏了。
-        self.kind_hint = Elided(EA.KIND_HINT["all"], 11, 400, C["t3"])
-        rk.addWidget(self.kind_hint, 1, Qt.AlignVCenter)
-        lay.addLayout(rk)
 
         r2 = hbox(None, 0, 14)
         self.ed_dirs = FieldEdit("", width=250)

@@ -173,6 +173,18 @@ def main():
         xs = [b.mapTo(ep.seg_kind, b.rect().topLeft()).x() for b in btns]
         _assert(len(ys) == 1)
         _assert(xs == sorted(xs) and len(set(xs)) == 3)
+        # 位置回归：类型控件在**工具栏卡**里（与路径输入同一张卡），且就在
+        # 路径行的正下方、与输入框左对齐。曾把它放进下面那张「选项卡」，
+        # 扫描前第一要选的维度却藏在搬运参数里，用户直接找不到。
+        _assert(head_card(ep.seg_kind) is head_card(ep.path))
+        _assert(head_card(ep.seg_kind) is not head_card(ep.ed_dirs))
+        card = head_card(ep.path)
+        # 对齐基准是这一组的左边缘（「提取类型」标签），不是控件本身：
+        # 控件前面还有标签，两者 x 天然不同。
+        wrap_pt = ep.kind_wrap.mapTo(card, ep.kind_wrap.rect().topLeft())
+        path_pt = ep.path.mapTo(card, ep.path.rect().topLeft())
+        _assert(wrap_pt.y() >= path_pt.y() + ep.path.height())  # 在路径行下方
+        _assert(abs(wrap_pt.x() - path_pt.x()) <= 1)            # 左边缘对齐输入框
         # 互斥：点「视频」后只有它一个被选中
         btns[1].click()
         app.processEvents()
