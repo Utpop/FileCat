@@ -185,6 +185,11 @@ def main():
         path_pt = ep.path.mapTo(card, ep.path.rect().topLeft())
         _assert(wrap_pt.y() >= path_pt.y() + ep.path.height())  # 在路径行下方
         _assert(abs(wrap_pt.x() - path_pt.x()) <= 1)            # 左边缘对齐输入框
+        # 跨卡对齐：工具栏卡与选项卡的控件左边缘必须落在同一条竖线上
+        # （两张卡边距不同时会差 2px，肉眼就是「没对齐」）。
+        for w in (ep.kind_wrap, ep.cmb_mode.parentWidget(), ep.ed_dirs.parentWidget()):
+            _assert(abs(w.mapTo(ep, w.rect().topLeft()).x()
+                        - ep.path.mapTo(ep, ep.path.rect().topLeft()).x()) <= 1)
         # 互斥：点「视频」后只有它一个被选中
         btns[1].click()
         app.processEvents()

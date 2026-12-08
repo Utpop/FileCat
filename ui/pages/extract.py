@@ -184,7 +184,9 @@ class ExtractPage(QWidget):
     # ---------------- 选项行 ----------------
     def _options(self):
         card = Card()
-        lay = vbox(card, 12, 10)
+        # 左右 14 与工具栏卡同宽同边距：两张卡里的控件左边缘必须落在同一条
+        # 竖线上。曾用 12，比路径输入框右缩 2px，肉眼看得出来「没对齐」。
+        lay = vbox(card, (14, 12, 14, 12), 10)
 
         r1 = hbox(None, 0, 14)
         self.cmb_mode = Combo(EA.MODES, self.state.mode, width=128)
@@ -308,7 +310,8 @@ class ExtractPage(QWidget):
     # ---------------- 底部状态条 ----------------
     def _footer(self):
         card = Card()
-        lay = vbox(card, 10, 8)
+        # 左右 14 与另外两张卡一致：整页的控件左边缘统一落在同一条竖线上。
+        lay = vbox(card, (14, 10, 14, 10), 8)
 
         prog_row = hbox(None, 0, 8)
         self.progress = QProgressBar()
