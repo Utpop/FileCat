@@ -62,6 +62,7 @@ fn opts(s: &Sandbox, mode: e::ExtractMode, conflict: e::ConflictPolicy) -> e::Ex
         program_root: s.program_root(),
         mode,
         conflict,
+        kind: e::ExtractKind::All,
         max_depth: 0,
         exclude_dirs: Vec::new(),
         exclude_exts: Vec::new(),
@@ -587,3 +588,111 @@ fn csv_has_bom_and_required_columns() {
         assert!(text.contains(h), "缺列 {h}");
     }
 }
+
+#[test]
+fn kind_video_only_keeps_video_files() {
+    let s = Sandbox::new("kind_video");
+    let root = s.root();
+    write(&root, "a/movie.MP4", "v");
+    write(&root, "a/clip.mkv", "v");
+    write(&root, "a/photo.jpg", "i");
+    write(&root, "a/notes.txt", "t");
+    let mut o = opts(&s, e::ExtractMode::Flatten, e::ConflictPolicy::Rename);
+    o.kind = e::ExtractKind::Video;
+    let plan = e::plan::build_plan(&o).unwrap();
+    let names: Vec<&str> = plan.items.iter().map(|i| i.name.as_str()).collect();
+    // 大小写不敏感：.MP4 与 .mp4 同等对待
+    assert!(names.contains(&"movie.MP4"));
+    assert!(names.contains(&"clip.mkv"));
+    assert!(!names.contains(&"photo.jpg"));
+    assert!(!names.contains(&"notes.txt"));
+    assert_eq!(plan.items.len(), 2);
+    // 类型筛掉的单独计数，不能混进 excluded_count
+    assert_eq!(plan.kind_excluded_count, 2);
+    assert_eq!(plan.excluded_count, 0);
+}
+
+#[test]
+fn kind_image_only_keeps_image_files() {
+    let s = Sandbox::new("kind_image");
+    let root = s.root();
+    write(&root, "a/pic.PNG", "p");
+    write(&root, "a/scan.heic", "p");
+    write(&root, "a/movie.mp4", "v");
+    write(&root, "a/doc.pdf", "d");
+    let mut o = opts(&s, e::ExtractMode::Flatten, e::ConflictPolicy::Rename);
+    o.kind = e::ExtractKind::Image;
+    let plan = e::plan::build_plan(&o).unwrap();
+    let names: Vec<&str> = plan.items.iter().map(|i| i.name.as_str()).collect();
+    assert!(names.contains(&"pic.PNG"));
+    assert!(names.contains(&"scan.heic"));
+    assert!(!names.contains(&"movie.mp4"));
+    assert!(!names.contains(&"doc.pdf"));
+    assert_eq!(plan.kind_excluded_count, 2);
+}
+
+#[test]
+fn kind_all_is_default_and_keeps_everything() {
+    let s = Sandbox::new("kind_all");
+    let root = s.root();
+    write(&root, "a/x.mp4", "v");
+    write(&root, "a/y.jpg", "i");
+    write(&root, "a/z.txt", "t");
+    let o = opts(&s, e::ExtractMode::Flatten, e::ConflictPolicy::Rename);
+    // 默认即「全部」，未显式设置也不能筛掉任何文件
+    assert_eq!(o.kind, e::ExtractKind::All);
+    let plan = e::plan::build_plan(&o).unwrap();
+    assert_eq!(plan.items.len(), 3);
+    assert_eq!(plan.kind_excluded_count, 0);
+}
+
+#[test]
+fn exclude_exts_wins_over_kind_selection() {
+    // 两个减法叠加：排除扩展名先跑、永远优先。
+    // 选了「视频」又排除 .mp4，.mp4 仍然是排除结果，绝不能被类型筛回来。
+    let s = Sandbox::new("kind_exclude");
+    let root = s.root();
+    write(&root, "a/keep.mkv", "v");
+    write(&root, "a/drop.mp4", "v");
+    write(&root, "a/pic.jpg", "i");
+    let mut o = opts(&s, e::ExtractMode::Flatten, e::ConflictPolicy::Rename);
+    o.kind = e::ExtractKind::Video;
+    o.exclude_exts = e::ExtractOptions::parse_list(" .MP4 ", true);
+    let plan = e::plan::build_plan(&o).unwrap();
+    let names: Vec<&str> = plan.items.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, vec!["keep.mkv"]);
+    // 排除命中记在 excluded_count，类型筛掉记在 kind_excluded_count：
+    // .mp4 是排除命中的，pic.jpg 才是被类型筛掉的。
+    assert_eq!(plan.excluded_count, 1);
+    assert_eq!(plan.kind_excluded_count, 1);
+}
+
+#[test]
+fn exclude_dir_wins_over_kind_selection() {
+    // 整棵被排除的子树里即便全是视频，也不能被「视频」这个类型加回来。
+    let s = Sandbox::new("kind_exclude_dir");
+    let root = s.root();
+    write(&root, "keep/a.mkv", "v");
+    write(&root, "SKIP/b.mkv", "v");
+    let mut o = opts(&s, e::ExtractMode::Flatten, e::ConflictPolicy::Rename);
+    o.kind = e::ExtractKind::Video;
+    o.exclude_dirs = e::ExtractOptions::parse_list("skip", false);
+    let plan = e::plan::build_plan(&o).unwrap();
+    let names: Vec<&str> = plan.items.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, vec!["a.mkv"]);
+}
+
+#[test]
+fn kind_uses_suffix_semantics_like_exclude_exts() {
+    // 判据必须与「排除扩展名」同源：都是对文件名末尾做后缀匹配。
+    // .mp4 这种隐藏文件名在 Path::extension() 里是「无扩展名」，若类型筛选用
+    // Path 语义，就会出现「排除表认得 .mp4、类型筛选认不得」的分裂。
+    assert!(e::kinds::accepts(".mp4", e::ExtractKind::Video));
+    assert!(e::kinds::accepts("a.MP4", e::ExtractKind::Video));
+    assert!(e::kinds::accepts("archive.tar.mp4", e::ExtractKind::Video));
+    assert!(!e::kinds::accepts("mp4.txt", e::ExtractKind::Video));
+    assert!(e::kinds::accepts(".jpg", e::ExtractKind::Image));
+    // 「全部」不筛：任何名字都通过
+    assert!(e::kinds::accepts("anything.bin", e::ExtractKind::All));
+}
+

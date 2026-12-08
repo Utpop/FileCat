@@ -4,7 +4,9 @@
 //! 执行阶段不会边移动边重新推导目标（这是「逐级上移」正确性的关键）。
 
 use crate::fs::{canonical_plain, fs_metadata, is_within};
-use crate::model::{Error, ExtractOptions, ScannedFile, INTERNAL_DIR_NAME, ROLLBACK_DIR_NAME};
+use crate::model::{
+    Error, ExtractKind, ExtractOptions, ScannedFile, INTERNAL_DIR_NAME, ROLLBACK_DIR_NAME,
+};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +19,9 @@ pub struct ScanOutput {
     /// 存绝对路径字符串，大小写已规范化。
     pub existing_files: Vec<String>,
     pub excluded_count: usize,
+    /// 只被「提取类型」筛掉的条目数。与 excluded_count 分开统计：排除目录 /
+    /// 排除扩展名是用户显式写的减法，类型筛选是模式选择，混在一起状态条会说不清。
+    pub kind_excluded_count: usize,
     pub error_count: usize,
 }
 
@@ -63,6 +68,7 @@ pub fn scan(opts: &ExtractOptions, root_override: Option<&Path>) -> crate::model
 
     let exc_dirs = opts.normalized_exclude_dirs();
     let exc_exts = opts.normalized_exclude_exts();
+    let kind = opts.kind;
     let internal = internal_data_dir(&opts.program_root);
     let internal_abs = canonical_plain(&internal).unwrap_or(internal.clone());
 
@@ -75,6 +81,7 @@ pub fn scan(opts: &ExtractOptions, root_override: Option<&Path>) -> crate::model
         opts.max_depth,
         &exc_dirs,
         &exc_exts,
+        kind,
         &internal_abs,
         &root,
         &mut out,
@@ -101,6 +108,7 @@ fn walk(
     max_depth: usize,
     exc_dirs: &[String],
     exc_exts: &[String],
+    kind: ExtractKind,
     internal: &Path,
     root: &Path,
     out: &mut ScanOutput,
@@ -167,6 +175,7 @@ fn walk(
                 max_depth,
                 exc_dirs,
                 exc_exts,
+                kind,
                 internal,
                 root,
                 out,
@@ -178,8 +187,15 @@ fn walk(
         if !meta.is_file {
             continue;
         }
+        // 顺序不能反：排除扩展名是用户显式写的减法，必须先跑且优先；
+        // 类型筛选只在「已经通过排除」的候选里再挑一次，绝不会把被排除的文件
+        // 加回来，也不会因为选了「视频」而让排除了的 .mp4 重新出现。
         if excluded_ext(&name, exc_exts) {
             out.excluded_count += 1;
+            continue;
+        }
+        if !crate::kinds::accepts(&name, kind) {
+            out.kind_excluded_count += 1;
             continue;
         }
         out.files.push(ScannedFile {

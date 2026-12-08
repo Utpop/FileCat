@@ -93,6 +93,48 @@ impl ConflictPolicy {
     }
 }
 
+/// 提取类型筛选：全部 / 视频 / 图片。
+///
+/// 反序列化**故意宽容**：认不出的值一律退回「全部」，绝不报错。
+/// 选项字典来自 Python 侧的表单状态与历史预设，一个过时的 kind 值不该让整次
+/// 扫描抛 ValueError 卡死界面——最坏情况是多提了几种文件，用户看得见、可撤销。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtractKind {
+    #[default]
+    All,
+    Video,
+    Image,
+}
+
+impl ExtractKind {
+    pub fn from_str(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "video" | "视频" => Self::Video,
+            "image" | "picture" | "photo" | "图片" => Self::Image,
+            _ => Self::All,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Video => "video",
+            Self::Image => "image",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ExtractKind {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        Ok(Self::from_str(&raw))
+    }
+}
+
 /// 文件在计划/执行中的状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -148,6 +190,9 @@ pub struct ExtractOptions {
     pub program_root: String,
     pub mode: ExtractMode,
     pub conflict: ConflictPolicy,
+    /// 提取类型：全部 / 视频 / 图片。与 exclude_exts 是两个独立减法，排除优先。
+    #[serde(default)]
+    pub kind: ExtractKind,
     pub max_depth: usize,
     /// 逗号分隔的排除目录名（忽略大小写与首尾空格）。
     pub exclude_dirs: Vec<String>,
@@ -165,6 +210,7 @@ impl Default for ExtractOptions {
             program_root: String::new(),
             mode: ExtractMode::Flatten,
             conflict: ConflictPolicy::Rename,
+            kind: ExtractKind::All,
             max_depth: 0,
             exclude_dirs: Vec::new(),
             exclude_exts: Vec::new(),
@@ -277,6 +323,10 @@ pub struct ExtractPlan {
     pub empty_dir_candidates: Vec<PathBuf>,
     pub scanned_count: usize,
     pub excluded_count: usize,
+    /// 被「提取类型」筛掉的条目数。与 excluded_count 分开：目录/扩展名排除是
+    /// 用户显式写的减法，类型筛选是模式选择，混在一起会让状态条说不清楚。
+    #[serde(default)]
+    pub kind_excluded_count: usize,
     pub error_count: usize,
 }
 

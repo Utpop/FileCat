@@ -40,6 +40,22 @@ DEPTHS: List[tuple] = [
     ("1", "1 层"), ("2", "2 层"), ("3", "3 层"),
     ("4", "4 层"), ("5", "5 层"), ("6", "6 层"), ("8", "8 层"), ("10", "10 层"),
 ]
+# 提取类型：全部 / 视频 / 图片。引擎侧判据是「文件名末尾后缀匹配」，
+# 与「排除扩展名」同源；两者是叠加的两个减法，排除永远先跑、永远优先，
+# 所以「排除 .mp4 + 只提视频」的结果是「一个 .mp4 都不提」，不会被筛回来。
+KINDS: List[tuple] = [
+    ("all", "全部"),
+    ("video", "视频"),
+    ("image", "图片"),
+]
+KIND_TEXT: Dict[str, str] = dict(KINDS)
+# 选择具体类型时，状态槽要说清「还有多少个是被类型挡掉的」，否则用户看到的
+# 数量比磁盘上少，会以为是扫描漏了。
+KIND_HINT: Dict[str, str] = {
+    "all": "",
+    "video": "只提出视频（图片与其他类型按类型跳过，排除规则仍然优先）",
+    "image": "只提出图片（视频与其他类型按类型跳过，排除规则仍然优先）",
+}
 
 STATUS_TEXT: Dict[str, str] = {
     "pending": "待处理", "ready": "可执行", "renamed": "已改名",
@@ -85,6 +101,7 @@ class ExtractFormState:
     root: str = ""
     mode: str = "flatten"
     conflict: str = "rename"
+    kind: str = "all"                # 全部 / video / image
     max_depth: int = 0
     exclude_dirs: str = ""           # 逗号分隔原文，交给引擎解析
     exclude_exts: str = ""
@@ -98,6 +115,9 @@ class ExtractFormState:
             "program_root": program_root,
             "mode": self.mode,
             "conflict": self.conflict,
+            # 引擎认不出的值会退回「全部」，这里不做校验：一个过期预设不该让
+            # 整次扫描失败（最坏是多提几种文件，用户看得见、可撤销）。
+            "kind": self.kind or "all",
             "max_depth": int(self.max_depth),
             "exclude_dirs": X.parse_list(self.exclude_dirs, False),
             "exclude_exts": X.parse_list(self.exclude_exts, True),
@@ -337,6 +357,25 @@ def filter_items(items: List[Dict[str, Any]], text: str) -> List[Dict[str, Any]]
         if q in " ".join(parts).lower():
             out.append(it)
     return out
+
+
+def kind_clash(kind: str, exclude_text: str) -> List[str]:
+    """「提取类型」与「排除扩展名」重叠的部分（只报当前类型真正相关的扩展名）。
+
+    两个减法是叠加的：排除先跑、永远优先。用户选了「视频」却在排除表里写了
+    .mp4，结果是不提 .mp4。界面要把这句话说出来，否则用户会以为两处设置打架。
+    扩展名表唯一出处是引擎（X.kind_exts），不在这里另抄一份。
+    """
+    if not kind or kind == "all":
+        return []
+    try:
+        allowed = set(X.kind_exts(kind))
+    except Exception:      # 引擎不认的值：类型筛本身会退回「全部」，无需提示
+        return []
+    if not allowed:
+        return []
+    picked = [e for e in X.parse_list(exclude_text, True) if e in allowed]
+    return sorted(set(picked))
 
 
 def danger_note(conflict: str) -> str:

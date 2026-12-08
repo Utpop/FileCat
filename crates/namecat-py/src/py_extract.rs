@@ -20,8 +20,8 @@ use crate::shim;
 
 const SYMBOLS: &[&str] = &[
     "SCHEMA", "INTERNAL_DIR_NAME", "ROLLBACK_DIR_NAME", "BACKUP_SUBDIR",
-    "MODES", "POLICIES", "STATUSES",
-    "program_root_hint", "rollback_dir", "parse_list",
+    "MODES", "POLICIES", "STATUSES", "KINDS",
+    "program_root_hint", "rollback_dir", "parse_list", "kind_exts",
     "build_plan", "execute", "stop_task", "undo_latest", "undo_path",
     "list_logs", "export_csv", "plan_stats", "read_log",
 ];
@@ -38,9 +38,13 @@ pub fn attach(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("STATUSES", vec![
         "pending", "ready", "renamed", "conflict", "skip", "error", "done", "stopped", "dry_run",
     ])?;
+    // 提取类型的三档取值：界面据此渲染分段控件，文案在 Python 侧（中文标签
+    // 属于展示层，引擎只认稳定的小写标识）。
+    m.add("KINDS", vec!["all", "video", "image"])?;
     m.add_function(wrap_pyfunction!(program_root_hint, &m)?)?;
     m.add_function(wrap_pyfunction!(rollback_dir, &m)?)?;
     m.add_function(wrap_pyfunction!(parse_list, &m)?)?;
+    m.add_function(wrap_pyfunction!(kind_exts, &m)?)?;
     m.add_function(wrap_pyfunction!(build_plan, &m)?)?;
     m.add_function(wrap_pyfunction!(execute, &m)?)?;
     m.add_function(wrap_pyfunction!(stop_task, &m)?)?;
@@ -222,6 +226,18 @@ fn rollback_dir(program_root: &str) -> String {
 #[pyo3(signature = (text, dotted = false))]
 fn parse_list(text: &str, dotted: bool) -> Vec<String> {
     core::model::ExtractOptions::parse_list(text, dotted)
+}
+
+/// 某个提取类型认的扩展名表（含前导点、全小写）。
+///
+/// 界面要拿它跟「排除扩展名」求交集，好如实告诉用户「你排除的 .mp4 已被
+/// 类型之外挡掉」——两处各写一张表必然会走偏，所以唯一出处留在 Rust。
+#[pyfunction]
+fn kind_exts(kind: &str) -> Vec<String> {
+    core::kinds::exts_for(core::model::ExtractKind::from_str(kind))
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 /// 扫描 + 生成计划（只读文件系统，不写任何内容）。返回 dict。

@@ -118,9 +118,15 @@ pub fn plan_from_scanned(opts: &ExtractOptions, root: &Path, scanned: &ScanOutpu
     // 所以保留在 occupied 里以触发冲突处理；但不能走「覆盖」分支——覆盖一个
     // 即将被别的规则搬走的文件没有意义，还会让那一项执行时报源不存在/被跳过。
     // 因此它们只在覆盖判定时被排除，最终走自动改名。
+    //
+    // 但「原地不动」的文件（flatten 模式下根目录里已经就位、状态为 Skip 的那些）
+    // 不在此列：它们不会被本批次搬走，正是覆盖策略要替换的对象。若把它们也算作
+    // 「将被搬走」，覆盖策略就永远不会触发——实测根目录同名文件在时，
+    // s1/a.txt 会被判成自动改名而不是覆盖，与界面「覆盖（危险）」的承诺不符。
     let occupied_by_moving: HashSet<String> = scanned
         .files
         .iter()
+        .filter(|f| !target_dir_for(opts.mode, root, f).1)
         .map(|f| norm(&f.source))
         .collect();
     // 本批次已经分配出去的目标。与 occupied 分开：occupied 含盘上原有文件，
@@ -242,6 +248,7 @@ pub fn plan_from_scanned(opts: &ExtractOptions, root: &Path, scanned: &ScanOutpu
         empty_dir_candidates: scanned.dirs_deepest_first.clone(),
         scanned_count: scanned.files.len(),
         excluded_count: scanned.excluded_count,
+        kind_excluded_count: scanned.kind_excluded_count,
         error_count: scanned.error_count,
     }
 }

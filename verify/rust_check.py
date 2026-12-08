@@ -63,8 +63,8 @@ MANIFEST = os.path.join(HERE, "engine_symbols.json")
 # 但也要有自己的符号闸门，避免漏挂函数直到点开页面才发现。
 EXTRACT_SYMBOLS = [
     "SCHEMA", "INTERNAL_DIR_NAME", "ROLLBACK_DIR_NAME", "BACKUP_SUBDIR",
-    "MODES", "POLICIES", "STATUSES",
-    "program_root_hint", "rollback_dir", "parse_list",
+    "MODES", "POLICIES", "STATUSES", "KINDS",
+    "program_root_hint", "rollback_dir", "parse_list", "kind_exts",
     "build_plan", "execute", "stop_task", "undo_latest", "undo_path",
     "list_logs", "export_csv", "plan_stats", "read_log",
 ]

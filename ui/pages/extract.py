@@ -15,12 +15,13 @@ from typing import Dict, List, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QFileDialog, QFrame,
                                 QHeaderView, QLineEdit, QMessageBox, QProgressBar,
-                                QTreeWidget, QTreeWidgetItem, QWidget)
+                                QPushButton, QSizePolicy, QTreeWidget, QTreeWidgetItem,
+                                QWidget)
 
 from adapters import extract_adapter as EA
-from ui.base import (C, F, Button, Card, Check, Chip, EmptyState, Label,
+from ui.base import (C, F, Button, Card, Check, Chip, Elided, EmptyState, Label,
                      PageHead, StatusSlot, hbox, hline, vbox)
 from ui.pages.workspace import Combo, FieldEdit, PathInput
 from workers import task_workers as W
@@ -30,6 +31,73 @@ COL_W = [200, 200, 260, 260, 84, 92, 300]
 
 # 清单卡表头行的上下留白：28px 输入框 + 上下各 10 = 48px 的行，分隔线正好压在行底。
 HEAD_GAP = 10
+
+# 提取类型分段控件的尺寸：外框 28，内部按钮 24（上下各留 2 的内衬）。
+SEG_H = 28
+SEG_ITEM_H = 24
+
+
+class KindSwitch(QWidget):
+    """提取类型分段控件：全部 / 视频 / 图片（互斥单选）。
+
+    不用 Combo 是因为这三档是同一维度上的三选一、且要一眼看全当前状态；
+    下拉框把另外两个选项藏起来，用户每次都得点开才知道自己选的是哪档。
+
+    与「排除目录 / 排除扩展名」的关系只体现在引擎的判定顺序上，控件本身不参与
+    任何过滤：排除先跑、永远优先，类型筛选只在通过排除的候选里再挑一次。
+    所以「排除 .mp4 + 只提视频」的结果一定是「不提 .mp4」，而不是被类型筛回来。
+    """
+
+    changed = Signal(str)
+
+    def __init__(self, options, value="all", parent=None):
+        super().__init__(parent)
+        self.setObjectName("KindSeg")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFixedHeight(SEG_H)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self._value = value or "all"
+        lay = hbox(self, (3, 0, 3, 0), 2)
+        self._btns = {}
+        # 互斥组：点已选中的那档不会把它取消掉（Qt 默认允许 checkable 按钮反选）
+        self._group = QButtonGroup(self)
+        self._group.setExclusive(True)
+        for val, text in options:
+            btn = QPushButton(text)
+            btn.setObjectName("KindSegItem")
+            btn.setCheckable(True)
+            btn.setChecked(val == self._value)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setFont(F(12, 400))
+            btn.setFixedHeight(SEG_ITEM_H)
+            btn.clicked.connect(lambda _c=False, v=val: self._pick(v))
+            lay.addWidget(btn, 0, Qt.AlignVCenter)
+            self._group.addButton(btn)
+            self._btns[val] = btn
+        # 局部 QSS：只作用于本控件子树，不污染全局 QPushButton 规则。
+        # 基础态给透明边框，选中态再上 1px 描边——边框宽度恒定，切换时不跳位。
+        self.setStyleSheet(
+            "#KindSeg{background:%s;border:1px solid %s;border-radius:6px;}"
+            "#KindSegItem{border:1px solid transparent;border-radius:4px;"
+            "background:transparent;color:%s;padding:0 11px;}"
+            "#KindSegItem:hover{color:%s;}"
+            "#KindSegItem:checked{background:%s;border-color:%s;color:%s;}"
+            % (C["s2"], C["line"], C["t2"], C["t1"],
+               C["white"], C["brand_off"], C["brand"]))
+
+    def value(self) -> str:
+        return self._value
+
+    def set_value(self, value: str) -> None:
+        self._value = value or "all"
+        for val, btn in self._btns.items():
+            btn.setChecked(val == self._value)
+
+    def _pick(self, value: str) -> None:
+        if value == self._value:
+            return
+        self.set_value(value)
+        self.changed.emit(value)
 
 
 class ExtractPage(QWidget):
@@ -125,6 +193,19 @@ class ExtractPage(QWidget):
         r1.addWidget(self.cb_clean)
         r1.addWidget(QWidget(), 1)
         lay.addLayout(r1)
+
+        # 提取类型单独一行：它是「提什么」的维度，和上面「怎么搬」的三个下拉框
+        # 不是一回事。放同一行会把 4 个控件挤在一起，也让类型这个最重要的开关
+        # 淹没在搬运参数里。
+        rk = hbox(None, 0, 14)
+        self.seg_kind = KindSwitch(EA.KINDS, self.state.kind)
+        self.seg_kind.changed.connect(self._on_kind)
+        rk.addWidget(self._labeled("提取类型", self.seg_kind))
+        # 类型提示贴在右侧空白：选「全部」时说明叠加关系，选具体类型时说明
+        # 有多少被类型挡掉——用户看到数量比磁盘少时不会以为扫描漏了。
+        self.kind_hint = Elided(EA.KIND_HINT["all"], 11, 400, C["t3"])
+        rk.addWidget(self.kind_hint, 1, Qt.AlignVCenter)
+        lay.addLayout(rk)
 
         r2 = hbox(None, 0, 14)
         self.ed_dirs = FieldEdit("", width=250)
@@ -319,7 +400,29 @@ class ExtractPage(QWidget):
             return
         self.state.exclude_dirs = self.ed_dirs.text()
         self.state.exclude_exts = self.ed_exts.text()
+        self._sync_kind_hint()
         self._mark_dirty()
+
+    def _on_kind(self, value):
+        if self._form_busy():
+            return
+        self.state.kind = value or "all"
+        self._sync_kind_hint()
+        self._mark_dirty("提取类型已改，请重新扫描预览")
+
+    def _sync_kind_hint(self):
+        """类型提示：默认说明叠加关系，发现与排除表冲突时优先报冲突。
+
+        两个减法是叠加的：排除先跑、永远优先。用户在「排除扩展名」里写了
+        .mp4、又选了「视频」，结果是不提 .mp4——不点出来的话，用户会以为
+        这两处设置互相打架或者程序漏提了。
+        """
+        text = EA.KIND_HINT.get(self.state.kind, "")
+        clash = EA.kind_clash(self.state.kind, self.ed_exts.text())
+        if clash:
+            text = "已被「排除扩展名」挡掉 %d 项（%s）：排除优先，不会被类型筛回来" % (
+                len(clash), " ".join(clash))
+        self.kind_hint.setText(text)
 
     def _on_filter(self, _text):
         self._refresh_table()
@@ -412,11 +515,21 @@ class ExtractPage(QWidget):
         err = int(bundle.plan.get("error_count") or 0)
         # 先落 bundle 再 done()：StatusSlot 的 count_provider 读的就是它，
         # 顺序反了会显示「已扫描 0 项」。
+        # 类型筛掉的条目单独报出来：用户看到数量比磁盘少时，需要一句能对上账
+        # 的说明，否则会以为扫描漏提了文件。
+        kind_off = int(bundle.plan.get("kind_excluded_count") or 0)
+        suffix = ""
+        if kind_off:
+            suffix = " · 按类型跳过 %d 项（%s）" % (
+                kind_off, EA.KIND_TEXT.get(self.state.kind, self.state.kind))
         if err:
-            self.status.message("扫描完成 %d 项 · 目录读取异常 %d 处"
-                                % (stats["total"], err), "warn")
+            self.status.message("扫描完成 %d 项%s · 目录读取异常 %d 处"
+                                % (stats["total"], suffix, err), "warn")
         else:
-            self.status.done()
+            if kind_off:
+                self.status.message("扫描完成 %d 项%s" % (stats["total"], suffix), "info")
+            else:
+                self.status.done()
         self.status_message.emit("扫描完成：%d 项" % stats["total"])
         self._busy_set(False, "扫描完成 · 共 %d 项" % stats["total"], 0, 0)
         self._refresh_ui()
@@ -680,7 +793,7 @@ class ExtractPage(QWidget):
         # 随后执行就会搬错文件；执行中改选项会让回调与表单互相打架。
         for w in (self.path, self.btn_pick, self.cmb_mode, self.cmb_depth,
                   self.cmb_conflict, self.cb_clean, self.ed_dirs, self.ed_exts,
-                  self.ed_filter):
+                  self.seg_kind, self.ed_filter):
             w.setEnabled(idle)
         self._refresh_table()
 

@@ -104,7 +104,8 @@ def main():
     base_dir = tempfile.mkdtemp(prefix="filecat_extract_ui_")
     root = os.path.join(base_dir, "data")
     os.makedirs(os.path.join(root, "a", "b"))
-    for rel, body in (("a/b/深.txt", "D"), ("a/中.txt", "M"), ("根.txt", "R")):
+    for rel, body in (("a/b/深.txt", "D"), ("a/中.txt", "M"), ("根.txt", "R"),
+                      ("a/片.mp4", "V"), ("a/图.JPG", "I")):
         with open(os.path.join(root, rel), "w", encoding="utf-8") as f:
             f.write(body)
     # 程序根目录指到沙箱，避免写进真实项目目录
@@ -124,8 +125,8 @@ def main():
     wait_until(lambda: ep.bundle is not None and not ep._busy)
     step("计划生成与清单", lambda: (
         _assert(ep.bundle is not None and ep.bundle.has_plan),
-        _assert(len(ep.bundle.items) == 3),
-        _assert(ep.chips["total"].val.text() == "3"),
+        _assert(len(ep.bundle.items) == 5),
+        _assert(ep.chips["total"].val.text() == "5"),
         _assert(ep.btn_apply.isEnabled()),
         _assert(ep.tree.topLevelItemCount() >= 1)))
 
@@ -155,6 +156,75 @@ def main():
         _assert(max(centers) - min(centers) <= 1)   # 同一行共用一条中线
 
     step("表头居中且上下留白相等", head_centered)
+
+    # 提取类型分段控件：三档互斥单选，同一行共用一条中线，
+    # 且「排除扩展名/目录」在它下面，两个减法是叠加的（排除优先）。
+    def kind_switch():
+        from ui.pages.extract import SEG_H, SEG_ITEM_H
+        from adapters import extract_adapter as EA2
+        _assert([v for v, _t in EA2.KINDS] == ["all", "video", "image"])
+        _assert(ep.seg_kind.value() == "all")          # 默认「全部」，不筛任何文件
+        _assert(ep.seg_kind.height() == SEG_H)
+        btns = [ep.seg_kind._btns[v] for v, _t in EA2.KINDS]
+        _assert(all(b.height() == SEG_ITEM_H for b in btns))
+        _assert([b.text() for b in btns] == ["全部", "视频", "图片"])
+        # 三段横排同一行、x 递增、y 对齐
+        ys = {b.mapTo(ep.seg_kind, b.rect().topLeft()).y() for b in btns}
+        xs = [b.mapTo(ep.seg_kind, b.rect().topLeft()).x() for b in btns]
+        _assert(len(ys) == 1)
+        _assert(xs == sorted(xs) and len(set(xs)) == 3)
+        # 互斥：点「视频」后只有它一个被选中
+        btns[1].click()
+        app.processEvents()
+        _assert(ep.seg_kind.value() == "video")
+        _assert([b.isChecked() for b in btns] == [False, True, False])
+
+    step("提取类型分段控件", kind_switch)
+
+    def kind_filters_files():
+        # 选「视频」重扫：只剩 .mp4，图片与文本都被类型跳过
+        ep.scan()
+        wait_until(lambda: ep.bundle is not None and not ep._busy)
+        names = [str(it.get("name")) for it in ep.bundle.items]
+        _assert(names == ["片.mp4"])                    # 后缀匹配大小写不敏感
+        _assert(int(ep.bundle.plan.get("kind_excluded_count") or 0) == 4)
+        # 回「全部」再扫：一个不少
+        ep.seg_kind.set_value("all")
+        ep._on_kind("all")
+        ep.scan()
+        wait_until(lambda: ep.bundle is not None and not ep._busy)
+        _assert(len(ep.bundle.items) == 5)
+        _assert(int(ep.bundle.plan.get("kind_excluded_count") or 0) == 0)
+
+    step("提取类型筛选清单", kind_filters_files)
+
+    def kind_exclude_no_conflict():
+        # 关键回归：排除扩展名与类型筛选叠加时，排除永远优先。
+        # 选「图片」又排除 .jpg，结果必须是「一张图都不提」，而不是把 .jpg 筛回来。
+        from adapters import extract_adapter as EA2
+        _assert(EA2.kind_clash("image", "tmp, .JPG") == [".jpg"])
+        _assert(EA2.kind_clash("all", ".jpg") == [])
+        _assert(EA2.kind_clash("video", ".jpg") == [])
+        ep.ed_exts.setText(".jpg")
+        ep.state.exclude_exts = ".jpg"
+        ep.seg_kind.set_value("image")
+        ep._on_kind("image")
+        # 提示里必须点明「排除优先」，否则用户会以为两处设置打架
+        _assert("排除优先" in ep.kind_hint.fullText())
+        ep.scan()
+        wait_until(lambda: ep.bundle is not None and not ep._busy)
+        _assert(ep.bundle.items == [])
+        _assert(int(ep.bundle.plan.get("excluded_count") or 0) == 1)
+        # 复原，后面的用例按「全部 + 无排除」跑
+        ep.ed_exts.setText("")
+        ep.state.exclude_exts = ""
+        ep.seg_kind.set_value("all")
+        ep._on_kind("all")
+        ep.scan()
+        wait_until(lambda: ep.bundle is not None and not ep._busy)
+        _assert(len(ep.bundle.items) == 5)
+
+    step("排除扩展名优先于提取类型", kind_exclude_no_conflict)
 
     step("文本筛选", lambda: (
         ep.ed_filter.setText("深"),
@@ -187,7 +257,11 @@ def main():
     step("文件已提取", lambda: (
         _assert(os.path.isfile(os.path.join(root, "深.txt"))),
         _assert(os.path.isfile(os.path.join(root, "中.txt"))),
-        _assert(ep.chips["done"].val.text() == "2")))
+        # 类型切回「全部」后重扫过，媒体文件也应在清单里并一起搬上来
+        _assert(os.path.isfile(os.path.join(root, "片.mp4"))),
+        _assert(os.path.isfile(os.path.join(root, "图.JPG"))),
+        # 根.txt 本来就在根目录（Skip），真正搬运的是其余 4 项
+        _assert(ep.chips["done"].val.text() == "4")))
     step("日志在固定目录", lambda: (
         _assert(ep.bundle.result.get("log_path")),
         _assert("Extract" in str(ep.bundle.result["log_path"])),

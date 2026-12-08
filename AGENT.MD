@@ -3,7 +3,7 @@
 > 面向后续维护者 / Agent 的项目地图与改动手册。
 > 依据 2026-11-14 对当前工作树的静态审查写成（含 `git log` 至 `8e66c73`），只记录实读代码与文档，审查过程未改动源码、未运行测试与构建。
 > **仓库根**：`C:\Users\LocalAcc\WorkBuddy\NameCAT\NameCAT\`（外层同名目录只是工作区容器，`.git` 在内层）。本文所有路径都相对仓库根。
-> **当前版本 3.0.10**（`engine/__init__.py:APP_VER` 与 `Cargo.toml:[workspace.package].version` 两处一致）；程序名 FileCat；四个页面：文件重命名 / 文件提取 / 执行记录 / 供应商配置（预设改为页内弹窗）。§11 记录文件提取引擎与 GUI 集成，§11.12 记录 3.0.1 审计修复。
+> **当前版本 3.0.11**（`engine/__init__.py:APP_VER` 与 `Cargo.toml:[workspace.package].version` 两处一致）；程序名 FileCat；四个页面：文件重命名 / 文件提取 / 执行记录 / 供应商配置（预设改为页内弹窗）。§11 记录文件提取引擎与 GUI 集成，§11.12 记录 3.0.1 审计修复。
 
 ---
 
@@ -277,6 +277,20 @@ py -3 build_exe.py --zip                  :: 额外压 zip
   垫在行里的间距收不动，内容高度永远差那几十像素，`_props_fit` 就永远归不了零。
 - 一格里多个开关（`skip_ext` / `keep_sep`）必须横排一行；说明性小字并进该行右侧，
   别单独占行——每多一行都可能把 240 高的面板顶出滚动条。
+
+**文件提取引擎**
+- 「提取类型」（全部 / 视频 / 图片）与「排除目录 / 排除扩展名」是**叠加的两个减法，排除永远优先**：
+  `scan.rs` 里必须先判 `excluded_dir` / `excluded_ext`，再用 `kinds::accepts` 筛；
+  顺序反了会让「排除 .mp4 + 只提视频」把 .mp4 提回来。
+- 类型判据与 `excluded_ext` 同源（对文件名末尾做大小写不敏感的后缀匹配），**别用
+  `Path::extension()`**：`.mp4` 这种隐藏文件名在 Path 语义里是「无扩展名」，
+  两套口径会造成「排除表认得、类型筛选认不得」的分裂。
+- 被类型筛掉的条目单独记 `kind_excluded_count`，**不要混进 `excluded_count`**：
+  前者是模式选择，后者是用户显式写的排除，混在一起状态条就说不清账。
+- `ExtractOptions.kind` 反序列化必须宽容（认不出的值退回 `all`）：选项来自 Python
+  表单与历史预设，一次过时的预设不该让整次扫描抛 ValueError。
+- 扩展名表的唯一出处是 `kinds::exts_for`；界面要跟排除表求交集时走
+  `namecat_py.extract.kind_exts()`，别在 Python 里再抄一份（两份表必然走偏）。
 
 **数据安全 / 行为**
 - `MoveFileExW(flags=0)`；禁止 `std::fs::rename`（Windows 会覆盖已存在目标）。
