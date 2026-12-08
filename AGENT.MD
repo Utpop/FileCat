@@ -3,7 +3,7 @@
 > 面向后续维护者 / Agent 的项目地图与改动手册。
 > 依据 2026-11-14 对当前工作树的静态审查写成（含 `git log` 至 `8e66c73`），只记录实读代码与文档，审查过程未改动源码、未运行测试与构建。
 > **仓库根**：`C:\Users\LocalAcc\WorkBuddy\NameCAT\NameCAT\`（外层同名目录只是工作区容器，`.git` 在内层）。本文所有路径都相对仓库根。
-> **当前版本 3.0.11**（`engine/__init__.py:APP_VER` 与 `Cargo.toml:[workspace.package].version` 两处一致）；程序名 FileCat；四个页面：文件重命名 / 文件提取 / 执行记录 / 供应商配置（预设改为页内弹窗）。§11 记录文件提取引擎与 GUI 集成，§11.12 记录 3.0.1 审计修复。
+> **当前版本 3.0.12**（`engine/__init__.py:APP_VER` 与 `Cargo.toml:[workspace.package].version` 两处一致）；程序名 FileCat；四个页面：文件重命名 / 文件提取 / 执行记录 / 供应商配置（预设改为页内弹窗）。§11 记录文件提取引擎与 GUI 集成，§11.12 记录 3.0.1 审计修复。
 
 ---
 
@@ -42,7 +42,7 @@
 | `crates/namecat-py/` | PyO3 绑定层：`lib.rs` 挂 12 个子模块 + 根常量，`shim.rs` 处理 `sys.modules`/`__all__`/异常映射，其余 `py_*.rs` 做类型转换 | 公开符号变更要过 `rust_check.py` |
 | `rust_build.py` | 版本校验 → `maturin build` → wheel 解包装 `_vendor/` → import 冒烟；`--debug` / `--check` | Rust 改动后必跑 |
 | `build_exe.py` | PyInstaller 单文件打包：三道闸 + 生成 `FileCat.spec` + 瘦身清单 `DROP_BINARIES` + 打包后「改名→撤销」自检 | **改 spec 模板请改这里**，spec 每次覆盖 |
-| `verify/` | `run_tests.py`(410 断言) / `test_edges.py`(190+16 探针) / `rust_check.py`(12 模块 193 符号) / `ui_smoke.py`(离屏全流程) / `bench.py` / `llm_save_check.py` / `make_icon.py` / `engine_symbols.json`(只读基准) | 新增引擎公开符号同步 `engine_symbols.json` |
+| `verify/` | `kind_filter_smoke.py`(类型筛选落盘验证) / `run_tests.py`(410 断言) / `test_edges.py`(190+16 探针) / `rust_check.py`(12 模块 193 符号) / `ui_smoke.py`(离屏全流程) / `bench.py` / `llm_save_check.py` / `make_icon.py` / `engine_symbols.json`(只读基准) | 新增引擎公开符号同步 `engine_symbols.json` |
 | `tools/` | `gen_zhconv.py` 生成 `zhconv_data.rs`；`gen_path_cases.py` 生成 `path_cases.json`（417 组 ntpath 对拍语料） | 生成物勿手改，用 `--check` 校验 |
 | `docs/` | 设计稿、交接、测试报告、截图 | 见 §6.2 过时清单 |
 | `assets/` | `app_icon.png` / `.ico`，打包按 `assets;assets` 原样带入 | 图标源改动重跑 `verify/make_icon.py` |
