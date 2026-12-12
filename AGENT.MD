@@ -485,7 +485,7 @@ PYTHONPATH="_vendor;." py -3 verify/ui_smoke.py          :: 原 GUI 全流程回
 
 **预设页 → 独立对话框**：`ui/pages/presets.py` 的 `PresetsPage` 改为 `PresetDialog(QDialog)`（选择 / 编辑 / 删除 / 恢复 / 打开目录；编辑可改名与说明，内置预设编辑后另存为自定义，不改动内置数据）。主窗口删掉预设页，`NAV` 变 4 页（0 文件重命名 / 1 文件提取 / 2 执行记录 / 3 供应商配置），`_goto` 分支、气泡跳转 → 3、`Ctrl+1…4`、帮助文案同步；「加载预设」按钮 `load_preset_requested` 连到 `MainWindow.open_preset_dialog()`，对话框 `applied` 信号回调 `apply_preset()`。`save_preset()` 不再 reload 页面。`verify/ui_smoke.py` 改为构造 `PresetDialog` 并断言信号连到弹窗。
 
-**扫描对象下拉（最终按用户要求回退）**：恢复原样式——无前置标签、宽 148、`ONLY_LABELS` 回到「仅文件 / 仅文件夹 / 仅图片 / 仅视频 / 图片 + 视频」原文案；`ONLY_ORDER` 去掉 `all`，界面不再提供「文件 + 文件夹」同时扫描；默认 `FormState.only = "media"`（图片 + 视频）。`ONLY_LABELS["all"]` 与 `ONLY_CHOICES["all"]`（CLI `--only all`）保留以支持命令行和旧预设读取；`apply_scan_dict()` 反推命中 `all` 时回落到默认档 `media`，避免显示一个下拉里不存在的原始代号。`verify/ui_smoke.py` 第 4a 步钉住这些约束。
+**扫描对象下拉（最终按用户要求回退）**：恢复原样式——无前置标签、宽 148；`ONLY_LABELS` 为「ALL / 仅文件夹 / 仅图片 / 仅视频 / 图片 + 视频」——第一档由「仅文件」改为 **ALL**：引擎 `wanted_kind` 里「选 file 时图片/视频也算文件」，这一档是全集（实测 21 个含 .jpg/.mp4 的样本全部命中，只排除文件夹），带「仅」字会读成"只收普通文件"，与行为相反；`ONLY_ORDER` 去掉 `all`，界面不再提供「文件 + 文件夹」同时扫描；默认 `FormState.only = "media"`（图片 + 视频）。`ONLY_LABELS["all"]` 与 `ONLY_CHOICES["all"]`（CLI `--only all`）保留以支持命令行和旧预设读取；`apply_scan_dict()` 反推命中 `all` 时回落到默认档 `media`，避免显示一个下拉里不存在的原始代号。`verify/ui_smoke.py` 第 4a 步钉住这些约束。
 
 ### 11.12 3.0.1 文件提取引擎审计修复（2026-11-15）
 

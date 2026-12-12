@@ -161,7 +161,9 @@ def only_combo():
     assert ws.state.only == "media", ws.state.only
     opts = [v for v, _ in ws.only._opts]
     assert "all" not in opts, "「文件 + 文件夹」不应出现在下拉里：%s" % opts
-    assert dict(ws.only._opts)["file"] == "仅文件"
+    # "file" 档是全集（图片/视频也算文件），文案统一为 ALL：
+    # 带「仅」字会读成"只收普通文件"，与引擎行为相反。
+    assert dict(ws.only._opts)["file"] == "ALL"
     assert dict(ws.only._opts)["media"] == "图片 + 视频"
     assert ws.only.width() == 148, ws.only.width()
     # 旧预设里的 kinds 命中 all 时回落到默认档 media
@@ -170,7 +172,7 @@ def only_combo():
     assert st.only == "media", st.only
 
 
-step("扫描对象下拉（原样式 / 无 all / 默认仅文件）", only_combo)
+step("扫描对象下拉（原样式 / 无 all / ALL 档 / 默认图片+视频）", only_combo)
 
 print("== 4b. 预览卡表头的排序方式下拉 ==")
 
