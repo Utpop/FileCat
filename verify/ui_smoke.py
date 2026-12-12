@@ -161,9 +161,11 @@ def only_combo():
     assert ws.state.only == "media", ws.state.only
     opts = [v for v, _ in ws.only._opts]
     assert "all" not in opts, "「文件 + 文件夹」不应出现在下拉里：%s" % opts
-    # "file" 档是全集（图片/视频也算文件），文案统一为 ALL：
+    # "file" 档是全集（图片/视频也算文件），文案为「所有文件类型」：
     # 带「仅」字会读成"只收普通文件"，与引擎行为相反。
-    assert dict(ws.only._opts)["file"] == "ALL"
+    assert dict(ws.only._opts)["file"] == "所有文件类型"
+    # 收起态必须完整显示，不能被省略号截断（148px 下拉可用文字宽 109px）
+    assert ws.only.fontMetrics().horizontalAdvance("所有文件类型") <= 109
     assert dict(ws.only._opts)["media"] == "图片 + 视频"
     assert ws.only.width() == 148, ws.only.width()
     # 旧预设里的 kinds 命中 all 时回落到默认档 media
