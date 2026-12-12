@@ -79,6 +79,10 @@ def main():
     check(R.transform(keep_sep, "a-b-c") == "a-", "keep_sep 保留分隔符")
     check(R.transform(R.make_rule("cut", "keep", "", "after"), "abcdef") == "abc",
           "空分隔符按长度对半截断")
+    # 切点两侧的空白必须削掉，否则 Windows 判非法名字（结尾不能是空格）
+    check(R.transform(R.make_rule("cut", "remove", "[", "after"),
+                      "NO.032 White Rabbit [91P-327MB]") == "NO.032 White Rabbit",
+          "按 [ 取左段：尾随空格被削掉")
 
     print("== 3. 旧 kind 迁移后与旧结果一致 ==")
     legacy = [

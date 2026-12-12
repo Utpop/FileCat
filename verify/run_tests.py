@@ -157,6 +157,19 @@ def test_rules_unit():
     rule_keep_sep.keep_sep = True
     eq(R.transform(rule_keep_sep, "a-b-c"), "a-", "keep_sep 保留分隔符")
 
+    case("A5a 切取要削掉切点两侧的空白（否则 Windows 判非法名字）")
+    # 分隔符紧贴空格时，取左段会留下尾随空格：「结尾不能是空格」会让整条无效。
+    eq(R.transform(R.make_rule("cut", "remove", "[", "after"),
+                   "NO.032 White Rabbit [91P-327MB]"), "NO.032 White Rabbit",
+       "左段尾随空格被削掉，名字内部空格保留")
+    eq(R.transform(R.make_rule("cut", "keep", "[", "after"),
+                   "NO.032 White Rabbit [91P-327MB]"), "91P-327MB]",
+       "右段前导空白不影响")
+    eq(R.transform(R.make_rule("cut", "keep", " ", "after"), "a b c"), "b c",
+       "分隔符本身是空格：右段的前导空格被削掉")
+    eq(R.transform(R.make_rule("cut", "remove", "-", "after"), "a-b-c"), "a",
+       "无空白的常规切取不受影响")
+
     case("A5b 旧 kind 迁移到 cut / insert（旧预设不能变味）")
     eq(R.normalize(R.Rule(kind="keep_after", a="-")).kind, "cut", "keep_after → cut")
     migrated = R.normalize(R.Rule(kind="remove_before", a="-"))

@@ -1289,12 +1289,19 @@ pub fn transform(
                 return text.to_string();
             }
             let with_sep = rule.keep_sep || c == "1";
-            match (keep_side, side) {
+            let out = match (keep_side, side) {
                 ("keep", "before") => chars_take(text, if with_sep { idx + 1 } else { idx }),
                 ("keep", _) => chars_from(text, if with_sep { idx } else { idx + 1 }),
                 ("remove", "before") => chars_from(text, if with_sep { idx } else { idx + 1 }),
                 _ => chars_take(text, if with_sep { idx + 1 } else { idx }),
-            }
+            };
+            // 切点两侧的空白必须削掉。例：按 "[" 取左段时，
+            // "NO.032 White Rabbit [91P-327MB]" 会留下末尾的空格；Windows 不允许
+            // 尾随空格，整条会被校验判成「结尾不能是空格」——界面上成批文件夹全
+            // 标红「无效」，用户只能自己再加一条去空格规则才能用。
+            // 只削输出两端的边界空白，名字内部的空格原样保留（"White Rabbit"
+            // 不受影响）；分隔符本身是空格时同理，留下的前导空格同样非法。
+            out.trim().to_string()
         }
         "case" => case_convert(text, a),
         "trim" => {
