@@ -95,7 +95,11 @@ class FormState:
     """界面上的全部可调参数。纯数据，不含 Qt，方便测试与预设序列化。"""
 
     root: str = ""
-    only: str = "media"
+    # 默认「所有文件类型」：第一次打开就扫全量，别让用户以为这个工具只处理媒体。
+    # 这一档与引擎 ScanOptions::default() 的 kinds=[file] 同义（图片/视频也算
+    # 文件），CLI 不写 --only 时也是它 —— 三处默认值必须一致，否则同一个目录在
+    # GUI 和命令行里数出来的条数不一样。
+    only: str = "file"
     recursive: bool = True
     include_hidden: bool = False
     only_match: str = ""
@@ -179,8 +183,9 @@ class FormState:
         for only, ks in ONLY_CHOICES.items():
             if tuple(ks) == kinds:
                 # 界面下拉已去掉「文件 + 文件夹」；旧预设命中 all 时回落到
-                # 默认档「图片 + 视频」，避免显示一个下拉里不存在的原始代号。
-                self.only = only if only in ONLY_ORDER else "media"
+                # 「所有文件类型」——它覆盖 all 里的 file/image/video 三类，只差
+                # 文件夹，比回落到 media 更贴近原预设的意图。
+                self.only = only if only in ONLY_ORDER else "file"
                 break
         for key in ("recursive", "include_hidden", "verify_content"):
             if key in data:

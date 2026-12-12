@@ -157,8 +157,9 @@ print("== 4a. 扫描对象下拉 ==")
 
 
 def only_combo():
-    # 原样式：无前置标签、宽 148、原文案；默认「图片 + 视频」(media)
-    assert ws.state.only == "media", ws.state.only
+    # 原样式：无前置标签、宽 148；默认「所有文件类型」(file) —— 与引擎
+    # ScanOptions::default() 的 kinds=[file] 及 CLI 不写 --only 时一致。
+    assert ws.state.only == "file", ws.state.only
     opts = [v for v, _ in ws.only._opts]
     assert "all" not in opts, "「文件 + 文件夹」不应出现在下拉里：%s" % opts
     # "file" 档是全集（图片/视频也算文件），文案为「所有文件类型」：
@@ -168,13 +169,13 @@ def only_combo():
     assert ws.only.fontMetrics().horizontalAdvance("所有文件类型") <= 109
     assert dict(ws.only._opts)["media"] == "图片 + 视频"
     assert ws.only.width() == 148, ws.only.width()
-    # 旧预设里的 kinds 命中 all 时回落到默认档 media
+    # 旧预设里的 kinds 命中 all 时回落到「所有文件类型」（覆盖 file/image/video）
     st = A.FormState()
     st.apply_scan_dict({"kinds": ["file", "dir", "image", "video"]})
-    assert st.only == "media", st.only
+    assert st.only == "file", st.only
 
 
-step("扫描对象下拉（原样式 / 无 all / ALL 档 / 默认图片+视频）", only_combo)
+step("扫描对象下拉（原样式 / 无 all / 所有文件类型 / 默认全量）", only_combo)
 
 print("== 4b. 预览卡表头的排序方式下拉 ==")
 
@@ -370,8 +371,8 @@ QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
 # 让「按磁盘现状重扫」拿到完整清单（plan.csv 也在目录里，两侧都会算上）。
 ws.state.only_match = ""
 ws.state.exclude_exts = ""
-# 这段断言要求「预览 = 目录里全部文件」，用全文件档验证；默认档是
-# 「图片 + 视频」，会合理地不显示 plan.csv / req.txt 这类非媒体文件。
+# 这段断言要求「预览 = 目录里全部文件」。默认档已改成「所有文件类型」，
+# 本身就能覆盖全量；这里仍显式设一次，避免将来默认值再变时这条用例失真。
 ws.state.only = "file"
 ws.only.set_value("file")
 ws.confirm_apply()
