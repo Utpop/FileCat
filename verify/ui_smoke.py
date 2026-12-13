@@ -266,6 +266,28 @@ def flag_row_horizontal():
 
 step("多个开关横排一行", flag_row_horizontal)
 
+
+def skip_ext_default():
+    # 新建规则默认打开「不作用于扩展名」（用户 2026-12-13 要求）。
+    # 只对支持该开关的 kind 生效：template / llm / extension / ext_fix / renumber
+    # 在 KIND_FLAGS 里没有 skip_ext，打开它也没意义。
+    from adapters import engine_adapter as EA
+    for kind in ("cut", "replace", "regex", "case", "insert", "trim", "number",
+                 "randomize", "move", "hash", "date_insert", "pad_numbers",
+                 "slug", "translit", "filename_clean", "collapse", "zhconv",
+                 "remove_chars", "delete"):
+        rule = EA.new_rule(kind)
+        assert rule.skip_ext is True, "新建 %s 规则应默认勾上「不作用于扩展名」" % kind
+    for kind in ("template", "llm", "extension", "ext_fix", "renumber"):
+        rule = EA.new_rule(kind)
+        assert rule.skip_ext is False, "%s 不支持该开关，不该被打开" % kind
+    # 语义本身由 run_tests 的 A19 覆盖（那里带 ctx，才能区分主干与扩展名）；
+    # 这里只钉住「新建时默认打开」这件事。
+    assert EA.SKIP_EXT_KINDS, "应至少有一个 kind 支持该开关"
+
+
+step("新建规则默认不作用于扩展名", skip_ext_default)
+
 print("== 5. 编号规则：发号 + 插号同一条 ==")
 
 

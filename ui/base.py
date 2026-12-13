@@ -229,6 +229,13 @@ class Elided(Label):
     def __init__(self, text="", size=12, weight=400, color=None, parent=None):
         super().__init__("", size, weight, color, parent=parent)
         self._full = ""
+        self._applying = False
+        # 横向必须 Ignored：否则 sizeHint 按**全文**宽度报给布局，而真实显示
+        # 是省略后的短文本 —— 布局按长文本放宽 → 控件变宽 → 省略结果变 →
+        # sizeHint 又变，来回振荡，下一个事件循环就把 C++ 栈耗尽（0xC00000FD，
+        # 进程直接消失、没有 Python 栈）。PageHead 早就手工设过这个策略，
+        # 这里统一放进控件本身，别再逐个调用点补。
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setText(text)
 
     def setText(self, text):  # noqa: N802 - Qt 命名
@@ -247,7 +254,20 @@ class Elided(Label):
 
     def resizeEvent(self, e):  # noqa: N802
         super().resizeEvent(e)
-        super().setText(self._elided())
+        if self._applying:
+            return
+        # setText 写在 resizeEvent 里会形成回路：setText → 文字宽度变化 →
+        # sizeHint 变化 → 父布局重排 → resize → resizeEvent → setText ……
+        # 离屏渲染下一个事件循环就能把栈耗尽（0xC00000FD）。文本没变时直接
+        # 返回，回路在第一步就断了；真的变短了也只在写回期间置一次重入位。
+        collapsed = self._elided()
+        if collapsed == self.text():
+            return
+        self._applying = True
+        try:
+            super().setText(collapsed)
+        finally:
+            self._applying = False
 
 
 class Card(QFrame):

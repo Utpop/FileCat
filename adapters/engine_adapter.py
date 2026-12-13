@@ -500,6 +500,12 @@ KIND_FLAGS["cut"] = {"selector", "skip_ext", "occurrence", "keep_sep"}
 # 扩展名纠错直接读写当前扩展名，选择器与「不含扩展名」都没有意义
 KIND_FLAGS["ext_fix"] = set()
 
+# 新建规则时「不作用于扩展名」默认打开（用户 2026-12-13 明确要求）。
+# 只对**支持这个开关**的 kind 生效：扩展名严格由模板 / 扩展名规则 / LLM 自己管，
+# 给它们打开这个开关没有意义，面板上也不会渲染那个勾选框。
+SKIP_EXT_DEFAULT = True
+SKIP_EXT_KINDS = frozenset(k for k, v in KIND_FLAGS.items() if "skip_ext" in v)
+
 # 每条 kind 只能出现在一个分组里（见 verify/ui_smoke.py 的重复检测）：
 # 同一个规则在弹窗里列两遍，用户会以为是两套不同的东西。
 RULE_GROUPS: List[Tuple[str, List[str]]] = [
@@ -551,6 +557,11 @@ def new_rule(kind: str) -> R.Rule:
         rule.extras.setdefault("lang", "zh")
         rule.extras.setdefault("max_len", "24")
         rule.extras.setdefault("instruction", "")
+    # 「不作用于扩展名」默认打开：改名字时普遍不希望动扩展名，而手动勾选是
+    # 每加一条规则都要做一次的重复劳动。只给支持该开关的 kind 打开，其余保持
+    # False（它们在 apply_chain 里根本不看这个字段）。
+    if SKIP_EXT_DEFAULT and kind in SKIP_EXT_KINDS:
+        rule.skip_ext = True
     return rule
 
 
