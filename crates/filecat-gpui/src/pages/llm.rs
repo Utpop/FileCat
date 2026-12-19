@@ -28,6 +28,7 @@ pub struct LlmPage {
     pub models_url_input: Entity<TextInput>,
     pub manual_model_input: Entity<TextInput>,
     pub api_key_input: Entity<TextInput>,
+    pub last_test: Option<(bool, String)>,
 }
 
 impl LlmPage {
@@ -95,6 +96,7 @@ impl LlmPage {
             models_url_input,
             manual_model_input,
             api_key_input,
+            last_test: None,
         }
     }
 
@@ -199,11 +201,10 @@ impl LlmPage {
             ("模型列表", models),
             ("配置来源", source.to_string()),
         ];
-        let ready = !self.cfg.model.trim().is_empty() && !self.cfg.api_key.is_empty();
-        let badge_el = if ready {
-            badge("已就绪", Tone::Ok).into_any_element()
-        } else {
-            badge("未就绪", Tone::Muted).into_any_element()
+        let badge_el = match &self.last_test {
+            Some((true, _)) => badge("已连接", Tone::Ok).into_any_element(),
+            Some((false, _)) => badge("连接失败", Tone::Err).into_any_element(),
+            None => badge("未就绪", Tone::Muted).into_any_element(),
         };
         let mut col = div()
             .flex()
@@ -600,6 +601,23 @@ impl LlmPage {
                     Some("check"),
                     false,
                 )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        this.llm.sync_from_inputs(cx);
+                        let entered = this.llm.api_key_input.read(cx).text().trim().to_string();
+                        if !entered.is_empty() {
+                            this.llm.cfg.api_key = entered;
+                        }
+                        let cfg = this.llm.cfg.clone();
+                        let result = provider::test_connection(
+                            &cfg,
+                            &crate::backend::llm_transport::UreqTransport,
+                        );
+                        this.llm.last_test = Some((result.ok, result.message.clone()));
+                        this.status = format!("测试连接：{}", result.message).into();
+                        cx.notify();
+                    },
+                ))
                 .into_any_element(),
             ),
         ]);
@@ -684,6 +702,35 @@ impl LlmPage {
                     Some("refresh"),
                     false,
                 )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        this.llm.sync_from_inputs(cx);
+                        let entered = this.llm.api_key_input.read(cx).text().trim().to_string();
+                        if !entered.is_empty() {
+                            this.llm.cfg.api_key = entered;
+                        }
+                        let cfg = this.llm.cfg.clone();
+                        let (models, err) = provider::list_models(
+                            &cfg,
+                            &crate::backend::llm_transport::UreqTransport,
+                        );
+                        if err.is_empty() {
+                            let count = models.len();
+                            this.llm.cfg.models = models;
+                            if this.llm.cfg.model.trim().is_empty() {
+                                if let Some(first) = this.llm.cfg.models.first() {
+                                    this.llm.cfg.model = first.clone();
+                                }
+                            }
+                            this.llm.dirty = true;
+                            this.status =
+                                format!("已获取 {count} 个模型（点「保存配置」落盘）").into();
+                        } else {
+                            this.status = format!("获取模型列表失败：{err}").into();
+                        }
+                        cx.notify();
+                    },
+                ))
                 .into_any_element(),
             ),
         ]);

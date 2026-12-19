@@ -21,3 +21,4 @@ chrono.workspace = true
 anyhow = "1"
 rfd = "0.15"
 unicode-segmentation = "1"
+ureq = "3"
