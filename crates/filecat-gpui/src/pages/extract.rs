@@ -233,10 +233,6 @@ impl ExtractPage {
     }
 
     /// 撤销最新一份有效提取记录（core rollback::undo_latest），成功后清空旧清单待重扫。
-    #[allow(
-        dead_code,
-        reason = "提取页撤销确认弹层接线在下一阶段；核心服务已可调用"
-    )]
     pub fn undo_latest_native(&mut self, cx: &mut Context<FileCatApp>) -> Result<String, String> {
         match rollback::undo_latest(&crate::backend::data_root_string(), &NoProgress) {
             Ok(r) => {
@@ -511,6 +507,15 @@ impl ExtractPage {
                 Some("open"),
                 !has_root,
             )
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, _cx| {
+                    let root = this.extract.root.trim().to_string();
+                    if !root.is_empty() {
+                        let _ = std::process::Command::new("explorer").arg(&root).spawn();
+                        this.status = format!("已打开目录：{root}").into();
+                    }
+                },
+            ))
             .into_any_element(),
             button(
                 "ex-logs",
@@ -519,6 +524,16 @@ impl ExtractPage {
                 Some("history"),
                 false,
             )
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, _cx| {
+                    let dir = crate::backend::data_root()
+                        .join("Extract")
+                        .join("Rollback_Log");
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                    this.status = "已打开提取撤销日志目录".into();
+                },
+            ))
             .into_any_element(),
             button(
                 "ex-undo",
@@ -527,6 +542,12 @@ impl ExtractPage {
                 Some("refresh"),
                 false,
             )
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.pending_extract_undo = true;
+                    cx.notify();
+                },
+            ))
             .into_any_element(),
         ];
         let head = page_head(

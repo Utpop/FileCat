@@ -61,6 +61,7 @@ pub struct FileCatApp {
     pub pending_undo: Option<PendingUndo>,
     pub pending_apply: Option<PendingApply>,
     pub pending_extract_apply: bool,
+    pub pending_extract_undo: bool,
 }
 
 impl FileCatApp {
@@ -97,6 +98,7 @@ impl FileCatApp {
             pending_undo: None,
             pending_apply: None,
             pending_extract_apply: false,
+            pending_extract_undo: false,
         };
         match active {
             Page::History => {
@@ -524,6 +526,63 @@ impl FileCatApp {
     }
 
     fn confirm_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.pending_extract_undo {
+            return div()
+                .id("extract-undo-overlay")
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000055))
+                .occlude()
+                .child(
+                    div()
+                        .w(px(540.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.0))
+                        .p(px(20.0))
+                        .rounded(px(8.0))
+                        .bg(rgb(WHITE))
+                        .border(px(1.0))
+                        .border_color(rgb(LINE))
+                        .shadow_lg()
+                        .child(text("撤销上次文件提取", 16.0, T1, true))
+                        .child(
+                            div()
+                                .font_family(FONT)
+                                .text_size(px(13.0))
+                                .line_height(px(21.0))
+                                .text_color(rgb(T1))
+                                .child("将从提取日志目录读取最新一份仍有效的记录并还原文件。\n\n目标被后续修改或原位置已有文件时会跳过并报告，不会强制覆盖；失败或跳过会保留日志与备份，可稍后重试。"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap(px(8.0))
+                                .child(button("extract-undo-cancel", "取消", ButtonKind::Normal, None, false).on_click(
+                                    cx.listener(|this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                        this.pending_extract_undo = false;
+                                        cx.notify();
+                                    }),
+                                ))
+                                .child(button("extract-undo-confirm", "撤销上次", ButtonKind::Primary, None, false).on_click(
+                                    cx.listener(|this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                        this.pending_extract_undo = false;
+                                        match this.extract.undo_latest_native(cx) {
+                                            Ok(msg) | Err(msg) => this.status = msg.into(),
+                                        }
+                                        cx.notify();
+                                    }),
+                                )),
+                        ),
+                )
+                .into_any_element();
+        }
         if self.pending_extract_apply {
             let overwrite = self.extract.conflict_idx == 2;
             let message = if overwrite {
