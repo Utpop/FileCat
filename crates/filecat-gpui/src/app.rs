@@ -44,6 +44,12 @@ pub struct PendingUndo {
     pub is_extract: bool,
 }
 
+#[derive(Clone, Debug)]
+pub struct PendingApply {
+    pub count: usize,
+    pub skipped: usize,
+}
+
 pub struct FileCatApp {
     pub active: Page,
     pub workspace: WorkspacePage,
@@ -53,6 +59,7 @@ pub struct FileCatApp {
     pub status: SharedString,
     pub status_path: SharedString,
     pub pending_undo: Option<PendingUndo>,
+    pub pending_apply: Option<PendingApply>,
 }
 
 impl FileCatApp {
@@ -87,6 +94,7 @@ impl FileCatApp {
                 root.into()
             },
             pending_undo: None,
+            pending_apply: None,
         };
         match active {
             Page::History => {
@@ -267,6 +275,33 @@ impl FileCatApp {
         };
         self.status = text.into();
         self.history.reload();
+        cx.notify();
+    }
+
+    fn confirm_apply(&mut self, cx: &mut Context<Self>) {
+        self.pending_apply = None;
+        let Some(result) = self.workspace.execute_plan(cx) else {
+            self.status = "没有可执行的计划".into();
+            cx.notify();
+            return;
+        };
+        let mut text = if result.failed > 0 {
+            format!(
+                "重命名部分完成：成功 {} · 失败 {}",
+                result.done, result.failed
+            )
+        } else if result.done > 0 {
+            format!("重命名完成：成功 {} 项，已写入撤销日志", result.done)
+        } else {
+            "没有文件被重命名".to_string()
+        };
+        if !result.errors.is_empty() {
+            text.push_str(&format!(" · {}", result.errors.join("；")));
+        }
+        if !result.warning.is_empty() {
+            text.push_str(&format!("（{}）", result.warning));
+        }
+        self.status = text.into();
         cx.notify();
     }
 
@@ -487,6 +522,82 @@ impl FileCatApp {
     }
 
     fn confirm_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(pending) = self.pending_apply.clone() {
+            let message = format!(
+                "将按当前预览名称真正重命名 {count} 项。\n\n冲突、无效或已跳过的 {skipped} 项不会执行；不会覆盖已有目标，任一步失败会整批回滚。完成前请确认没有程序正在占用这些文件。",
+                count = pending.count,
+                skipped = pending.skipped
+            );
+            return div()
+                .id("apply-overlay")
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000055))
+                .occlude()
+                .child(
+                    div()
+                        .w(px(520.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.0))
+                        .p(px(20.0))
+                        .rounded(px(8.0))
+                        .bg(rgb(WHITE))
+                        .border(px(1.0))
+                        .border_color(rgb(LINE))
+                        .shadow_lg()
+                        .child(text("执行重命名", 16.0, T1, true))
+                        .child(
+                            div()
+                                .font_family(FONT)
+                                .text_size(px(13.0))
+                                .line_height(px(21.0))
+                                .text_color(rgb(T1))
+                                .child(message),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap(px(8.0))
+                                .child(
+                                    button("apply-cancel", "取消", ButtonKind::Normal, None, false)
+                                        .on_click(cx.listener(
+                                            |this: &mut FileCatApp,
+                                             _: &gpui::ClickEvent,
+                                             _window: &mut Window,
+                                             cx| {
+                                                this.pending_apply = None;
+                                                cx.notify();
+                                            },
+                                        )),
+                                )
+                                .child(
+                                    button(
+                                        "apply-confirm",
+                                        "执行重命名",
+                                        ButtonKind::Primary,
+                                        None,
+                                        false,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this: &mut FileCatApp,
+                                         _: &gpui::ClickEvent,
+                                         _window: &mut Window,
+                                         cx| {
+                                            this.confirm_apply(cx);
+                                        },
+                                    )),
+                                ),
+                        ),
+                )
+                .into_any_element();
+        }
         let Some(pending) = self.pending_undo.as_ref() else {
             return div().into_any_element();
         };

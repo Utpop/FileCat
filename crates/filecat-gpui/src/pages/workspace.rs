@@ -923,6 +923,8 @@ impl WorkspacePage {
                 },
             ),
         );
+        let ok_count = count("ok");
+        let skipped = count("conflict") + count("error") + count("skip");
         div()
             .h(px(50.0))
             .flex_none()
@@ -938,13 +940,24 @@ impl WorkspacePage {
             .child(div().flex_1())
             .child(preview)
             .child(button("ws-csv", "导出 CSV", ButtonKind::Normal, None, true))
-            .child(button(
-                "ws-apply",
-                "执行重命名",
-                ButtonKind::Cta,
-                Some("play"),
-                true,
-            ))
+            .child(
+                button(
+                    "ws-apply",
+                    "执行重命名",
+                    ButtonKind::Cta,
+                    Some("play"),
+                    ok_count == 0,
+                )
+                .on_click(cx.listener(
+                    move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        this.pending_apply = Some(crate::app::PendingApply {
+                            count: ok_count,
+                            skipped,
+                        });
+                        cx.notify();
+                    },
+                )),
+            )
             .into_any_element()
     }
 
@@ -996,6 +1009,28 @@ impl WorkspacePage {
 
     pub fn recompute(&mut self, _cx: &App) {
         self.refresh_plan(_cx);
+    }
+
+    /// 确认后真正执行重命名：原生 core 落盘 + 写撤销日志；成功后重扫磁盘刷新清单。
+    pub fn execute_plan(
+        &mut self,
+        cx: &mut Context<FileCatApp>,
+    ) -> Option<crate::backend::rename::ApplyResult> {
+        let scan = self.scan_result.clone()?;
+        let plan = self.plan.clone()?;
+        let result = crate::backend::rename::apply_plan(
+            &self.root,
+            &scan.items,
+            &plan,
+            &self.rules,
+            &crate::backend::rename_log_dir().to_string_lossy(),
+        );
+        if result.done > 0 {
+            self.scan();
+            self.plan = None;
+            cx.notify();
+        }
+        Some(result)
     }
 
     fn sync_rule_fields(&mut self, cx: &mut Context<FileCatApp>) {

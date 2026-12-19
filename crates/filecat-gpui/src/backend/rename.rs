@@ -217,7 +217,10 @@ pub fn compute_plan(items: &[ScanItem], chain: &[Rule]) -> Vec<PlannedItem> {
 
 /// 一次原生执行的结果摘要。
 #[derive(Clone, Debug, Default)]
-#[allow(dead_code, reason = "原生执行按钮与确认弹层接线在下一阶段；服务已由端到端单测钉住")]
+#[allow(
+    dead_code,
+    reason = "原生执行按钮与确认弹层接线在下一阶段；服务已由端到端单测钉住"
+)]
 pub struct ApplyResult {
     pub done: usize,
     pub failed: usize,
@@ -228,7 +231,10 @@ pub struct ApplyResult {
 
 /// 把通过校验的 ok 项真正落盘：core rename::execute（非覆盖、失败整批回滚）→
 /// core logs::save_log 写撤销日志（与 Python 版同一 schema/目录）。
-#[allow(dead_code, reason = "原生执行按钮与确认弹层接线在下一阶段；服务已由端到端单测钉住")]
+#[allow(
+    dead_code,
+    reason = "原生执行按钮与确认弹层接线在下一阶段；服务已由端到端单测钉住"
+)]
 pub fn apply_plan(
     root: &str,
     items: &[ScanItem],
