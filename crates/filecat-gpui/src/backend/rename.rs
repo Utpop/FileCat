@@ -4,10 +4,14 @@ use std::cell::RefCell;
 
 use namecat_core::context::{NameCtx, NumArg};
 use namecat_core::ctx::VarSource;
+use namecat_core::logs::{self, LogMeta};
+use namecat_core::pathops;
 use namecat_core::plan::{self, NumberInput, PlanOptions};
+use namecat_core::rename::{self, ExecItem};
 use namecat_core::rules::{self, Rule};
 use namecat_core::scan::{self, ScanItem, ScanOptions, ScanResult};
 use namecat_core::validate::{self, RealFs, ValidateItem};
+use serde_json::{Value, json};
 
 /// 与 Python `ONLY_ORDER` 一一对应的 kinds 映射。
 pub fn kinds_for(only_idx: usize) -> Vec<String> {
@@ -211,6 +215,98 @@ pub fn compute_plan(items: &[ScanItem], chain: &[Rule]) -> Vec<PlannedItem> {
         .collect()
 }
 
+/// 一次原生执行的结果摘要。
+#[derive(Clone, Debug, Default)]
+#[allow(dead_code, reason = "原生执行按钮与确认弹层接线在下一阶段；服务已由端到端单测钉住")]
+pub struct ApplyResult {
+    pub done: usize,
+    pub failed: usize,
+    pub log_path: String,
+    pub errors: Vec<String>,
+    pub warning: String,
+}
+
+/// 把通过校验的 ok 项真正落盘：core rename::execute（非覆盖、失败整批回滚）→
+/// core logs::save_log 写撤销日志（与 Python 版同一 schema/目录）。
+#[allow(dead_code, reason = "原生执行按钮与确认弹层接线在下一阶段；服务已由端到端单测钉住")]
+pub fn apply_plan(
+    root: &str,
+    items: &[ScanItem],
+    planned: &[PlannedItem],
+    chain: &[Rule],
+    log_dir: &str,
+) -> ApplyResult {
+    let mut out = ApplyResult::default();
+    let dirs: Vec<String> = items.iter().map(|it| pathops::dirname(&it.path)).collect();
+    let todo: Vec<&PlannedItem> = items
+        .iter()
+        .zip(planned.iter())
+        .filter(|(_it, p)| p.status == "ok")
+        .map(|(_it, p)| p)
+        .collect();
+    if todo.is_empty() {
+        out.warning = "没有可执行的重命名项".into();
+        return out;
+    }
+    // 只为 ok 项构造 ExecItem；下标保持扫描清单里的真实位置，结果可回填。
+    let picked: Vec<(usize, &ScanItem, &PlannedItem)> = items
+        .iter()
+        .zip(planned.iter())
+        .enumerate()
+        .filter(|(_i, (_it, p))| p.status == "ok")
+        .map(|(i, (it, p))| (i, it, p))
+        .collect();
+    let exec_items: Vec<ExecItem> = picked
+        .iter()
+        .map(|(i, it, p)| ExecItem {
+            index: *i,
+            path: &it.path,
+            dirname: &dirs[*i],
+            new_name: &p.new_name,
+            is_dir: it.is_dir,
+        })
+        .collect();
+    let mut progress = |_: usize, _: usize, _: &str| {};
+    let steps = rename::execute(&exec_items, &mut progress);
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    for step in &steps {
+        if step.ok {
+            out.done += 1;
+            pairs.push((step.old.clone(), step.new.clone()));
+        } else {
+            out.failed += 1;
+            if !step.error.is_empty() {
+                out.errors.push(step.error.clone());
+            }
+        }
+    }
+    if pairs.is_empty() {
+        out.warning = "没有文件被重命名".into();
+        return out;
+    }
+    let count = |st: &str| planned.iter().filter(|p| p.status == st).count() as i64;
+    let summary = json!({
+        "ok": count("ok"), "same": count("same"), "conflict": count("conflict"),
+        "error": count("error"), "skip": count("skip"), "total": planned.len(),
+    });
+    let executed = json!({"done": out.done, "failed": out.failed});
+    let meta = LogMeta {
+        kind: "rename".into(),
+        summary,
+        executed,
+        options: json!({"dry_run": false}),
+        rules: Value::Array(rules::rules_to_json(chain)),
+        note: String::new(),
+    };
+    let log_path = logs::save_log(log_dir, root, &pairs, &meta);
+    if log_path.is_empty() {
+        out.warning = "本次改名无法撤销：撤销日志写不进去".into();
+    } else {
+        out.log_path = log_path;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,6 +410,51 @@ mod tests {
             names.iter().all(|n| base.join(n).exists()),
             "plan computation must not rename files"
         );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn apply_plan_renames_writes_log_and_native_undo_restores() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "filecat_gpui_apply_{}_{}",
+            std::process::id(),
+            stamp
+        ));
+        let root_dir = base.join("data");
+        let log_dir = base.join("logs");
+        fs::create_dir_all(&root_dir).expect("create data dir");
+        for n in ["IMG_0001.jpg", "IMG_0002.jpg"] {
+            fs::write(root_dir.join(n), b"x").expect("write fixture");
+        }
+        let root = root_dir.to_string_lossy().into_owned();
+        let logs = log_dir.to_string_lossy().into_owned();
+        let scan = scan_root(&root, 0, false, false, 8);
+        let chain = vec![rules::make_rule("replace", "IMG_", "P_", "")];
+        let planned = compute_plan(&scan.items, &chain);
+        let result = apply_plan(&root, &scan.items, &planned, &chain, &logs);
+        assert_eq!(result.done, 2, "errors: {:?}", result.errors);
+        assert_eq!(result.failed, 0);
+        assert!(root_dir.join("P_0001.jpg").exists() && root_dir.join("P_0002.jpg").exists());
+        assert!(!root_dir.join("IMG_0001.jpg").exists());
+        assert!(result.warning.is_empty(), "warning: {}", result.warning);
+        assert!(
+            std::path::Path::new(&result.log_path).is_file(),
+            "undo log should exist: {}",
+            result.log_path
+        );
+        let mut progress = |_: usize, _: usize, _: &str| {};
+        let undone = logs::undo(&result.log_path, &mut progress);
+        assert_eq!(
+            undone,
+            Ok((true, Vec::new())),
+            "native core undo should restore batch"
+        );
+        assert!(root_dir.join("IMG_0001.jpg").exists() && root_dir.join("IMG_0002.jpg").exists());
+        assert!(!root_dir.join("P_0001.jpg").exists());
         let _ = fs::remove_dir_all(&base);
     }
 }
