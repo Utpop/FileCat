@@ -73,9 +73,19 @@ mod tests {
         let addr = listener.local_addr().expect("addr");
         let handle = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("accept");
-            let mut buf = [0u8; 4096];
-            let n = stream.read(&mut buf).unwrap_or(0);
-            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let mut raw = Vec::new();
+            let mut chunk = [0u8; 1024];
+            loop {
+                let n = stream.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&chunk[..n]);
+                if raw.windows(11).any(|w| w == b"{\"hello\":1}") {
+                    break;
+                }
+            }
+            let req = String::from_utf8_lossy(&raw).to_string();
             assert!(req.starts_with("POST /v1/echo HTTP/1.1"), "request: {req}");
             assert!(req.to_ascii_lowercase().contains("x-test: yes"));
             let body = r#"{"ok":true}"#;
@@ -85,6 +95,10 @@ mod tests {
                 body
             );
             let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+            // 等客户端读完并关闭，避免服务端提前关闭导致 RST 造成偶发 10054。
+            let mut sink = [0u8; 64];
+            while matches!(stream.read(&mut sink), Ok(n) if n > 0) {}
         });
         let transport = UreqTransport;
         let headers = vec![("X-Test".to_string(), "yes".to_string())];

@@ -139,7 +139,31 @@ impl ValidateItem for ValidateRow {
 /// 与 LLM 批量规则待后续接入 NameCtx 适配器后开放）。返回新名称、状态与说明。
 #[allow(dead_code, reason = "rule-chain UI 接线在下一阶段；服务已由单测钉住")]
 pub fn compute_plan(items: &[ScanItem], chain: &[Rule]) -> Vec<PlannedItem> {
+    compute_plan_with_options(items, chain, &serde_json::Map::new())
+}
+
+/// 同 compute_plan，但允许调用方传入 preset.plan 覆盖（start/step/width/scope/reverse）。
+pub fn compute_plan_with_options(
+    items: &[ScanItem],
+    chain: &[Rule],
+    plan_overrides: &serde_json::Map<String, Value>,
+) -> Vec<PlannedItem> {
     let mut popts = plan::with_number_rule(&PlanOptions::default(), chain);
+    if let Some(v) = plan_overrides.get("start").and_then(Value::as_i64) {
+        popts.start = v;
+    }
+    if let Some(v) = plan_overrides.get("step").and_then(Value::as_i64) {
+        popts.step = v;
+    }
+    if let Some(v) = plan_overrides.get("width").and_then(Value::as_i64) {
+        popts.width = v;
+    }
+    if let Some(v) = plan_overrides.get("scope").and_then(Value::as_str) {
+        popts.scope = v.to_string();
+    }
+    if let Some(v) = plan_overrides.get("reverse").and_then(Value::as_bool) {
+        popts.reverse = v;
+    }
     if popts.step == 0 {
         popts.step = 1;
     }
@@ -463,6 +487,17 @@ mod tests {
         assert!(
             numbered.iter().all(|p| p.status == "ok"),
             "numbered names should validate"
+        );
+        let mut overrides = serde_json::Map::new();
+        overrides.insert("width".into(), json!(4));
+        overrides.insert("start".into(), json!(1));
+        let template_chain = vec![rules::make_rule("template", "{n}", "", "")];
+        let preset_plan = compute_plan_with_options(&scan.items, &template_chain, &overrides);
+        let mut formatted: Vec<String> = preset_plan.iter().map(|p| p.new_name.clone()).collect();
+        formatted.sort();
+        assert_eq!(
+            formatted,
+            vec!["0001.jpg".to_string(), "0002.jpg".to_string()]
         );
         assert!(
             names.iter().all(|n| base.join(n).exists()),

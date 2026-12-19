@@ -1,16 +1,18 @@
 //! 文件重命名工作台（纯 Rust GPUI）：布局、令牌、文案与 Python `ui/pages/workspace.py` 对照。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Entity, SharedString, Window, div, px, rgb};
+use gpui::{AnyElement, Context, Entity, SharedString, Window, div, px, rgb, rgba};
 
 use crate::app::FileCatApp;
-use crate::backend::rename::{PlannedItem, compute_plan, scan_root};
+use crate::backend::rename::{PlannedItem, compute_plan_with_options, scan_root};
 use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
 use gpui::App;
+use namecat_core::presets::{self, Preset};
 use namecat_core::rules::{self, Rule};
 use namecat_core::scan::{self, ScanResult};
+use serde_json::{Map, Value};
 
 pub const ONLY_LABELS: [&str; 5] = [
     "所有文件类型",
@@ -58,6 +60,9 @@ pub struct WorkspacePage {
     pub rule_a_input: Entity<TextInput>,
     pub rule_b_input: Entity<TextInput>,
     pub rule_c_input: Entity<TextInput>,
+    pub presets_open: bool,
+    pub plan_overrides: Map<String, Value>,
+    pub preset_note: String,
 }
 
 impl WorkspacePage {
@@ -80,6 +85,9 @@ impl WorkspacePage {
                 .new(|cx| TextInput::new(cx, "", "替换为（可留空）", 220.0, 30.0, 12.0)),
             rule_c_input: cx
                 .new(|cx| TextInput::new(cx, "", "参数 C（部分规则使用）", 220.0, 30.0, 12.0)),
+            presets_open: false,
+            plan_overrides: Map::new(),
+            preset_note: String::new(),
         }
     }
 
@@ -1127,7 +1135,41 @@ impl WorkspacePage {
             self.plan = None;
             return;
         }
-        self.plan = Some(compute_plan(&scan.items, &self.rules));
+        self.plan = Some(compute_plan_with_options(
+            &scan.items,
+            &self.rules,
+            &self.plan_overrides,
+        ));
+    }
+
+    pub fn apply_preset(&mut self, preset: Preset, cx: &mut Context<FileCatApp>) {
+        self.rules = preset.rules;
+        self.selected_rule = if self.rules.is_empty() { None } else { Some(0) };
+        self.plan = None;
+        self.plan_overrides = preset.plan;
+        self.preset_note = preset.note;
+        // 预设 scan.kinds = ["image","video"] 映射到「图片 + 视频」档；其余保持当前扫描范围。
+        let kinds: Vec<String> = preset
+            .scan
+            .get("kinds")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if kinds.len() == 2
+            && kinds.iter().any(|k| k == "image")
+            && kinds.iter().any(|k| k == "video")
+        {
+            self.only_idx = 4;
+        }
+        self.presets_open = false;
+        self.sync_rule_fields(cx);
+        if !self.rules.is_empty() {
+            self.refresh_plan(cx);
+        }
     }
 
     pub fn render(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
@@ -1137,7 +1179,13 @@ impl WorkspacePage {
             ButtonKind::Normal,
             Some("arrdown"),
             false,
-        );
+        )
+        .on_click(cx.listener(
+            |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                this.workspace.presets_open = true;
+                cx.notify();
+            },
+        ));
         let save = button(
             "ws-save",
             "保存为预设",
@@ -1150,7 +1198,119 @@ impl WorkspacePage {
             "扫描 → 编排规则链 → 预览校验 → 执行落盘，全程可撤销",
             [load.into_any_element(), save.into_any_element()],
         );
+        let overlay: AnyElement = if self.presets_open {
+            let mut entries: Vec<Preset> = presets::builtin().into_iter().map(|(_, p)| p).collect();
+            let dir = crate::backend::data_root().join("presets");
+            let dir_text = dir.to_string_lossy().into_owned();
+            for path in presets::list_presets(&dir_text) {
+                if let Ok(p) = presets::load(&path) {
+                    entries.push(p);
+                }
+            }
+            div()
+                .id("ws-preset-overlay")
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000055))
+                .occlude()
+                .child(
+                    div()
+                        .w(px(480.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.0))
+                        .p(px(20.0))
+                        .rounded(px(8.0))
+                        .bg(rgb(WHITE))
+                        .border(px(1.0))
+                        .border_color(rgb(LINE))
+                        .shadow_lg()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .child(div().flex_1().child(text("加载预设", 16.0, T1, true)))
+                                .child(
+                                    div()
+                                        .id("ws-preset-close")
+                                        .cursor_pointer()
+                                        .hover(|s| s.opacity(0.6))
+                                        .on_click(cx.listener(
+                                            |this: &mut FileCatApp,
+                                             _: &gpui::ClickEvent,
+                                             _window: &mut Window,
+                                             cx| {
+                                                this.workspace.presets_open = false;
+                                                cx.notify();
+                                            },
+                                        ))
+                                        .child(icon("x", T2, 15.0)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("ws-preset-list")
+                                .max_h(px(360.0))
+                                .overflow_y_scroll()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.0))
+                                .children(entries.into_iter().enumerate().map(|(i, p)| {
+                                    let name = p.name.clone();
+                                    let name_for_click = name.clone();
+                                    let note = p.note.clone();
+                                    div()
+                                        .id(SharedString::from(format!("ws-preset-{i}")))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.0))
+                                        .p(px(10.0))
+                                        .rounded(px(R_CARD))
+                                        .border(px(1.0))
+                                        .border_color(rgb(LINE))
+                                        .bg(rgb(S1))
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(rgb(BRAND_SOFT)))
+                                        .on_click(cx.listener(
+                                            move |this: &mut FileCatApp,
+                                                  _: &gpui::ClickEvent,
+                                                  _window: &mut Window,
+                                                  cx| {
+                                                let count = p.rules.len();
+                                                this.workspace.apply_preset(p.clone(), cx);
+                                                this.status = format!(
+                                                    "已加载预设「{}」（{count} 条规则）",
+                                                    name_for_click
+                                                )
+                                                .into();
+                                                cx.notify();
+                                            },
+                                        ))
+                                        .child(text(name, 13.0, T1, false))
+                                        .child(text(
+                                            if note.is_empty() {
+                                                "（无说明）".to_string()
+                                            } else {
+                                                note
+                                            },
+                                            11.0,
+                                            T3,
+                                            false,
+                                        ))
+                                })),
+                        ),
+                )
+                .into_any_element()
+        } else {
+            div().into_any_element()
+        };
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -1163,6 +1323,7 @@ impl WorkspacePage {
             .child(self.rules(cx))
             .child(self.preview(cx))
             .child(self.summary(cx))
+            .child(overlay)
             .into_any_element()
     }
 }
