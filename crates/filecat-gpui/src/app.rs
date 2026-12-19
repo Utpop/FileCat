@@ -968,7 +968,13 @@ impl Render for FileCatApp {
                         && this.active == Page::Workspace
                     {
                         if let Some(plan) = this.workspace.plan.as_ref() {
-                            let ok = plan.iter().filter(|p| p.status == "ok").count();
+                            let ok = plan
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, p)| {
+                                    p.status == "ok" && !this.workspace.unchecked.contains(i)
+                                })
+                                .count();
                             let skipped = plan.len().saturating_sub(ok);
                             if ok > 0 {
                                 this.pending_apply = Some(PendingApply { count: ok, skipped });

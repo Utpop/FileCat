@@ -72,11 +72,11 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 ### 文件重命名（workspace）
 
-- 已完成：与 Python 实机对照的空态/工具栏/规则双卡(240)/预览/摘要布局；gui.json last_root 回填；rfd 目录选择；可编辑路径框（改动清空旧清单并同步状态栏路径）；只读清单扫描（`backend::rename::scan_root` 包 `namecat_core::scan::scan`，kinds/recursive/include_hidden/sort_mode 对齐 Python）；扫描清单表 8 列、全选/全不选按钮外观、摘要对象总数。
+- 已完成：与 Python 实机对照的空态/工具栏/规则双卡(240)/预览/摘要布局；gui.json last_root 回填；rfd 目录选择；可编辑路径框（改动清空旧清单并同步状态栏路径）；只读清单扫描（`backend::rename::scan_root` 包 `namecat_core::scan::scan`，kinds/recursive/include_hidden/sort_mode 对齐 Python）；扫描清单表 8 列；行勾选框真实可点（unchecked HashSet），「全选」清空排除、「全不选」全排除，重扫清空；摘要待重命名/已跳过按勾选修正；未勾选的 ok 项执行时改标 skip 不落盘（Ctrl+Enter 同样扣除）。
 - 规则链：原生 `Rule`；可添加 replace 规则、选择、启停、上移下移、复制（`make_rule` 新 id）、删除；行内动作 stop_propagation。「加载预设」支持内置+自定义并应用规则/plan overrides/完整 scan.kinds，自定义行可经 core `presets::delete` 删除（内置不可删）；「保存为预设」原生输入层经 core `presets::save` 保存当前规则/plan/扫描档/说明。
 - 属性面板：三个 TextInput 写回 a/b/c；类型下拉开放 19 种：replace/delete/remove_chars/regex/case/trim/collapse/zhconv/filename_clean/number/template/insert/cut/hash/move/slug/translit/ext_fix/pad_numbers，带默认参数。尚未开放：renumber/randomize/date_insert/extension/llm；编号高级 extras 独立控件未做。
 - 算名：`backend::rename::compute_plan` = core `rules::apply_chain` + `validate::validate_items(RealFs)`；`NativeVarSource`（RefCell<NameCtx> 实现 VarSource）+ `plan::with_number_rule/assign_numbers` 支持模板变量与全局编号；返回 new_name/status/note；文本/编号/模板/多数简单规则可用，分组编号 extras/LLM 未完整透传。预览表真实显示新名/状态色/说明，摘要显示 ok/same/conflict/error/skip 真实计数；点「预览变更」或带规则扫描触发，改规则/属性等清空旧计划。
-- 真正执行：`apply_plan(root,items,planned,chain,log_dir)` 仅取 ok 项 → core `rename::execute`（非覆盖/失败整批回滚）→ core `logs::save_log` 写撤销日志；不可写日志明确 warning。UI「执行重命名」按 ok 数启用→确认层→`workspace.execute_plan`→成功后重扫并清空旧计划→状态栏报告结果。
+- 真正执行：`apply_plan(root,items,planned,chain,log_dir)` 仅取 ok 项 → core `rename::execute`（非覆盖/失败整批回滚）→ core `logs::save_log` 写撤销日志；不可写日志明确 warning。UI「执行重命名」按已勾选 ok 数启用→确认层显示待改/跳过数→`workspace.execute_plan` 把未勾选 ok 克隆改标 skip 后调用原生执行→成功后重扫并清空旧计划/勾选→状态栏报告结果。
 - 导出 CSV：`export_csv` 8 列同 Python，UTF-8 BOM+CRLF+RFC4180，core `ops::csv_text`；UI rfd 保存框。**UI 点击执行/保存框链路未自动化实测**，后端落盘→日志→undo 已单测真实验证。
 
 ### 文件提取（extract）

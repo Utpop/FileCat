@@ -76,9 +76,9 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 目录选择与路径编辑 | 已完成 | `rfd::FileDialog` 写入 gui.json last_root；路径框已接弹性宽度 TextInput，可手动编辑，改动清空旧清单并更新状态栏路径 |
 | 扫描对象循环 / 子文件夹 / 隐藏项开关 | 已完成 | 驱动 `namecat_core::scan::ScanOptions` 的 kinds/recursive/include_hidden；变更后清空旧清单待重扫 |
 | 纯 Rust 扫描服务 `backend/rename.rs::scan_root` | 已完成 | 直接调用 `namecat_core::scan::scan`；5 文件嵌套夹具实机扫出 5 项（图片/文件/视频类型、相对文件夹、排序按路径） |
-| 扫描后预览表（只读清单态） + 摘要总数 | 已完成 | 8 列自绘行：勾选框/序号/类型/原名称/「—」/所在文件夹/「已扫描」/「尚未应用规则」；全选/全不选随清单启用，底部对象总数=5 |
+| 扫描后预览表 + 行勾选 + 摘要总数 | 已完成 | 8 列自绘行；勾选框可点击切换 checked（unchecked HashSet），「全选」清空排除集，「全不选」选中全部；重新扫描清空选择；摘要与执行确认按勾选修正：待重命名只计已勾选 ok，未勾选的 ok 项计入已跳过且真实执行时克隆计划改标 skip/「未勾选，已跳过」不落盘；Ctrl+Enter 同样排除未勾选项。点击链路未自动化实测 |
 | 规则应用 → 计划算名 → 校验结果 → 摘要 | 已有基础（文本规则） | 「预览变更」/带规则扫描调用原生 `compute_plan`；预览表显示真实新名称、状态色、说明，摘要显示待重命名/名称未变等真实计数。编号/模板上下文/LLM 批量与执行/CSV 待补 |
-| 执行落盘 + 撤销日志 + 确认弹层 + CSV | 已有基础 | `apply_plan` 只取 ok 项 → core `rename::execute` → `logs::save_log`；端到端单测真实改两项/写日志/`logs::undo` 还原。UI：「执行重命名」按 ok 数启用，点击弹原生确认层说明将改 N 项/跳过 M 项；确认调用原生执行、更新状态栏、成功后重扫磁盘清空旧计划。「导出 CSV」按计划启用，rfd 保存框 → 原生 `export_csv`（UTF-8 BOM、CRLF、8 列同 Python、状态中文、大小字节），单测验证表头/引号转义/真实算名行。失败回滚由 core 逻辑/单测保证，UI 点击链路与保存框仍待自动化实测 |
+| 执行落盘 + 撤销日志 + 确认弹层 + CSV | 已有基础 | `apply_plan` 只取 ok 项 → core `rename::execute` → `logs::save_log`；端到端单测真实改两项/写日志/`logs::undo` 还原。UI：「执行重命名」按已勾选 ok 数启用（未勾选 ok 改标 skip 不落盘），确认层显示待改/跳过数；确认调用原生执行、更新状态栏、成功后重扫并清空旧计划/选择。「导出 CSV」按计划启用，rfd 保存框 → 原生 `export_csv`。失败回滚由 core 逻辑/单测保证，UI 点击链路与保存框仍待自动化实测 |
 | 纯 Rust 算名/校验服务 `backend/rename.rs::compute_plan` | 已有基础 | `apply_chain` + `validate_items(RealFs)`，不经 Python；新增 `NativeVarSource`（RefCell<NameCtx> 实现 VarSource）+ `plan::assign_numbers`，支持编号与模板变量（{n}/{name} 等）。单测 replace→P_0001/P_0002、number(1,2,prefix)→01IMG_0001.jpg/02IMG_0002.jpg 均 ok 且零落盘。LLM 批量/分组编号高级 extras 与哈希/扩展类仍待补 |
 | 规则链基础（添加 / 选择 / 启停 / 上移下移 / 复制 / 删除 / 规则类型切换 / 属性 / 加载预设） | 已有基础 | 原生 `Rule`；属性面板三个 TextInput（参数 A/B/C）已开放 19 种并写回；「加载预设」弹层可载入内置/自定义预设，应用规则并同步 `plan_overrides`（start/step/width/scope/reverse）与「图片+视频」扫描档，重算可输出如 `0001.jpg`；单测覆盖 width4 模板编号。保存为预设、编号/模板高级 extras、randomize/date/extension/llm 等仍待补 |
 | 执行落盘 / 撤销 / 导出 CSV / 拖放 | 未开始 | 落盘/撤销/CSV 已在 core；需确认框、异步与拖放接线 |

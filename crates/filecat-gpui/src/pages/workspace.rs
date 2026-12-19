@@ -57,6 +57,7 @@ pub struct WorkspacePage {
     pub rules: Vec<Rule>,
     pub selected_rule: Option<usize>,
     pub plan: Option<Vec<PlannedItem>>,
+    pub unchecked: std::collections::HashSet<usize>,
     pub rule_a_input: Entity<TextInput>,
     pub rule_b_input: Entity<TextInput>,
     pub rule_c_input: Entity<TextInput>,
@@ -82,6 +83,7 @@ impl WorkspacePage {
             rules: Vec::new(),
             selected_rule: None,
             plan: None,
+            unchecked: std::collections::HashSet::new(),
             rule_a_input: cx.new(|cx| TextInput::new(cx, "", "要查找的文字", 220.0, 30.0, 12.0)),
             rule_b_input: cx
                 .new(|cx| TextInput::new(cx, "", "替换为（可留空）", 220.0, 30.0, 12.0)),
@@ -670,20 +672,42 @@ impl WorkspacePage {
             .child(text("排序方式", 11.0, T2, false))
             .child(sort)
             .child(div().w(px(8.0)))
-            .child(button(
-                "ws-all",
-                "全选",
-                ButtonKind::SmSoft,
-                Some("check_square"),
-                !has_rows,
-            ))
-            .child(button(
-                "ws-none",
-                "全不选",
-                ButtonKind::SmSoft,
-                Some("square"),
-                !has_rows,
-            ))
+            .child(
+                button(
+                    "ws-all",
+                    "全选",
+                    ButtonKind::SmSoft,
+                    Some("check_square"),
+                    !has_rows,
+                )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        this.workspace.unchecked.clear();
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                button(
+                    "ws-none",
+                    "全不选",
+                    ButtonKind::SmSoft,
+                    Some("square"),
+                    !has_rows,
+                )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        let n = this
+                            .workspace
+                            .scan_result
+                            .as_ref()
+                            .map(|r| r.items.len())
+                            .unwrap_or(0);
+                        this.workspace.unchecked = (0..n).collect();
+                        cx.notify();
+                    },
+                )),
+            )
             .child(expand_btn);
 
         let zone: AnyElement = if has_rows {
@@ -728,7 +752,7 @@ impl WorkspacePage {
             .into_any_element()
     }
 
-    fn table(&self, _cx: &mut Context<FileCatApp>) -> AnyElement {
+    fn table(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
         let Some(result) = self.scan_result.as_ref() else {
             return div().into_any_element();
         };
@@ -834,12 +858,26 @@ impl WorkspacePage {
                     .hover(|s| s.bg(rgb(S1)))
                     .child(
                         div()
+                            .id(SharedString::from(format!("ws-check-{i}")))
                             .w(px(34.0))
                             .flex_none()
+                            .h_full()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(checkbox(true)),
+                            .cursor_pointer()
+                            .on_click(cx.listener(
+                                move |this: &mut FileCatApp,
+                                      _: &gpui::ClickEvent,
+                                      _window: &mut Window,
+                                      cx| {
+                                    if !this.workspace.unchecked.remove(&i) {
+                                        this.workspace.unchecked.insert(i);
+                                    }
+                                    cx.notify();
+                                },
+                            ))
+                            .child(checkbox(!self.unchecked.contains(&i))),
                     )
                     .child(cell(format!("{:02}", i + 1), T2, Some(56.0), false))
                     .child(cell(kind_text(&it.kind).to_string(), T1, Some(74.0), false))
@@ -913,16 +951,30 @@ impl WorkspacePage {
                 .map(|p| p.iter().filter(|x| x.status == st).count())
                 .unwrap_or(0)
         };
+        let unchecked_ok = self
+            .plan
+            .as_ref()
+            .map(|p| {
+                p.iter()
+                    .enumerate()
+                    .filter(|(i, x)| x.status == "ok" && self.unchecked.contains(i))
+                    .count()
+            })
+            .unwrap_or(0);
         let chips = div()
             .flex()
             .items_center()
             .gap(px(6.0))
             .child(chip("对象总数", total, Tone::Info))
-            .child(chip("待重命名", count("ok"), Tone::Ok))
+            .child(chip(
+                "待重命名",
+                count("ok").saturating_sub(unchecked_ok),
+                Tone::Ok,
+            ))
             .child(chip("名称未变", count("same"), Tone::Muted))
             .child(chip("冲突", count("conflict"), Tone::Warn))
             .child(chip("无效", count("error"), Tone::Err))
-            .child(chip("已跳过", count("skip"), Tone::Info));
+            .child(chip("已跳过", count("skip") + unchecked_ok, Tone::Info));
         let preview = button("ws-preview", "预览变更", ButtonKind::Normal, None, false).on_click(
             cx.listener(
                 |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
@@ -936,8 +988,8 @@ impl WorkspacePage {
                 },
             ),
         );
-        let ok_count = count("ok");
-        let skipped = count("conflict") + count("error") + count("skip");
+        let ok_count = count("ok").saturating_sub(unchecked_ok);
+        let skipped = count("conflict") + count("error") + count("skip") + unchecked_ok;
         let can_csv = self.plan.as_ref().is_some_and(|p| !p.is_empty());
         div()
             .h(px(50.0))
@@ -1013,6 +1065,7 @@ impl WorkspacePage {
         if root.is_empty() {
             self.scan_result = None;
             self.scanned = 0;
+            self.unchecked.clear();
             return;
         }
         let result = scan_root(
@@ -1025,6 +1078,7 @@ impl WorkspacePage {
         self.scanned = result.total();
         self.scan_result = Some(result);
         self.plan = None;
+        self.unchecked.clear();
     }
 
     /// 从属性面板读回选中规则的 a/b/c 字段，并在已有扫描清单上重新算名校验。
@@ -1060,7 +1114,15 @@ impl WorkspacePage {
         cx: &mut Context<FileCatApp>,
     ) -> Option<crate::backend::rename::ApplyResult> {
         let scan = self.scan_result.clone()?;
-        let plan = self.plan.clone()?;
+        let mut plan = self.plan.clone()?;
+        for i in &self.unchecked {
+            if let Some(p) = plan.get_mut(*i) {
+                if p.status == "ok" {
+                    p.status = "skip".into();
+                    p.note = "未勾选，已跳过".into();
+                }
+            }
+        }
         let result = crate::backend::rename::apply_plan(
             &self.root,
             &scan.items,
