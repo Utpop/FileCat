@@ -47,6 +47,7 @@ Python 入口与既有回归脚本，纯 Rust 二进制不链接它。迁移完�
 cargo +nightly run -p filecat-gpui                 # 开发运行原生 GPUI 窗口
 cargo +nightly test -p filecat-gpui                # 新 crate 的单元/后端集成测试
 cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
+powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip（可 -SkipTests）
 ```
 
 排障/截图回归钩子（只读环境变量，正常启动不设置即全部默认）：
@@ -138,4 +139,4 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 2. 重命名工作台完整交互：规则链 + 24 类属性面板 + 预览表（路径框复用 TextInput）。
 3. 提取页清单树/筛选/执行确认/撤销/进度；LLM 配置保存/测连/拉模型与要求写盘。
 4. 预设管理（重命名/导入导出）；更多全局快捷键与拖放；整理要求多行编辑与自定义请求头。
-5. 原生单 exe 打包脚本/zip/GitHub Release 发布与最终验收，移除 Python 运行期依赖（图标/版本资源嵌入与优化 exe 已完成）。
+5. 纯 Rust GitHub Release 发布（标签/说明/上传）与最终验收，移除 Python 运行期依赖（图标/版本资源、优化 exe、`tools/build_gpui_release.ps1`、本地 zip 已完成：dist/gpui/FileCat-3.0.14-gpui-win64.zip 含 FileCat.exe+README.md，解压后实机启动存活）。
