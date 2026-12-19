@@ -1,7 +1,7 @@
 //! 文件重命名工作台（纯 Rust GPUI）：布局、令牌、文案与 Python `ui/pages/workspace.py` 对照。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Entity, SharedString, Window, div, px, rgb, rgba};
+use gpui::{AnyElement, Context, Entity, ExternalPaths, SharedString, Window, div, px, rgb, rgba};
 
 use crate::app::FileCatApp;
 use crate::backend::rename::{PlannedItem, compute_plan_with_options, scan_root};
@@ -1565,6 +1565,34 @@ impl WorkspacePage {
             .px(px(MARGIN_X))
             .pt(px(MARGIN_T))
             .pb(px(MARGIN_B))
+            .on_drop(cx.listener(
+                |this: &mut FileCatApp, paths: &ExternalPaths, _window: &mut Window, cx| {
+                    let Some(first) = paths.paths().first() else {
+                        return;
+                    };
+                    let dir = if first.is_dir() {
+                        first.clone()
+                    } else {
+                        first
+                            .parent()
+                            .map(|p| p.to_path_buf())
+                            .unwrap_or_else(|| first.clone())
+                    };
+                    let root = dir.to_string_lossy().into_owned();
+                    this.workspace.root = root.clone();
+                    this.workspace.scan_result = None;
+                    this.workspace.plan = None;
+                    this.workspace.scanned = 0;
+                    this.workspace.unchecked.clear();
+                    this.workspace
+                        .path_input
+                        .update(cx, |input, cx| input.set_text(root.clone(), cx));
+                    this.status_path = root.clone().into();
+                    this.status = format!("已拖入目录：{root}").into();
+                    crate::backend::prefs::save_last_root(&root);
+                    cx.notify();
+                },
+            ))
             .child(head)
             .child(self.toolbar(cx))
             .child(self.rules(cx))

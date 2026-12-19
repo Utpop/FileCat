@@ -83,7 +83,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 执行落盘 + 撤销日志 + 确认弹层 + CSV | 已有基础 | `apply_plan` 只取 ok 项 → core `rename::execute` → `logs::save_log`；端到端单测真实改两项/写日志/`logs::undo` 还原。UI：「执行重命名」按已勾选 ok 数启用（未勾选 ok 改标 skip 不落盘），确认层显示待改/跳过数；确认调用原生执行、更新状态栏、成功后重扫并清空旧计划/选择。「导出 CSV」按计划启用，rfd 保存框 → 原生 `export_csv`。失败回滚由 core 逻辑/单测保证，UI 点击链路与保存框仍待自动化实测 |
 | 纯 Rust 算名/校验服务 `backend/rename.rs::compute_plan` | 已有基础 | `apply_chain` + `validate_items(RealFs)`，不经 Python；新增 `NativeVarSource`（RefCell<NameCtx> 实现 VarSource）+ `plan::assign_numbers`，支持编号与模板变量（{n}/{name} 等）。单测 replace→P_0001/P_0002、number(1,2,prefix)→01IMG_0001.jpg/02IMG_0002.jpg 均 ok 且零落盘。LLM 批量/分组编号高级 extras 与哈希/扩展类仍待补 |
 | 规则链基础（添加 / 选择 / 启停 / 上移下移 / 复制 / 删除 / 规则类型切换 / 属性 / 加载预设） | 已有基础 | 原生 `Rule`；属性面板三个 TextInput（参数 A/B/C）已开放 19 种并写回；「加载预设」弹层可载入内置/自定义预设，应用规则并同步 `plan_overrides`（start/step/width/scope/reverse）与「图片+视频」扫描档，重算可输出如 `0001.jpg`；单测覆盖 width4 模板编号。保存为预设、编号/模板高级 extras、randomize/date/extension/llm 等仍待补 |
-| 执行落盘 / 撤销 / 导出 CSV / 拖放 | 未开始 | 落盘/撤销/CSV 已在 core；需确认框、异步与拖放接线 |
+| 执行落盘 / 撤销 / 导出 CSV / 拖放 | 已有基础 | 落盘/撤销日志/CSV/确认层已接（见下两行）；工作台与提取页根容器注册 GPUI `on_drop(ExternalPaths)`：拖入目录直接作为根，拖入文件取其父目录；工作台清空旧清单/计划/勾选并回填路径框/写 gui.json/状态栏；提取页运行中拒绝换目录，空闲时清空旧计划/结果/统计/折叠并提示扫描。仅取首个路径，真实系统拖放未自动化实测 |
 | 预设管理删除/重命名/导入导出、LLM 智能精简 | 未开始 | 加载内置/自定义预设、保存当前为预设已可用；core presets/llm 其余能力已在 |
 
 ### 4.3 文件提取（extract）
@@ -138,5 +138,5 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 1. 重命名后端服务层：把 `py_scan/py_plan/py_ops` 的纯编排提炼进新的 Rust crate 或模块，GPUI 异步任务调用。
 2. 重命名工作台完整交互：规则链 + 24 类属性面板 + 预览表（路径框复用 TextInput）。
 3. 提取页清单树/筛选/执行确认/撤销/进度；LLM 配置保存/测连/拉模型与要求写盘。
-4. 预设管理（重命名/导入导出）；更多全局快捷键与拖放；整理要求多行编辑与自定义请求头。
+4. 预设重命名/独立管理页；更多全局快捷键；整理要求多行编辑与自定义请求头。
 5. 纯 Rust GitHub Release 发布（标签/说明/上传）与最终验收，移除 Python 运行期依赖（图标/版本资源、优化 exe、`tools/build_gpui_release.ps1`、本地 zip 已完成：dist/gpui/FileCat-3.0.14-gpui-win64.zip 含 FileCat.exe+README.md，解压后实机启动存活）。

@@ -1,7 +1,9 @@
 //! 文件提取页（纯 Rust GPUI）：直接调用 `namecat-extract-core` 生成计划与模拟执行。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Entity, SharedString, Window, div, px, relative, rgb};
+use gpui::{
+    AnyElement, Context, Entity, ExternalPaths, SharedString, Window, div, px, relative, rgb,
+};
 
 use namecat_extract_core::execute;
 use namecat_extract_core::model::{
@@ -1125,6 +1127,42 @@ impl ExtractPage {
             .px(px(MARGIN_X))
             .pt(px(MARGIN_T))
             .pb(px(MARGIN_B))
+            .on_drop(cx.listener(
+                |this: &mut FileCatApp, paths: &ExternalPaths, _window: &mut Window, cx| {
+                    let Some(first) = paths.paths().first() else {
+                        return;
+                    };
+                    if this.extract.running {
+                        this.status = "提取任务正在运行，暂不能更换目录".into();
+                        cx.notify();
+                        return;
+                    }
+                    let dir = if first.is_dir() {
+                        first.clone()
+                    } else {
+                        first
+                            .parent()
+                            .map(|p| p.to_path_buf())
+                            .unwrap_or_else(|| first.clone())
+                    };
+                    let root = dir.to_string_lossy().into_owned();
+                    this.extract.root = root.clone();
+                    this.extract.plan = None;
+                    this.extract.options = None;
+                    this.extract.items.clear();
+                    this.extract.collapsed_groups.clear();
+                    this.extract.stats_total = 0;
+                    this.extract.stats_pending = 0;
+                    this.extract.stats_done = 0;
+                    this.extract.stats_skipped = 0;
+                    this.extract.stats_conflict = 0;
+                    this.extract.stats_error = 0;
+                    this.extract.status_text = "已拖入目录，点击「扫描预览」生成清单".into();
+                    this.extract.progress_label = "就绪".into();
+                    this.status = format!("已拖入目录：{root}").into();
+                    cx.notify();
+                },
+            ))
             .child(head)
             .child(toolbar)
             .child(options)
