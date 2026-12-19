@@ -58,7 +58,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 - 根 `rust-toolchain.toml` 已固定 nightly；`cargo +stable fmt --package filecat-gpui` 可用于格式化（nightly 未装 rustfmt）。
 - 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **11 passed / 0 failed**（新增拖放路径 normcase 去重与小集合存在性单测）。
 - 单测覆盖：重命名 kinds 映射、原生扫描零改动、文本规则算名+真校验、number 编号、真实落盘→撤销日志→core undo 还原、CSV BOM/CRLF/表头/转义；提取默认值、原生扫描/dry-run 零改动、真实执行→日志→undo_path 恢复；历史结果口径优先 exec；ureq Transport 本机 HTTP 请求/响应。
-- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.78MB，最新 SHA-256 92B098C6B452FB5A4B9CB4D048FDC6506CBCBC12784C4178FA3204968FEAFBB4，已重建；早期包已解压实机启动验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
+- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.79MB，最新 SHA-256 726CA2360D1345D936FEF7988F1A1C0E90F7EF8C4C89C7C818588974BDC4FDA7，已重建；早期包已解压实机启动验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
 - 截图回归钩子（仅验证用环境变量，正常启动不设置）：`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`、`FILECAT_GPUI_START_ROOT=<目录>`、`FILECAT_GPUI_AUTOSCAN=1`（workspace 启动扫描）、`FILECAT_GPUI_DEMO_RULE=1`（workspace 演示 replace a→A）。提取页以 `extract` 启动且给根时会立即生成计划。
 - 验证口径：后端逻辑有单测才可说“已验证”；UI 只启动冒烟的要明确写“点击链路未自动实测”。不要编造未运行的测试结果。
 
@@ -74,7 +74,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ### 文件重命名（workspace）
 
 - 已完成：与 Python 实机对照的空态/工具栏/规则双卡(240)/预览/摘要布局；gui.json last_root 回填；rfd 目录选择；可编辑路径框（改动清空旧清单并同步状态栏路径）；原生清单扫描 `backend::rename::scan_root_selected`（core `scan::scan`，kinds/recursive/include_hidden/sort_mode/selected/strict_selected 对齐 Python；普通扫描清空 selected，拖放扫描用当前 drop_selected/drop_strict；wrapper scan_root 保留供测试）；扫描清单表 8 列；行勾选框真实可点（unchecked HashSet），「全选」清空排除、「全不选」全排除，重扫清空；摘要待重命名/已跳过按勾选修正；未勾选的 ok 项执行时改标 skip 不落盘（Ctrl+Enter 同样扣除）。
-- 规则链：原生 `Rule`；可添加 replace 规则、选择、启停、上移下移、复制（`make_rule` 新 id）、删除；行内动作 stop_propagation。「加载预设」支持内置+自定义并应用规则/plan overrides/完整 scan.kinds；自定义行有导出（rfd 保存框写原始 JSON）与删除（core `presets::delete`，内置不可删）图标；弹层「导入…」rfd 选 JSON→core `presets::load_value`→`Preset::from_dict`→core `presets::save` 规范化保存；「保存为预设」原生输入层经 core `presets::save` 保存当前规则/plan/扫描档/说明。
+- 规则链：原生 `Rule`；可添加 replace 规则、选择、启停、上移下移、复制（`make_rule` 新 id）、删除；行内动作 stop_propagation。「加载预设」支持内置+自定义并应用规则/plan overrides/完整 scan.kinds；自定义行有重命名（铅笔→原生输入层→core presets::load/改 name/preset_path/save，路径变化后 delete 旧文件并分别报告）、导出（rfd 保存框写原始 JSON）与删除（core `presets::delete`，内置不可删）图标；弹层「导入…」rfd 选 JSON→core `presets::load_value`→`Preset::from_dict`→core `presets::save` 规范化保存；「保存为预设」原生输入层经 core `presets::save` 保存当前规则/plan/扫描档/说明。
 - 属性面板：三个 TextInput 写回 a/b/c；类型下拉开放 19 种：replace/delete/remove_chars/regex/case/trim/collapse/zhconv/filename_clean/number/template/insert/cut/hash/move/slug/translit/ext_fix/pad_numbers，带默认参数。尚未开放：renumber/randomize/date_insert/extension/llm；编号高级 extras 独立控件未做。
 - 算名：`backend::rename::compute_plan` = core `rules::apply_chain` + `validate::validate_items(RealFs)`；`NativeVarSource`（RefCell<NameCtx> 实现 VarSource）+ `plan::with_number_rule/assign_numbers` 支持模板变量与全局编号；返回 new_name/status/note；文本/编号/模板/多数简单规则可用，分组编号 extras/LLM 未完整透传。预览表真实显示新名/状态色/说明，摘要显示 ok/same/conflict/error/skip 真实计数；点「预览变更」或带规则扫描触发，改规则/属性等清空旧计划。
 - 真正执行：`apply_plan(root,items,planned,chain,log_dir)` 仅取 ok 项 → core `rename::execute`（非覆盖/失败整批回滚）→ core `logs::save_log` 写撤销日志；不可写日志明确 warning。UI「执行重命名」按已勾选 ok 数启用→确认层显示待改/跳过数→`workspace.execute_plan` 把未勾选 ok 克隆改标 skip 后调用原生执行→成功后重扫并清空旧计划/勾选→状态栏报告结果。
@@ -104,11 +104,11 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 ## 5. 当前未完成清单（按优先级）
 
-1. 重命名规则余量：编号高级 extras（步长/范围/倒序/位置选择等独立控件）、剩余规则类型、预设重命名/独立管理页（加载、保存当前、删除自定义、导入导出已完成）、LLM 智能精简、多路径拖放、执行前更丰富确认摘要细节。
+1. 重命名规则余量：编号高级 extras（步长/范围/倒序/位置选择等独立控件）、剩余规则类型、独立预设管理页（加载、保存当前、删除、导入导出、重命名已完成）、LLM 智能精简、执行前更丰富确认摘要细节。
 2. 提取：覆盖危险交互完整化、指定某条日志撤销、导出/后台执行/停止的实际点击自动化验证（后台执行+进度/耗时/速率+协作停止、分组折叠、筛选、CSV 已接）。
 3. 历史：行展开详情面板、日志记录缺失/坏日志提示细节、虚拟滚动。
 4. LLM：请求取消/细粒度超时、测试详情对齐 Python、模型列表保存流程细节、整理要求多行编辑、自定义请求头编辑、完整消息文案。
-5. 外壳：预设重命名/独立管理页、更多全局快捷键等（导入/导出/删除/保存/加载、基础目录拖放已接，exe 图标/版本资源已嵌入）。
+5. 外壳：独立预设管理页、更多全局快捷键等（导入/导出/删除/保存/加载/重命名、路径选择拖放已接，exe 图标/版本资源已嵌入）。
 6. 最终交付：纯 Rust GitHub Release 发布与最终验收（优化 exe/图标版本资源/打包脚本/本地 zip 已就绪）；移除或明确隔离旧 Python 运行期资产。
 
 ## 6. 硬约束与工程约定

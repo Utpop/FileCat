@@ -66,7 +66,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 侧栏四项导航 + 选中/悬停色 | 已完成 | 点击切换页面；History 进入时读真实日志，Llm 进入时重读配置 |
 | 状态栏（左消息 / 右工作台路径） | 已有基础，待补全 | 布局完成；各页操作需逐步回写全局状态文案 |
 | 左下 LLM 气泡 | 已完成（状态接线） | 优先显示真实后台状态：测试中…→已连接(绿点)/连接失败(红点)并显示 core 返回消息；拉取模型显示正在获取；未测过时显示本机配置态（已配置尚未测试/未配置 LLM）；任何配置编辑或重新保存标脏都会清除过期测连结论 |
-| 帮助 / 预设 / 保存预设 / 自定义确认弹层 | 已有基础 | 原生确认/帮助层完成；加载内置+自定义并应用规则/plan overrides/scan kinds；自定义行尾有导出（rfd 保存框复制原始 JSON）与删除（core presets::delete，stop_propagation）图标；标题栏「导入…」rfd 选 JSON → core presets::load_value 解析 → Preset::from_dict → core presets::save 规范化写入本机预设目录，坏 JSON 报错；「保存为预设」原生输入层写当前预设。预设重命名/独立管理页待补 |
+| 帮助 / 预设 / 保存预设 / 自定义确认弹层 | 已有基础 | 原生确认/帮助层完成；加载内置+自定义并应用规则/plan overrides/scan kinds；自定义行尾有重命名（铅笔→原生输入层→core load→改 name→preset_path/save→不同路径 delete 旧文件，失败分步报状态）、导出、删除（均 stop_propagation）图标；标题栏「导入…」core load_value/from_dict/save 规范化；「保存为预设」原生输入层写当前预设。独立预设管理页与重命名点击链路自动化待补 |
 | Ctrl+1…4 / F5 / Ctrl+Enter 快捷键 | 已有基础 | 根视图持 FocusHandle 并 on_key_down：Ctrl+1..4 切四页（走 goto 含历史/LLM 重载）；工作台 F5 读路径框重扫并按规则重算；Ctrl+Enter 有待执行 ok 时弹重命名确认层。保留 TextInput 自身按键绑定；实际按键链路未自动化实测，其它页专属快捷键/更多动作待补 |
 | 窗口图标 / DPI / 最小尺寸 | 已完成 | 最小 1240×720；Windows 125% 实机渲染通过；build.rs 嵌入仓库 app_icon.ico，优化/调试 exe 版本资源 FileVersion=3.0.14.0 / ProductVersion=3.0.14 / ProductName=FileCat / FileDescription=FileCat 纯 Rust GPUI 桌面端，ExtractAssociatedIcon 可读出 32x32 图标 |
 
@@ -138,5 +138,5 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 1. 重命名后端服务层：把 `py_scan/py_plan/py_ops` 的纯编排提炼进新的 Rust crate 或模块，GPUI 异步任务调用。
 2. 重命名工作台完整交互：规则链 + 24 类属性面板 + 预览表（路径框复用 TextInput）。
 3. 提取页清单树/筛选/执行确认/撤销/进度；LLM 配置保存/测连/拉模型与要求写盘。
-4. 预设重命名/独立管理页；更多全局快捷键；整理要求多行编辑与自定义请求头。
+4. 独立预设管理页；更多全局快捷键；整理要求多行编辑与自定义请求头；补重命名等点击链路自动化。
 5. 纯 Rust GitHub Release 发布（标签/说明/上传）与最终验收，移除 Python 运行期依赖（图标/版本资源、优化 exe、`tools/build_gpui_release.ps1`、本地 zip 已完成：dist/gpui/FileCat-3.0.14-gpui-win64.zip 含 FileCat.exe+README.md，解压后实机启动存活）。
