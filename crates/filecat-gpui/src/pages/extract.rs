@@ -352,13 +352,41 @@ impl ExtractPage {
                 true,
             ))
             .child(div().w(px(8.0)))
-            .child(button(
-                "ex-csv",
-                "导出 CSV",
-                ButtonKind::Sm,
-                Some("save"),
-                self.items.is_empty(),
-            ));
+            .child(
+                button(
+                    "ex-csv",
+                    "导出 CSV",
+                    ButtonKind::Sm,
+                    Some("save"),
+                    self.items.is_empty(),
+                )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        if this.extract.items.is_empty() {
+                            return;
+                        }
+                        let picked = rfd::FileDialog::new()
+                            .set_directory(if this.extract.root.trim().is_empty() {
+                                std::env::temp_dir()
+                            } else {
+                                std::path::PathBuf::from(&this.extract.root)
+                            })
+                            .set_file_name("FileCat-提取清单.csv")
+                            .save_file();
+                        if let Some(path) = picked {
+                            let shown = path.to_string_lossy().into_owned();
+                            this.status = match namecat_extract_core::csv::export_to_path(
+                                &this.extract.items,
+                                &path,
+                            ) {
+                                Ok(()) => format!("已导出提取 CSV：{shown}").into(),
+                                Err(err) => format!("导出提取 CSV 失败：{err}").into(),
+                            };
+                            cx.notify();
+                        }
+                    },
+                )),
+            );
 
         let body: AnyElement = if self.items.is_empty() {
             empty_state(

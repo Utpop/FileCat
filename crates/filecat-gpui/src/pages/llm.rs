@@ -288,7 +288,7 @@ impl LlmPage {
         .into_any_element()
     }
 
-    fn require_card(&self) -> AnyElement {
+    fn require_card(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
         let lines = self.instruction.lines().count();
         let editor = div()
             .id("llm-instruction")
@@ -344,13 +344,21 @@ impl LlmPage {
                             .text_color(rgb(T2))
                             .child(self.instruction_path.clone()),
                     )
-                    .child(button(
-                        "llm-reload-req",
-                        "重新加载",
-                        ButtonKind::Sm,
-                        None,
-                        false,
-                    )),
+                    .child(
+                        button("llm-reload-req", "重新加载", ButtonKind::Sm, None, false).on_click(
+                            cx.listener(
+                                |this: &mut FileCatApp,
+                                 _: &gpui::ClickEvent,
+                                 _window: &mut Window,
+                                 cx| {
+                                    this.llm.instruction =
+                                        llm::read_instruction(&this.llm.instruction_path);
+                                    this.status = "已重新加载整理要求".into();
+                                    cx.notify();
+                                },
+                            ),
+                        ),
+                    ),
             )
             .child(editor)
             .child(div().h(px(6.0)))
@@ -360,21 +368,55 @@ impl LlmPage {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(button(
-                        "llm-reset-req",
-                        "恢复默认",
-                        ButtonKind::Sm,
-                        None,
-                        false,
-                    ))
+                    .child(
+                        button("llm-reset-req", "恢复默认", ButtonKind::Sm, None, false).on_click(
+                            cx.listener(
+                                |this: &mut FileCatApp,
+                                 _: &gpui::ClickEvent,
+                                 _window: &mut Window,
+                                 cx| {
+                                    match llm::write_instruction(
+                                        &this.llm.instruction_path,
+                                        llm::DEFAULT_INSTRUCTION,
+                                        true,
+                                    ) {
+                                        Ok(_) => {
+                                            this.llm.instruction =
+                                                llm::read_instruction(&this.llm.instruction_path);
+                                            this.status = "已恢复默认整理要求".into();
+                                        }
+                                        Err(err) => {
+                                            this.status = format!("恢复默认失败：{err}").into()
+                                        }
+                                    }
+                                    cx.notify();
+                                },
+                            ),
+                        ),
+                    )
                     .child(div().flex_1())
-                    .child(button(
-                        "llm-save-req",
-                        "保存要求",
-                        ButtonKind::Mid,
-                        None,
-                        false,
-                    )),
+                    .child(
+                        button("llm-save-req", "保存要求", ButtonKind::Mid, None, false).on_click(
+                            cx.listener(
+                                |this: &mut FileCatApp,
+                                 _: &gpui::ClickEvent,
+                                 _window: &mut Window,
+                                 cx| {
+                                    match llm::write_instruction(
+                                        &this.llm.instruction_path,
+                                        &this.llm.instruction,
+                                        true,
+                                    ) {
+                                        Ok(_) => this.status = "已保存整理要求".into(),
+                                        Err(err) => {
+                                            this.status = format!("保存整理要求失败：{err}").into()
+                                        }
+                                    }
+                                    cx.notify();
+                                },
+                            ),
+                        ),
+                    ),
             )
             .into_any_element()
     }
@@ -405,6 +447,14 @@ impl LlmPage {
                 Some("open"),
                 false,
             )
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, _cx| {
+                    let dir = crate::backend::data_root();
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                    this.status = "已打开配置目录".into();
+                },
+            ))
             .into_any_element(),
             button("llm-save", "保存配置", ButtonKind::Primary, None, false).into_any_element(),
         ];
@@ -599,7 +649,7 @@ impl LlmPage {
             .flex_col()
             .gap(px(12.0))
             .child(self.state_card())
-            .child(self.require_card());
+            .child(self.require_card(cx));
         let grid = div()
             .flex_1()
             .min_h(px(0.0))

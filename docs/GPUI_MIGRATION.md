@@ -94,7 +94,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 计划清单渲染 | 已完成（平铺基础态） | 用 5 文件嵌套夹具实机扫描验证：4 可执行 + 1 跳过（已在目标位置），底部「共 5 / 待处理 4 / 跳过 1」，按钮随计划启用；按目标目录的分组树/折叠待补 |
 | 模拟运行 `execute(dry_run=true)` | 已完成（后端） | 单元测试确认零改动；按钮已接线 |
 | 真实执行 / 停止 / 覆盖备份 / 撤销上次 / 撤销指定 | 已有基础 | `apply_real` 复用 plan 调 core execute(real)：危险覆盖需确认、写 rollback 日志、刷新条目计数并消费旧计划；「开始提取」弹原生确认层。`undo_latest_native` 接 core rollback::undo_latest 并清空旧清单；提取页「撤销上次」已弹独立确认层（说明跳过/保留日志语义），确认后调原生撤销并回写状态栏。「打开目录」「撤销日志」接资源管理器并确保日志目录存在。端到端单测真实移动两文件→写日志→undo_path 恢复。停止/进度回调/后台线程/覆盖交互/指定日志撤销待补 |
-| 筛选 / 折叠展开 / CSV / 进度条 / 可编辑文本框 | 未开始 | 过滤只需内存筛选；CSV core 已有 |
+| 筛选 / 折叠展开 / CSV / 进度条 / 可编辑文本框 | 已有基础 | 清单卡「导出 CSV」有结果时启用，rfd 保存框默认当前根/FileCat-提取清单.csv，经 core `csv::export_to_path` 写 UTF-8 BOM+CRLF；成功/失败回写状态栏（保存框链路待自动实测）。文本筛选、分组折叠、确定进度条仍待补 |
 
 ### 4.4 执行记录（history）
 
@@ -113,10 +113,10 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 |---|---|---|
 | 首屏布局：页头/提示条/左表单滚动区/右生效明细+整理要求 | 已完成 | 实机对照 Python 截图；文字/配色/间距一致 |
 | 读取真实 `llm_provider.json` / 环境变量兜底 / 不显示密钥 | 已完成 | 直接调 `provider::effective_provider_config` |
-| 整理要求读取显示 / 行数 | 已完成 | `llm_instruction.txt` 真实内容；文本在原生窗口自动换行 |
+| 整理要求读取/重新加载/恢复默认/保存 / 行数 | 已有基础 | `llm_instruction.txt` 真实内容自动换行；「重新加载」重读文件；「恢复默认」经 core `llm::write_instruction(DEFAULT_INSTRUCTION)` 落盘并刷新；「保存要求」把当前内容原子写回并回写状态栏；多行可编辑文本域仍待接（当前只读展示） |
 | 可编辑输入框（名称 / 基础 URL / 模型列表 URL / 手动模型名） | 已完成（输入与生效预览） | 通用 TextInput 支持焦点、光标、选区、Ctrl+A/C/V/X、退格/删除/Home/End 与 IME 标记；改动点亮「有未保存的修改」，右侧生效明细实时跟随名称/URL |
 | API Key 遮蔽输入、协议/预设/模型下拉菜单、保存/测试连接/拉模型/添加模型 | 未开始 | 需密钥遮罩输入与异步 HTTP（core provider Transport 可复用） |
-| 恢复默认/保存要求/重新加载写盘 | 未开始 | core llm::write_instruction 已有 |
+| 打开配置目录 | 已完成 | 页头按钮在资源管理器打开 `%APPDATA%\\FileCat` 并写状态栏 |
 
 ## 5. 实机验证记录（2026-12-19）
 
