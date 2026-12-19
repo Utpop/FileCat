@@ -1,0 +1,130 @@
+# FileCat · Python GUI → 纯 Rust GPUI 迁移
+
+> 分支：`R_GPUI`。目标：桌面程序完全由 Rust 编写，使用 GPUI 0.3.0 原生渲染，
+> 运行期不加载 Python / PySide6 / PyO3；四页的布局、令牌、文案、交互与 Python 版一致。
+>
+> 本文随迁移进度更新。状态只有三种：`已完成` / `已有基础，待补全` / `未开始`。
+
+## 1. 为什么是 GPUI 0.3.0
+
+2026-12-19 核对 crates.io API（`/api/v1/crates/gpui`）与 zed-industries/gpui Tags：
+官方 `gpui` 最新版本是 **0.3.0**（2026-12-09 发布），没有 1.0.0；`gpui-component`
+才是 1.0.0（社区组件库，不是 GPUI 本体）。0.3.0 的 `gpui-macros` 使用未稳定的
+`trim_prefix_suffix`，所以仓库根 `rust-toolchain.toml` 固定 nightly 工具链；这只影响
+编译，不改变产物形态（一个普通原生 exe）。
+
+## 2. 新 crate 与边界
+
+```
+crates/filecat-gpui/
+  Cargo.toml            package filecat-gpui，bin 名 FileCat；只依赖 gpui/gpui_platform + 两个纯 Rust core
+  assets/icons/*.svg   从 Python ui/base.py ICONS 导出的 33 个线性图标（矢量源保持一致，编译期 include_bytes 内嵌）
+  assets/app_icon.png  应用图标（与 Python 版同一张图）
+  src/main.rs           gpui_platform::application().with_assets(Assets).run(...)
+  src/assets.rs         AssetSource：内嵌图标/Png，不读运行目录外部文件
+  src/theme.rs          ui/base.py 的 C 色板 / 圆角 / 窗格尺寸 / 语气色枚举
+  src/widgets.rs        原生基础控件：文本、按钮 7 种 kind、Badge、Chip、Check、Select、Input 外观、PageHead、EmptyState
+  src/app.rs            根视图：顶栏 + 侧栏 + 四页 + 状态栏 + LLM 气泡 + 撤销确认弹层
+  src/backend/          纯 Rust 桥：直接调 namecat-core / namecat-extract-core，不依赖 namecat-py
+    mod.rs              NAMECAT_LOG_DIR / %APPDATA%\\FileCat / Name_backup 路径口径
+    prefs.rs            gui.json 读写与敏感键过滤
+    history.rs          两类日志归并、结果口径/颜色、可撤销判定
+  src/pages/
+    workspace.rs        文件重命名工作台
+    extract.rs          文件提取
+    history.rs          执行记录
+    llm.rs              供应商配置
+```
+
+`namecat-core` / `namecat-extract-core` 不做破坏性改动；`namecat-py` 暂时保留给旧版
+Python 入口与既有回归脚本，纯 Rust 二进制不链接它。迁移完成后再决定是否移除 Python 资产。
+
+## 3. 运行与验证
+
+```powershell
+cargo +nightly run -p filecat-gpui                 # 开发运行原生 GPUI 窗口
+cargo +nightly test -p filecat-gpui                # 新 crate 的单元/后端集成测试
+cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
+```
+
+排障/截图回归钩子（只读环境变量，正常启动不设置即全部默认）：
+
+- `FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`：启动直接进入指定页。
+- `FILECAT_GPUI_START_ROOT=<目录>`：预填工作台与提取页根目录；`extract` 启动时立即生成计划。
+
+## 4. 进度矩阵
+
+### 4.1 外壳
+
+| 项目 | 状态 | 说明 |
+|---|---|---|
+| 顶栏（图标 / FileCat / 版本胶囊 / 帮助按钮） | 已完成 | 原生 `img` 内嵌 icon；版本取 `namecat_core::APP_VER` |
+| 侧栏四项导航 + 选中/悬停色 | 已完成 | 点击切换页面；History 进入时读真实日志，Llm 进入时重读配置 |
+| 状态栏（左消息 / 右工作台路径） | 已有基础，待补全 | 布局完成；各页操作需逐步回写全局状态文案 |
+| 左下 LLM 气泡 | 已有基础，待补全 | 布局/未配置态完成；真实测连状态机待接入 |
+| 帮助 / 预设 / 保存预设 / 自定义确认弹层 | 已有基础，待补全 | 撤销确认弹层已实现；帮助、预设管理待接入 |
+| Ctrl+1…4 / F5 / Ctrl+Enter 快捷键 | 未开始 | GPUI actions/key bindings |
+| 窗口图标 / DPI / 最小尺寸 | 已完成 | 最小 1240×720；Windows 125% 实机渲染通过 |
+
+### 4.2 文件重命名（workspace）
+
+| 项目 | 状态 | 说明 |
+|---|---|---|
+| 空状态像素布局 | 已完成 | 页头/工具栏/双规则卡(240)/预览/摘要条与 Python 截图对齐 |
+| 目录选择（原生对话框） | 已完成 | `rfd::FileDialog`，写入 gui.json last_root |
+| 扫描对象循环 / 子文件夹 / 隐藏项开关 | 已完成（交互态） | 仅切换表单状态；尚未驱动扫描 |
+| 扫描 → 计划 → 预览表 → 摘要 | 未开始 | 需把 py_scan/py_plan 的编排下沉为纯 Rust 服务并接 GPUI 异步任务 |
+| 规则链增删改 / 24 种规则编辑器 / 属性面板 | 未开始 | 最大的一块；直接复用 namecat_core::rules::Rule |
+| 执行落盘 / 撤销 / 导出 CSV / 拖放 | 未开始 | 落盘/撤销/CSV 已在 core；需确认框、异步与拖放接线 |
+| 加载/保存预设、LLM 智能精简 | 未开始 | core presets/llm 已有 |
+
+### 4.3 文件提取（extract）
+
+| 项目 | 状态 | 说明 |
+|---|---|---|
+| 空状态像素布局 | 已完成 | 与 Python 实机对照：工具栏/类型分段/选项/清单/底部进度+胶囊+按钮 |
+| 选项交互（类型/搬运/深度/同名/清空文件夹） | 已完成（交互态） | 点击循环/切换；文本输入待接原生输入框 |
+| 原生生成计划 `namecat_extract_core::plan::build_plan` | 已完成 | `ExtractPage::scan` 直接调纯 Rust core，不再经 PyO3 |
+| 计划清单渲染 | 已完成（平铺基础态） | 用 5 文件嵌套夹具实机扫描验证：4 可执行 + 1 跳过（已在目标位置），底部「共 5 / 待处理 4 / 跳过 1」，按钮随计划启用；按目标目录的分组树/折叠待补 |
+| 模拟运行 `execute(dry_run=true)` | 已完成（后端） | 单元测试确认零改动；按钮已接线 |
+| 真实执行 / 停止 / 覆盖备份 / 撤销上次 / 撤销指定 | 已有基础，待补全 | core execute/undo_path 已接；需确认弹层、任务线程与刷新 |
+| 筛选 / 折叠展开 / CSV / 进度条 / 可编辑文本框 | 未开始 | 过滤只需内存筛选；CSV core 已有 |
+
+### 4.4 执行记录（history）
+
+| 项目 | 状态 | 说明 |
+|---|---|---|
+| 真实读取两类日志（22 重命名 + 12 提取 = 34 条） | 已完成 | 实机读取 `%APPDATA%\\FileCat` 验证，按时间倒序 |
+| 8 列布局 / 日志列 200px / 结果列按内容定宽 / 撤销右对齐 | 已完成 | 修过的「撤销压日志名」在原生版同样不重叠 |
+| 结果口径与颜色（成功/失败/已撤销/部分撤销） | 已完成 | 单测覆盖 exec 优先与 summary 回落 |
+| 全部目录 / 选择目录 / 用工作台目录 / 刷新 | 已完成 | 过滤两类日志；Llm 页签不参与过滤 |
+| 撤销（确认弹层 + 原生 `logs::undo` / `rollback::undo_path` + 刷新） | 已完成（后端与弹层） | 待真实样例目录回归验证撤销写盘 |
+| 行展开查看日志详情 / 缺省禁用按钮态 / 尾省略号微调 | 未开始 | 详情读取待接 |
+
+### 4.5 供应商配置（llm）
+
+| 项目 | 状态 | 说明 |
+|---|---|---|
+| 首屏布局：页头/提示条/左表单滚动区/右生效明细+整理要求 | 已完成 | 实机对照 Python 截图；文字/配色/间距一致 |
+| 读取真实 `llm_provider.json` / 环境变量兜底 / 不显示密钥 | 已完成 | 直接调 `provider::effective_provider_config` |
+| 整理要求读取显示 / 行数 | 已完成 | `llm_instruction.txt` 真实内容；文本在原生窗口自动换行 |
+| 所有输入框/下拉/保存/测试连接/拉模型/添加模型 | 未开始 | 需通用可编辑 TextInput 与异步 HTTP（core provider Transport 可复用） |
+| 恢复默认/保存要求/重新加载写盘 | 未开始 | core llm::write_instruction 已有 |
+
+## 5. 实机验证记录（2026-12-19）
+
+- 工具链：Rust `1.103.0-nightly (f80689d74 2026-12-18)`，`cargo +nightly build -p filecat-gpui` 成功；0 warning。
+- `target/debug/FileCat.exe` 启动正常，窗口标题 `FileCat 3.0.14`；Windows DPI 120（125%）下实机 GPUI 渲染。
+- 四个页面逐页截图与 Python 版对照：工作台/提取空态/供应商配置首屏视觉一致；执行记录页读取本机真实日志 **34 条（重命名 22 · 提取 12）**，列位置/色彩/文案与 Python 对照一致；工作台能读取真实 `gui.json` 的 `last_root` 并显示在路径框与状态栏。
+- 纯 Rust 提取引擎经 GPUI 页面实机调用：临时夹具 `album/a.jpg`、`album/raw/b.jpg`、`album/notes.txt`、`cover.jpg`、`video/clip.mp4` 一次到底计划 5 项，根目录 `cover.jpg` 标「跳过（已在目标位置）」，其余 4 项「可执行」；全程未改动夹具。
+- `cargo +nightly test -p filecat-gpui`：3 passed / 0 failed（Python 默认表单值一致、原生扫描+模拟运行零改动、重命名结果口径优先 exec）。
+- 实机截图存于忽略目录 `dist/gpui/`（workspace.png / extract-scan.png / history.png / llm.png），不入库。
+
+## 6. 后续顺序建议
+
+1. 通用可编辑 TextInput（GPUI 0.3 无内置控件，按官方 input 示例实现 IME/选区/粘贴，统一皮肤）。
+2. 重命名后端服务层：把 `py_scan/py_plan/py_ops` 的纯编排提炼进新的 Rust crate 或模块，GPUI 异步任务调用。
+3. 重命名工作台完整交互：规则链 + 24 类属性面板 + 预览表。
+4. 提取页清单树/筛选/执行确认/撤销/进度。
+5. LLM 配置读写、测连、模型拉取；帮助/预设对话框；快捷键与拖放。
+6. 原生单 exe 打包、图标资源、版本/发布脚本切到纯 Rust，移除 Python 运行期依赖。

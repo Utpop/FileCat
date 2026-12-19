@@ -1,0 +1,22 @@
+[package]
+name = "filecat-gpui"
+description = "FileCat 的纯 Rust GPUI 桌面界面"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "FileCat"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "0.3"
+gpui_platform = "0.3"
+namecat-core.workspace = true
+namecat-extract-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+anyhow = "1"
+rfd = "0.15"

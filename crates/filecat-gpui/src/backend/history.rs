@@ -1,0 +1,199 @@
+//! 执行记录读取：合并重命名撤销日志与文件提取回滚日志，排序与结果口径对齐 Python 版。
+
+use std::path::Path;
+
+use namecat_core::logs as rename_logs;
+use namecat_extract_core::model::{RollbackLog, RollbackState};
+use namecat_extract_core::rollback as extract_logs;
+use serde_json::Value;
+
+use crate::backend;
+use crate::theme::{ERR, INFO, OK, T2, WARN};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordKind {
+    Rename,
+    Extract,
+}
+
+#[derive(Clone, Debug)]
+pub struct HistoryRow {
+    pub kind: RecordKind,
+    pub path: String,
+    pub name: String,
+    pub time: String,
+    pub root: String,
+    pub count: usize,
+    pub result_text: String,
+    pub result_color: u32,
+    pub can_undo: bool,
+}
+
+pub fn load_rows(root_filter: &str) -> Vec<HistoryRow> {
+    let mut rows = Vec::new();
+    let wanted = root_filter.trim();
+    let wanted_cmp = wanted.to_ascii_lowercase();
+
+    let dir = backend::rename_log_dir();
+    let dir_str = dir.to_string_lossy().into_owned();
+    for path in rename_logs::list_logs(&dir_str, "") {
+        let Ok(data) = rename_logs::load_log(&path) else {
+            continue;
+        };
+        let Some(obj) = data.as_object() else {
+            continue;
+        };
+        let root = obj
+            .get("root")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if !wanted.is_empty() && root.to_ascii_lowercase() != wanted_cmp {
+            continue;
+        }
+        let pairs = rename_logs::log_pairs(&data);
+        let summary = obj.get("summary").cloned().unwrap_or(Value::Null);
+        let exec = obj.get("exec").cloned().unwrap_or(Value::Null);
+        let (text, color) = rename_result(&summary, &exec);
+        rows.push(HistoryRow {
+            kind: RecordKind::Rename,
+            name: Path::new(&path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path,
+            time: obj
+                .get("time")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            root,
+            count: pairs.len(),
+            result_text: text,
+            result_color: color,
+            can_undo: !pairs.is_empty(),
+        });
+    }
+
+    let program_root = backend::data_root_string();
+    for (path, log) in extract_logs::list_logs(&program_root) {
+        let root = log.root.to_string_lossy().into_owned();
+        if !wanted.is_empty() && root.to_ascii_lowercase() != wanted_cmp {
+            continue;
+        }
+        let (text, color) = extract_result(&log);
+        let can_undo = log.state != RollbackState::Undone && !log.entries.is_empty();
+        rows.push(HistoryRow {
+            kind: RecordKind::Extract,
+            name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path: path.to_string_lossy().into_owned(),
+            time: log.time.clone(),
+            root,
+            count: log.entries.len(),
+            result_text: text,
+            result_color: color,
+            can_undo,
+        });
+    }
+    rows.sort_by(|a, b| b.time.cmp(&a.time));
+    rows
+}
+
+fn rename_result(summary: &Value, exec: &Value) -> (String, u32) {
+    if let Some(obj) = exec.as_object() {
+        if obj.contains_key("done") || obj.contains_key("failed") {
+            let done = obj.get("done").and_then(Value::as_u64).unwrap_or(0);
+            let failed = obj.get("failed").and_then(Value::as_u64).unwrap_or(0);
+            return if failed > 0 {
+                (format!("失败 {failed}"), ERR)
+            } else {
+                let _ = done;
+                ("成功".into(), OK)
+            };
+        }
+    }
+    let s = summary.as_object();
+    let get = |key: &str| {
+        s.and_then(|m| m.get(key))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    };
+    let ok_n = get("ok");
+    let bad_n = get("error") + get("conflict");
+    if ok_n == 0 && bad_n == 0 {
+        return ("无统计信息".into(), T2);
+    }
+    if bad_n > 0 {
+        (format!("失败 {bad_n}"), ERR)
+    } else {
+        ("成功".into(), OK)
+    }
+}
+
+fn extract_result(log: &RollbackLog) -> (String, u32) {
+    let result = log.result.as_str();
+    if let Some(tail) = result.strip_prefix("completed_with_errors") {
+        let counts = tail.split_once(':').map(|(_, rest)| rest).unwrap_or("");
+        let failed = counts
+            .split_once('/')
+            .and_then(|(_, right)| right.parse::<u64>().ok())
+            .unwrap_or(0);
+        return (format!("失败 {failed}"), ERR);
+    }
+    match result {
+        "completed" => {
+            if log.state == RollbackState::Undone {
+                ("已撤销".into(), T2)
+            } else {
+                ("成功".into(), OK)
+            }
+        }
+        "stopped" => ("已停止".into(), WARN),
+        "undone" => ("已撤销".into(), T2),
+        other if other.starts_with("undo_partial") => ("部分撤销".into(), WARN),
+        "running" => ("执行中".into(), INFO),
+        "" => {
+            if log.state == RollbackState::Partial {
+                ("部分完成".into(), WARN)
+            } else {
+                ("无统计信息".into(), T2)
+            }
+        }
+        other => {
+            if log.state == RollbackState::Partial {
+                ("部分完成".into(), WARN)
+            } else {
+                (other.to_string(), T2)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn rename_result_uses_real_exec_counts_when_present() {
+        assert_eq!(
+            rename_result(&json!({"ok": 9}), &json!({"done": 4, "failed": 0})),
+            ("成功".to_string(), OK)
+        );
+        assert_eq!(
+            rename_result(&json!({"ok": 9}), &json!({"done": 4, "failed": 2})),
+            ("失败 2".to_string(), ERR)
+        );
+        assert_eq!(
+            rename_result(&json!({"ok": 5, "error": 1, "conflict": 2}), &json!({})),
+            ("失败 3".to_string(), ERR)
+        );
+        assert_eq!(
+            rename_result(&json!({}), &json!({})),
+            ("无统计信息".to_string(), T2)
+        );
+    }
+}

@@ -9,7 +9,12 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/namecat-core", "crates/namecat-extract-core", "crates/namecat-py"]
+members = [
+    "crates/namecat-core",
+    "crates/namecat-extract-core",
+    "crates/namecat-py",
+    "crates/filecat-gpui",
+]
 
 [workspace.package]
 version = "3.0.14"

@@ -1,0 +1,524 @@
+//! GPUI 根视图：顶栏 + 侧栏 + 四页堆栈 + 状态栏 + LLM 气泡 + 撤销确认弹层。
+
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, Context, FontWeight, IntoElement, SharedString, Window, div, img, px, rgb, rgba,
+};
+
+use namecat_core::logs as rename_logs;
+use namecat_extract_core::model::NoProgress;
+use namecat_extract_core::rollback as extract_logs;
+
+use crate::backend::history::RecordKind;
+use crate::backend::prefs;
+use crate::pages::extract::ExtractPage;
+use crate::pages::history::HistoryPage;
+use crate::pages::llm::LlmPage;
+use crate::pages::workspace::WorkspacePage;
+use crate::theme::*;
+use crate::widgets::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Workspace,
+    Extract,
+    History,
+    Llm,
+}
+
+impl Page {
+    fn index(self) -> usize {
+        match self {
+            Self::Workspace => 0,
+            Self::Extract => 1,
+            Self::History => 2,
+            Self::Llm => 3,
+        }
+    }
+}
+
+pub struct PendingUndo {
+    pub index: usize,
+    pub title: String,
+    pub message: String,
+    pub is_extract: bool,
+}
+
+pub struct FileCatApp {
+    pub active: Page,
+    pub workspace: WorkspacePage,
+    pub extract: ExtractPage,
+    pub history: HistoryPage,
+    pub llm: LlmPage,
+    pub status: SharedString,
+    pub status_path: SharedString,
+    pub pending_undo: Option<PendingUndo>,
+}
+
+impl FileCatApp {
+    pub fn new(_cx: &mut Context<Self>) -> Self {
+        let root = std::env::var("FILECAT_GPUI_START_ROOT")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(prefs::last_root);
+        // 仅用于截图回归/无头验证：可指定启动页，正常运行默认进入文件重命名。
+        let active = match std::env::var("FILECAT_GPUI_START_PAGE")
+            .unwrap_or_default()
+            .as_str()
+        {
+            "extract" => Page::Extract,
+            "history" => Page::History,
+            "llm" => Page::Llm,
+            _ => Page::Workspace,
+        };
+        let mut app = Self {
+            active,
+            workspace: WorkspacePage::new(root.clone()),
+            extract: {
+                let mut page = ExtractPage::new();
+                page.root = std::env::var("FILECAT_GPUI_START_ROOT").unwrap_or_default();
+                page
+            },
+            history: HistoryPage::new(),
+            llm: LlmPage::new(),
+            status: "就绪".into(),
+            status_path: if root.is_empty() {
+                "".into()
+            } else {
+                root.into()
+            },
+            pending_undo: None,
+        };
+        match active {
+            Page::History => {
+                app.history.reload();
+                app.status = app.history.message.clone().into();
+            }
+            Page::Llm => app.llm.reload(),
+            _ => {}
+        }
+        if active == Page::Extract {
+            app.extract.scan(_cx);
+        }
+        app
+    }
+
+    pub fn goto(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.active = page;
+        match page {
+            Page::History => {
+                self.history.reload();
+                if self.history.loaded {
+                    self.status = self.history.message.clone().into();
+                }
+            }
+            Page::Llm => self.llm.reload(),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    pub fn request_undo(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(row) = self.history.rows.get(index).cloned() else {
+            return;
+        };
+        let is_extract = row.kind == RecordKind::Extract;
+        let kind_name = if is_extract {
+            "文件提取"
+        } else {
+            "文件重命名"
+        };
+        let tail = if is_extract {
+            "只撤销实际执行成功的项；目标被后续修改或原位置已有文件时跳过并报告，不会强制覆盖。撤销失败会保留日志与备份。"
+        } else {
+            "撤销会把这些对象改回原名；目标已存在时会跳过而不是覆盖。"
+        };
+        let message = format!(
+            "类型：{}\n目标目录：{}\n日志：{}\n执行时间：{}\n可还原 {} 项。\n\n{}",
+            kind_name,
+            if row.root.is_empty() {
+                "未记录"
+            } else {
+                &row.root
+            },
+            row.name,
+            if row.time.is_empty() {
+                "未记录"
+            } else {
+                &row.time
+            },
+            row.count,
+            tail
+        );
+        self.pending_undo = Some(PendingUndo {
+            index,
+            title: if is_extract {
+                "撤销文件提取".into()
+            } else {
+                "撤销重命名".into()
+            },
+            message,
+            is_extract,
+        });
+        cx.notify();
+    }
+
+    fn confirm_undo(&mut self, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending_undo.take() else {
+            return;
+        };
+        let Some(row) = self.history.rows.get(pending.index).cloned() else {
+            return;
+        };
+        let text = if pending.is_extract {
+            match extract_logs::undo_path(std::path::Path::new(&row.path), &NoProgress) {
+                Ok(r) => {
+                    let mut text = format!(
+                        "文件提取撤销完成：成功 {} · 跳过 {} · 失败 {} · 恢复目录 {}",
+                        r.succeeded, r.skipped, r.failed, r.restored_dirs
+                    );
+                    if !r.complete {
+                        text.push_str("（日志与备份已保留，可再次撤销）");
+                    }
+                    text
+                }
+                Err(err) => format!("撤销失败：{err}"),
+            }
+        } else {
+            let mut progress = |_: usize, _: usize, _: &str| {};
+            match rename_logs::undo(&row.path, &mut progress) {
+                Ok((true, _)) => "重命名撤销完成".into(),
+                Ok((false, errors)) => format!("重命名撤销有 {} 处未完成", errors.len()),
+                Err(err) => format!("撤销失败：{err}"),
+            }
+        };
+        self.status = text.into();
+        self.history.reload();
+        cx.notify();
+    }
+
+    fn header(&self, _cx: &mut Context<Self>) -> AnyElement {
+        let version = format!("v{}", namecat_core::APP_VER);
+        let help = div()
+            .id("top-help")
+            .size(px(30.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(15.0))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(S2)))
+            .child(icon("help", T2, 17.0));
+        div()
+            .h(px(HEADER_H))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .pl(px(20.0))
+            .pr(px(14.0))
+            .bg(rgb(WHITE))
+            .border_b(px(1.0))
+            .border_color(rgb(LINE))
+            .child(img("app_icon.png").size(px(26.0)).flex_none())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .font_family(FONT)
+                    .text_size(px(15.0))
+                    .line_height(px(20.0))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(rgb(T1))
+                    .child("FileCat"),
+            )
+            .child(
+                div()
+                    .h(px(20.0))
+                    .flex()
+                    .items_center()
+                    .px(px(6.0))
+                    .rounded(px(R_XS))
+                    .bg(rgb(S2))
+                    .font_family(FONT)
+                    .text_size(px(11.0))
+                    .line_height(px(15.0))
+                    .text_color(rgb(T2))
+                    .child(version),
+            )
+            .child(div().flex_1())
+            .child(help)
+            .into_any_element()
+    }
+
+    fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let nav = [
+            ("workspace", "文件重命名", Page::Workspace),
+            ("inbox", "文件提取", Page::Extract),
+            ("history", "执行记录", Page::History),
+            ("spark", "供应商配置", Page::Llm),
+        ];
+        let mut col = div()
+            .w(px(SIDEBAR_W))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .pt(px(10.0))
+            .pb(px(10.0))
+            .px(px(12.0))
+            .bg(rgb(S1))
+            .border_r(px(1.0))
+            .border_color(rgb(LINE));
+        for (icon_name, label, page) in nav {
+            let active = self.active == page;
+            let bg = if active { BRAND_SOFT } else { S1 };
+            let hover_bg = if active { BRAND_SOFT_HI } else { S2 };
+            col = col.child(
+                div()
+                    .id(SharedString::from(format!("nav-{}", page.index())))
+                    .h(px(40.0))
+                    .w_full()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .pl(px(10.0))
+                    .rounded(px(R_CARD))
+                    .bg(rgb(bg))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(rgb(hover_bg)))
+                    .on_click(cx.listener(
+                        move |this: &mut FileCatApp,
+                              _: &gpui::ClickEvent,
+                              _window: &mut Window,
+                              cx| {
+                            this.goto(page, cx);
+                        },
+                    ))
+                    .child(icon(icon_name, T2, 17.0))
+                    .child(
+                        div()
+                            .font_family(FONT)
+                            .text_size(px(13.0))
+                            .line_height(px(18.0))
+                            .text_color(rgb(if active { BRAND } else { T2 }))
+                            .child(label),
+                    ),
+            );
+        }
+        col = col.child(div().flex_1());
+
+        // 左下角 LLM 状态气泡：状态只来自本机配置，不把未测试的配置谎报成已连接。
+        let model = self.llm.cfg.model.trim().to_string();
+        let configured = !model.is_empty();
+        let (dot, model_text, detail) = if configured {
+            (WARN, model.clone(), "已配置，尚未测试".to_string())
+        } else {
+            (
+                OFF_DOT,
+                "未配置 LLM".to_string(),
+                "去「供应商配置」里设置".to_string(),
+            )
+        };
+        col = col.child(
+            div()
+                .id("llm-bubble")
+                .h(px(56.0))
+                .w_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(3.0))
+                .px(px(10.0))
+                .rounded(px(8.0))
+                .border(px(1.0))
+                .border_color(rgb(LINE))
+                .bg(rgb(WHITE))
+                .cursor_pointer()
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        this.goto(Page::Llm, cx);
+                    },
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(div().size(px(7.0)).flex_none().rounded_full().bg(rgb(dot)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .font_family(FONT)
+                                .text_size(px(12.0))
+                                .line_height(px(16.0))
+                                .text_color(rgb(T1))
+                                .child(model_text),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .font_family(FONT)
+                        .text_size(px(11.0))
+                        .line_height(px(15.0))
+                        .text_color(rgb(T3))
+                        .child(detail),
+                ),
+        );
+        col.into_any_element()
+    }
+
+    fn statusbar(&self) -> AnyElement {
+        div()
+            .h(px(STATUS_H))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .px(px(14.0))
+            .bg(rgb(S1))
+            .border_t(px(1.0))
+            .border_color(rgb(LINE))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family(FONT)
+                    .text_size(px(11.0))
+                    .text_color(rgb(T2))
+                    .child(self.status.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .font_family(FONT)
+                    .text_size(px(11.0))
+                    .text_color(rgb(T3))
+                    .child(self.status_path.clone()),
+            )
+            .into_any_element()
+    }
+
+    fn confirm_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(pending) = self.pending_undo.as_ref() else {
+            return div().into_any_element();
+        };
+        let title = pending.title.clone();
+        let message = pending.message.clone();
+        div()
+            .id("undo-overlay")
+            .absolute()
+            .top(px(0.0))
+            .left(px(0.0))
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x00000055))
+            .occlude()
+            .child(
+                div()
+                    .w(px(520.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .p(px(20.0))
+                    .rounded(px(8.0))
+                    .bg(rgb(WHITE))
+                    .border(px(1.0))
+                    .border_color(rgb(LINE))
+                    .shadow_lg()
+                    .child(text(title, 16.0, T1, true))
+                    .child(
+                        div()
+                            .font_family(FONT)
+                            .text_size(px(13.0))
+                            .line_height(px(21.0))
+                            .text_color(rgb(T1))
+                            .child(message),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.0))
+                            .child(
+                                button("undo-cancel", "取消", ButtonKind::Normal, None, false)
+                                    .on_click(cx.listener(
+                                        |this: &mut FileCatApp,
+                                         _: &gpui::ClickEvent,
+                                         _window: &mut Window,
+                                         cx| {
+                                            this.pending_undo = None;
+                                            cx.notify();
+                                        },
+                                    )),
+                            )
+                            .child(
+                                button("undo-confirm", "确定", ButtonKind::Primary, None, false)
+                                    .on_click(cx.listener(
+                                        |this: &mut FileCatApp,
+                                         _: &gpui::ClickEvent,
+                                         _window: &mut Window,
+                                         cx| {
+                                            this.confirm_undo(cx);
+                                        },
+                                    )),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for FileCatApp {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page: AnyElement = match self.active {
+            Page::Workspace => self.workspace.render(cx),
+            Page::Extract => self.extract.render(cx),
+            Page::History => self.history.render(cx),
+            Page::Llm => self.llm.render(cx),
+        };
+        let header = self.header(cx);
+        let sidebar = self.sidebar(cx);
+        let statusbar = self.statusbar();
+        let overlay = self.confirm_overlay(cx);
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(WHITE))
+            .font_family(FONT)
+            .text_size(px(12.0))
+            .text_color(rgb(T1))
+            .child(header)
+            .child(
+                div().flex_1().min_h(px(0.0)).flex().child(sidebar).child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .min_h(px(0.0))
+                        .h_full()
+                        .bg(rgb(WHITE))
+                        .child(page),
+                ),
+            )
+            .child(statusbar)
+            .child(overlay)
+    }
+}

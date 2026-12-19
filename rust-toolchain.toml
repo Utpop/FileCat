@@ -1,0 +1,4 @@
+[toolchain]
+# GPUI 0.3.0（crates.io 最新正式发布）的 gpui-macros 使用了 trim_prefix_suffix；
+# 该库特性目前仍需 nightly。nightly 仅是本工作区编译工具链，产物仍是普通原生 exe。
+channel = "nightly"

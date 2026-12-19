@@ -1,0 +1,758 @@
+//! 文件提取页（纯 Rust GPUI）：直接调用 `namecat-extract-core` 生成计划与模拟执行。
+
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, SharedString, Window, div, px, rgb};
+
+use namecat_extract_core::execute;
+use namecat_extract_core::model::{
+    ConflictPolicy, ExtractKind, ExtractMode, ExtractOptions, ExtractPlan, FileStatus, NoProgress,
+    PlanItem, StopFlag,
+};
+use namecat_extract_core::plan;
+
+use crate::app::FileCatApp;
+use crate::theme::*;
+use crate::widgets::*;
+
+pub const MODES: [(&str, &str); 2] = [("flatten", "一次到底"), ("one_level", "逐级上移")];
+pub const POLICIES: [(&str, &str); 3] = [
+    ("rename", "自动改名"),
+    ("skip", "跳过"),
+    ("overwrite", "覆盖（危险）"),
+];
+pub const DEPTHS: [(&str, &str); 9] = [
+    ("0", "不限深度"),
+    ("1", "1 层"),
+    ("2", "2 层"),
+    ("3", "3 层"),
+    ("4", "4 层"),
+    ("5", "5 层"),
+    ("6", "6 层"),
+    ("8", "8 层"),
+    ("10", "10 层"),
+];
+pub const KINDS: [(&str, &str); 3] = [("all", "全部"), ("video", "视频"), ("image", "图片")];
+
+pub struct ExtractPage {
+    pub root: String,
+    pub kind_idx: usize,
+    pub mode_idx: usize,
+    pub depth_idx: usize,
+    pub conflict_idx: usize,
+    pub clean_empty_dirs: bool,
+    pub exclude_dirs: String,
+    pub exclude_exts: String,
+    pub plan: Option<ExtractPlan>,
+    pub options: Option<ExtractOptions>,
+    pub items: Vec<PlanItem>,
+    pub stats_total: usize,
+    pub stats_pending: usize,
+    pub stats_done: usize,
+    pub stats_skipped: usize,
+    pub stats_conflict: usize,
+    pub stats_error: usize,
+    pub status_text: String,
+    pub status_color: u32,
+    pub progress_label: String,
+}
+
+impl ExtractPage {
+    pub fn new() -> Self {
+        Self {
+            root: String::new(),
+            kind_idx: 0,
+            mode_idx: 0,
+            depth_idx: 0,
+            conflict_idx: 0,
+            clean_empty_dirs: true,
+            exclude_dirs: String::new(),
+            exclude_exts: String::new(),
+            plan: None,
+            options: None,
+            items: Vec::new(),
+            stats_total: 0,
+            stats_pending: 0,
+            stats_done: 0,
+            stats_skipped: 0,
+            stats_conflict: 0,
+            stats_error: 0,
+            status_text: "就绪".into(),
+            status_color: T2,
+            progress_label: "就绪".into(),
+        }
+    }
+
+    pub fn build_options(&self) -> ExtractOptions {
+        ExtractOptions {
+            root: self.root.trim().to_string(),
+            program_root: crate::backend::data_root_string(),
+            mode: ExtractMode::from_str(MODES[self.mode_idx].0),
+            conflict: ConflictPolicy::from_str(POLICIES[self.conflict_idx].0),
+            kind: ExtractKind::from_str(KINDS[self.kind_idx].0),
+            max_depth: DEPTHS[self.depth_idx].0.parse().unwrap_or(0),
+            exclude_dirs: ExtractOptions::parse_list(&self.exclude_dirs, false),
+            exclude_exts: ExtractOptions::parse_list(&self.exclude_exts, true),
+            clean_empty_dirs: self.clean_empty_dirs,
+            overwrite_confirmed: false,
+        }
+    }
+
+    fn apply_stats(&mut self, plan: &ExtractPlan) {
+        let s = plan.stats();
+        self.stats_total = s.total;
+        self.stats_pending = s.pending;
+        self.stats_done = s.done;
+        self.stats_skipped = s.skipped;
+        self.stats_conflict = s.conflict;
+        self.stats_error = s.error;
+    }
+
+    pub fn scan(&mut self, cx: &mut Context<FileCatApp>) {
+        let opts = self.build_options();
+        if opts.root.is_empty() {
+            self.status_text = "请先选择或输入目标文件夹".into();
+            self.status_color = ERR;
+            cx.notify();
+            return;
+        }
+        match plan::build_plan(&opts) {
+            Ok(p) => {
+                self.apply_stats(&p);
+                self.items = p.items.clone();
+                self.progress_label = format!("已生成 {} 项", self.stats_total);
+                self.status_text = format!("已扫描 {} 项", self.stats_total);
+                self.status_color = OK;
+                self.plan = Some(p);
+                self.options = Some(opts);
+            }
+            Err(err) => {
+                self.status_text = format!("扫描失败：{err}");
+                self.status_color = ERR;
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn dry_run(&mut self, cx: &mut Context<FileCatApp>) {
+        let (Some(opts), Some(plan)) = (self.options.as_ref(), self.plan.as_ref()) else {
+            return;
+        };
+        let stop = StopFlag::new();
+        match execute::execute(opts, plan, true, &stop, &NoProgress) {
+            Ok(result) => {
+                self.items = result.items.clone();
+                self.stats_done = result.succeeded;
+                self.stats_skipped = result.skipped;
+                self.stats_error = result.failed;
+                self.progress_label = format!(
+                    "模拟完成：成功 {} · 跳过 {} · 失败 {}",
+                    result.succeeded, result.skipped, result.failed
+                );
+                self.status_text = format!(
+                    "模拟完成：成功 {} · 跳过 {} · 失败 {}",
+                    result.succeeded, result.skipped, result.failed
+                );
+                self.status_color = OK;
+            }
+            Err(err) => {
+                self.status_text = format!("模拟运行失败：{err}");
+                self.status_color = ERR;
+            }
+        }
+        cx.notify();
+    }
+
+    fn seg(&self, cx: &mut Context<FileCatApp>, index: usize) -> AnyElement {
+        let selected = self.kind_idx == index;
+        div()
+            .id(SharedString::from(format!("ex-kind-{index}")))
+            .h(px(24.0))
+            .flex()
+            .flex_none()
+            .items_center()
+            .px(px(11.0))
+            .rounded(px(R_XS))
+            .bg(rgb(if selected { WHITE } else { S2 }))
+            .border(px(1.0))
+            .border_color(rgb(if selected { BRAND_OFF } else { S2 }))
+            .cursor_pointer()
+            .on_click(cx.listener(
+                move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.extract.kind_idx = index;
+                    this.extract.plan = None;
+                    this.extract.items.clear();
+                    cx.notify();
+                },
+            ))
+            .child(text(
+                KINDS[index].1,
+                12.0,
+                if selected { BRAND } else { T2 },
+                false,
+            ))
+            .into_any_element()
+    }
+
+    fn labeled(label: &'static str, control: impl IntoElement) -> AnyElement {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.0))
+            .child(text(label, 11.0, T2, false))
+            .child(control)
+            .into_any_element()
+    }
+
+    fn list_card(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
+        let filter = div()
+            .flex_1()
+            .min_w(px(0.0))
+            .h(px(28.0))
+            .flex()
+            .items_center()
+            .px(px(8.0))
+            .rounded(px(R_XS))
+            .border(px(1.0))
+            .border_color(rgb(LINE2))
+            .bg(rgb(WHITE))
+            .text_size(px(12.0))
+            .text_color(rgb(T1))
+            .font_family(FONT)
+            .child("筛选文件名 / 路径 / 状态…");
+        let head = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .px(px(14.0))
+            .py(px(10.0))
+            .child(text("提取清单", 14.0, T1, false))
+            .child(div().w(px(8.0)))
+            .child(filter)
+            .child(div().w(px(8.0)))
+            .child(button(
+                "ex-collapse",
+                "全部折叠",
+                ButtonKind::SmSoft,
+                Some("shrink"),
+                true,
+            ))
+            .child(button(
+                "ex-expand",
+                "全部展开",
+                ButtonKind::SmSoft,
+                Some("expand"),
+                true,
+            ))
+            .child(div().w(px(8.0)))
+            .child(button(
+                "ex-csv",
+                "导出 CSV",
+                ButtonKind::Sm,
+                Some("save"),
+                self.items.is_empty(),
+            ));
+
+        let body: AnyElement = if self.items.is_empty() {
+            empty_state(
+                "inbox",
+                "还没有扫描结果",
+                "选好目标文件夹，点「扫描预览」生成任务清单；清单会按目标文件夹分组，可筛选、折叠或展开。",
+            )
+            .into_any_element()
+        } else {
+            self.table(cx)
+        };
+
+        div()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .bg(rgb(WHITE))
+            .border(px(1.0))
+            .border_color(rgb(LINE))
+            .rounded(px(R_CARD))
+            .overflow_hidden()
+            .child(head)
+            .child(hline(LINE))
+            .child(body)
+            .into_any_element()
+    }
+
+    fn table(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
+        let widths = [200.0_f32, 200.0, 260.0, 260.0, 84.0, 92.0];
+        let headers = [
+            "文件名",
+            "来源目录",
+            "原位置",
+            "目标位置",
+            "大小",
+            "状态",
+            "说明",
+        ];
+        let mut header = div()
+            .h(px(30.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .bg(rgb(S1))
+            .border_b(px(1.0))
+            .border_color(rgb(LINE));
+        for (i, title) in headers.iter().enumerate() {
+            let mut cell = div()
+                .h_full()
+                .flex()
+                .items_center()
+                .px(px(10.0))
+                .flex_none();
+            if let Some(w) = widths.get(i) {
+                cell = cell.w(px(*w));
+            } else {
+                cell = cell.flex_1().min_w(px(0.0));
+            }
+            cell = cell
+                .border_r(px(1.0))
+                .border_color(rgb(LINE))
+                .child(text(*title, 11.0, T2, false));
+            header = header.child(cell);
+        }
+        let rows = div()
+            .id("ex-rows")
+            .flex_1()
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .children(self.items.iter().enumerate().map(|(i, it)| {
+                let w = widths;
+                let status = it.status.label();
+                let color = status_color(it.status);
+                let mut row = div()
+                    .id(SharedString::from(format!("ex-row-{i}")))
+                    .h(px(30.0))
+                    .flex()
+                    .items_center()
+                    .border_b(px(1.0))
+                    .border_color(rgb(0xF0F0F0))
+                    .hover(|s| s.bg(rgb(S1)));
+                let target = it.target.to_string_lossy();
+                let source_dir = it.source_dir.to_string_lossy();
+                let source = it.source.to_string_lossy();
+                let vals: [String; 7] = [
+                    it.name.clone(),
+                    source_dir.into_owned(),
+                    source.into_owned(),
+                    target.into_owned(),
+                    human_size(it.size),
+                    status.to_string(),
+                    if it.message.is_empty() {
+                        it.status.label().to_string()
+                    } else {
+                        it.message.clone()
+                    },
+                ];
+                for (ci, val) in vals.iter().enumerate() {
+                    let mut cell = div()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .px(px(10.0))
+                        .flex_none()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .font_family(FONT)
+                        .text_size(px(12.0))
+                        .text_color(rgb(if ci == 5 {
+                            color
+                        } else if ci == 6 {
+                            T3
+                        } else {
+                            T1
+                        }));
+                    if let Some(w) = w.get(ci) {
+                        cell = cell.w(px(*w));
+                    } else {
+                        cell = cell.flex_1().min_w(px(0.0));
+                    }
+                    row = row.child(cell.child(val.clone()));
+                }
+                row
+            }));
+        let _ = cx;
+        div()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(rows)
+            .into_any_element()
+    }
+
+    pub fn render(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
+        let has_root = !self.root.trim().is_empty();
+        let has_plan = self.plan.is_some();
+        let actions = [
+            button(
+                "ex-open",
+                "打开目录",
+                ButtonKind::Normal,
+                Some("open"),
+                !has_root,
+            )
+            .into_any_element(),
+            button(
+                "ex-logs",
+                "撤销日志",
+                ButtonKind::Normal,
+                Some("history"),
+                false,
+            )
+            .into_any_element(),
+            button(
+                "ex-undo",
+                "撤销上次",
+                ButtonKind::Normal,
+                Some("refresh"),
+                false,
+            )
+            .into_any_element(),
+        ];
+        let head = page_head(
+            "文件提取",
+            "递归扫描子目录，把文件集中到目标文件夹；先预览、再模拟或执行，全程可撤销",
+            actions,
+        );
+
+        let path_text: gpui::SharedString = if has_root {
+            self.root.clone().into()
+        } else {
+            "选择或手动输入目标文件夹路径…".into()
+        };
+        let row1 = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(input_shell(
+                None,
+                36.0,
+                Some("folder"),
+                path_text,
+                !has_root,
+            ))
+            .child(
+                button(
+                    "ex-browse",
+                    "浏览…",
+                    ButtonKind::Normal,
+                    Some("folder"),
+                    false,
+                )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                            this.extract.root = dir.to_string_lossy().into_owned();
+                            this.extract.plan = None;
+                            this.extract.items.clear();
+                            this.extract.status_text = "已选择目录，等待扫描".into();
+                            cx.notify();
+                        }
+                    },
+                )),
+            )
+            .child(
+                button("ex-scan", "扫描预览", ButtonKind::Cta, Some("scan"), false).on_click(
+                    cx.listener(
+                        |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                            this.extract.scan(cx);
+                        },
+                    ),
+                ),
+            );
+        let seg = div()
+            .h(px(28.0))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(2.0))
+            .px(px(3.0))
+            .rounded(px(R_CARD))
+            .border(px(1.0))
+            .border_color(rgb(LINE))
+            .bg(rgb(S2))
+            .child(self.seg(cx, 0))
+            .child(self.seg(cx, 1))
+            .child(self.seg(cx, 2));
+        let row2 = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(Self::labeled("提取类型", seg))
+            .child(div().flex_1())
+            .child(text(
+                format!(
+                    "已扫描 {} 项",
+                    self.items.len().max(if has_plan { 0 } else { 0 })
+                ),
+                11.0,
+                T3,
+                false,
+            ));
+        let toolbar = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .p(px(14.0))
+            .pb(px(12.0))
+            .bg(rgb(WHITE))
+            .border(px(1.0))
+            .border_color(rgb(LINE))
+            .rounded(px(R_CARD))
+            .child(row1)
+            .child(row2);
+
+        let mode =
+            select_box("ex-mode", MODES[self.mode_idx].1, 128.0, 32.0).on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.extract.mode_idx = (this.extract.mode_idx + 1) % MODES.len();
+                    cx.notify();
+                },
+            ));
+        let depth =
+            select_box("ex-depth", DEPTHS[self.depth_idx].1, 112.0, 32.0).on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.extract.depth_idx = (this.extract.depth_idx + 1) % DEPTHS.len();
+                    cx.notify();
+                },
+            ));
+        let conflict = select_box("ex-conflict", POLICIES[self.conflict_idx].1, 140.0, 32.0)
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.extract.conflict_idx = (this.extract.conflict_idx + 1) % POLICIES.len();
+                    cx.notify();
+                },
+            ));
+        let clean = div()
+            .id("ex-clean")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.0))
+            .cursor_pointer()
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.extract.clean_empty_dirs = !this.extract.clean_empty_dirs;
+                    cx.notify();
+                },
+            ))
+            .child(checkbox(self.clean_empty_dirs))
+            .child(text("清理空文件夹", 12.0, T1, false));
+        let opt_row1 = div()
+            .flex()
+            .items_center()
+            .gap(px(14.0))
+            .child(Self::labeled("搬运方式", mode))
+            .child(Self::labeled("扫描深度", depth))
+            .child(Self::labeled("同名处理", conflict))
+            .child(clean)
+            .child(div().flex_1());
+        let dirs = input_shell(
+            Some(250.0),
+            32.0,
+            None,
+            "排除目录名，逗号分隔，如 node_modules, .git",
+            true,
+        );
+        let exts = input_shell(
+            Some(250.0),
+            32.0,
+            None,
+            "排除扩展名，逗号分隔，如 .tmp, .log",
+            true,
+        );
+        let opt_row2 = div()
+            .flex()
+            .items_center()
+            .gap(px(14.0))
+            .child(Self::labeled("排除目录", dirs))
+            .child(Self::labeled("排除扩展名", exts))
+            .child(div().flex_1());
+        let options = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(14.0))
+            .py(px(12.0))
+            .bg(rgb(WHITE))
+            .border(px(1.0))
+            .border_color(rgb(LINE))
+            .rounded(px(R_CARD))
+            .child(opt_row1)
+            .child(opt_row2);
+
+        let progress_row = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(div().flex_1().h(px(6.0)).rounded(px(3.0)).bg(rgb(S2)))
+            .child(text(self.progress_label.clone(), 11.0, T2, false));
+        let footer_row = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(chip("共", self.stats_total, Tone::Info))
+            .child(chip("待处理", self.stats_pending, Tone::Info))
+            .child(chip("完成", self.stats_done, Tone::Ok))
+            .child(chip("跳过", self.stats_skipped, Tone::Muted))
+            .child(chip("冲突", self.stats_conflict, Tone::Warn))
+            .child(chip("失败", self.stats_error, Tone::Err))
+            .child(div().flex_1())
+            .child(
+                button(
+                    "ex-dry",
+                    "模拟运行",
+                    ButtonKind::Mid,
+                    Some("play"),
+                    !has_plan,
+                )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        this.extract.dry_run(cx);
+                    },
+                )),
+            )
+            .child(button("ex-stop", "停止", ButtonKind::Mid, Some("x"), true))
+            .child(button(
+                "ex-apply",
+                "开始提取",
+                ButtonKind::Cta,
+                Some("check"),
+                !has_plan,
+            ));
+        let footer = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .px(px(14.0))
+            .py(px(10.0))
+            .bg(rgb(WHITE))
+            .border(px(1.0))
+            .border_color(rgb(LINE))
+            .rounded(px(R_CARD))
+            .child(progress_row)
+            .child(footer_row);
+
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .px(px(MARGIN_X))
+            .pt(px(MARGIN_T))
+            .pb(px(MARGIN_B))
+            .child(head)
+            .child(toolbar)
+            .child(options)
+            .child(self.list_card(cx))
+            .child(footer)
+            .into_any_element()
+    }
+}
+
+pub fn human_size(n: u64) -> String {
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    const KB: f64 = 1024.0;
+    let v = n as f64;
+    if v >= GB {
+        format!("{:.1} GB", v / GB)
+    } else if v >= MB {
+        format!("{:.1} MB", v / MB)
+    } else if v >= KB {
+        format!("{:.1} KB", v / KB)
+    } else {
+        format!("{n} B")
+    }
+}
+
+pub fn status_color(status: FileStatus) -> u32 {
+    match status {
+        FileStatus::Pending | FileStatus::Ready => T2,
+        FileStatus::Renamed | FileStatus::DryRun => INFO,
+        FileStatus::Conflict => WARN,
+        FileStatus::Skip | FileStatus::Stopped => T3,
+        FileStatus::Error => ERR,
+        FileStatus::Done => OK,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn defaults_match_python_extract_form_state() {
+        let page = ExtractPage::new();
+        let opts = page.build_options();
+        assert_eq!(opts.mode, ExtractMode::Flatten);
+        assert_eq!(opts.conflict, ConflictPolicy::Rename);
+        assert_eq!(opts.kind, ExtractKind::All);
+        assert_eq!(opts.max_depth, 0);
+        assert!(opts.clean_empty_dirs);
+        assert!(!opts.overwrite_confirmed);
+    }
+
+    #[test]
+    fn native_scan_and_dry_run_never_touch_files() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base =
+            std::env::temp_dir().join(format!("filecat_gpui_{}_{}", std::process::id(), stamp));
+        let root = base.join("root");
+        fs::create_dir_all(root.join("sub")).expect("create temp tree");
+        let files = [
+            root.join("a.jpg"),
+            root.join("sub").join("b.mp4"),
+            root.join("sub").join("c.txt"),
+        ];
+        for file in &files {
+            fs::write(file, b"x").expect("write temp fixture");
+        }
+        let opts = ExtractOptions {
+            root: root.to_string_lossy().into_owned(),
+            program_root: base.join("program").to_string_lossy().into_owned(),
+            mode: ExtractMode::Flatten,
+            conflict: ConflictPolicy::Rename,
+            kind: ExtractKind::All,
+            max_depth: 0,
+            exclude_dirs: Vec::new(),
+            exclude_exts: Vec::new(),
+            clean_empty_dirs: true,
+            overwrite_confirmed: false,
+        };
+        let plan = plan::build_plan(&opts).expect("native plan");
+        assert_eq!(
+            plan.items.len(),
+            3,
+            "three files should be scheduled for flattening"
+        );
+        let stats = plan.stats();
+        assert_eq!(stats.total, 3);
+        let stop = StopFlag::new();
+        let result = execute::execute(&opts, &plan, true, &stop, &NoProgress).expect("dry run");
+        assert!(result.dry_run);
+        assert!(
+            files.iter().all(|f| f.exists()),
+            "dry run must not move any file"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+}

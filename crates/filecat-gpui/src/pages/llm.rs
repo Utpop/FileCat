@@ -1,0 +1,563 @@
+//! 供应商配置页（纯 Rust GPUI）：直接读取 `namecat-core` 的供应商配置与整理要求文件。
+
+use std::path::PathBuf;
+
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, Window, div, px, rgb};
+
+use namecat_core::llm;
+use namecat_core::provider::{self, Config};
+
+use crate::app::FileCatApp;
+use crate::backend;
+use crate::theme::*;
+use crate::widgets::*;
+
+pub struct LlmPage {
+    pub cfg: Config,
+    pub instruction: String,
+    pub instruction_path: String,
+    pub config_path: String,
+    pub secret_saved: bool,
+    pub config_saved: bool,
+    pub notice_visible: bool,
+}
+
+impl LlmPage {
+    pub fn new() -> Self {
+        let config_path = backend::data_root()
+            .join(provider::CONFIG_NAME)
+            .to_string_lossy()
+            .into_owned();
+        let secret_path = backend::data_root()
+            .join(namecat_core::secrets::SECRET_FILE)
+            .to_string_lossy()
+            .into_owned();
+        let instruction_path = backend::data_root().join(llm::INSTRUCTION_NAME);
+        let instruction_path_str = instruction_path.to_string_lossy().into_owned();
+        let cfg = provider::effective_provider_config(&config_path, &secret_path);
+        let config_saved = PathBuf::from(&config_path).is_file();
+        let secret_saved = !cfg.api_key.is_empty();
+        let instruction = llm::read_instruction(&instruction_path_str);
+        Self {
+            cfg,
+            instruction,
+            instruction_path: instruction_path_str,
+            config_path,
+            secret_saved,
+            config_saved,
+            notice_visible: true,
+        }
+    }
+
+    pub fn reload(&mut self) {
+        let secret_path = backend::data_root()
+            .join(namecat_core::secrets::SECRET_FILE)
+            .to_string_lossy()
+            .into_owned();
+        self.cfg = provider::effective_provider_config(&self.config_path, &secret_path);
+        self.config_saved = PathBuf::from(&self.config_path).is_file();
+        self.secret_saved = !self.cfg.api_key.is_empty();
+        self.instruction = llm::read_instruction(&self.instruction_path);
+    }
+
+    fn field(value: &str, placeholder: &str, width: f32, height: f32) -> AnyElement {
+        let is_placeholder = value.is_empty();
+        let shown = if is_placeholder {
+            placeholder.to_string()
+        } else {
+            value.to_string()
+        };
+        div()
+            .w(px(width))
+            .h(px(height))
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(8.0))
+            .rounded(px(R_XS))
+            .border(px(1.0))
+            .border_color(rgb(LINE2))
+            .bg(rgb(WHITE))
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family(FONT)
+                    .text_size(px(12.0))
+                    .text_color(rgb(if is_placeholder { T3 } else { T1 }))
+                    .child(shown),
+            )
+            .into_any_element()
+    }
+
+    fn row(title: &'static str, desc: &'static str, control: AnyElement) -> AnyElement {
+        div()
+            .h(px(52.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(text(title, 13.0, T1, false))
+                    .child(text(desc, 11.0, T3, false)),
+            )
+            .child(control)
+            .into_any_element()
+    }
+
+    fn section(title: &'static str, card: gpui::Div) -> AnyElement {
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(text(title, 13.0, T1, false))
+            .child(card)
+            .into_any_element()
+    }
+
+    fn card(children: impl IntoIterator<Item = AnyElement>) -> gpui::Div {
+        div()
+            .flex()
+            .flex_col()
+            .p(px(16.0))
+            .bg(rgb(WHITE))
+            .border(px(1.0))
+            .border_color(rgb(LINE))
+            .rounded(px(R_CARD))
+            .children(children)
+    }
+
+    fn state_card(&self) -> AnyElement {
+        let protocol = provider::protocol_text(&self.cfg.protocol).unwrap_or(&self.cfg.protocol);
+        let base_url = if self.cfg.base_url.trim().is_empty() {
+            "未填写"
+        } else {
+            &self.cfg.base_url
+        };
+        let key = if self.secret_saved {
+            "已保存（不回显）"
+        } else {
+            "未填写"
+        };
+        let model = if self.cfg.model.trim().is_empty() {
+            "未选择"
+        } else {
+            &self.cfg.model
+        };
+        let models = format!("{} 个", self.cfg.models.len());
+        let source = if self.config_saved {
+            "本机配置"
+        } else {
+            "环境变量（还没保存过本机配置）"
+        };
+        let rows = [
+            ("供应商", self.cfg.name.clone()),
+            ("协议", protocol.to_string()),
+            ("基础 URL", base_url.to_string()),
+            ("API Key", key.to_string()),
+            ("模型", model.to_string()),
+            ("模型列表", models),
+            ("配置来源", source.to_string()),
+        ];
+        let ready = !self.cfg.model.trim().is_empty() && !self.cfg.api_key.is_empty();
+        let badge_el = if ready {
+            badge("已就绪", Tone::Ok).into_any_element()
+        } else {
+            badge("未就绪", Tone::Muted).into_any_element()
+        };
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(16.0))
+            .bg(rgb(WHITE))
+            .border(px(1.0))
+            .border_color(rgb(LINE))
+            .rounded(px(R_CARD))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(text("当前生效", 13.0, T1, false))
+                    .child(div().flex_1())
+                    .child(badge_el),
+            );
+        for (k, v) in rows {
+            col = col.child(
+                div()
+                    .h(px(26.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .w(px(76.0))
+                            .flex_none()
+                            .child(text(k, 12.0, T2, false)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .font_family(FONT)
+                            .text_size(px(12.0))
+                            .text_color(rgb(T1))
+                            .child(v),
+                    ),
+            );
+        }
+        col.child(text(
+            "改完要点「保存配置」；密钥不会写进预设与日志",
+            11.0,
+            T3,
+            false,
+        ))
+        .into_any_element()
+    }
+
+    fn require_card(&self) -> AnyElement {
+        let lines = self.instruction.lines().count();
+        let editor = div()
+            .id("llm-instruction")
+            .flex_1()
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .p(px(8.0))
+            .rounded(px(R_XS))
+            .border(px(1.0))
+            .border_color(rgb(LINE))
+            .bg(rgb(S1))
+            .font_family(FONT)
+            .text_size(px(11.0))
+            .line_height(px(18.0))
+            .text_color(rgb(T2))
+            .child(self.instruction.clone());
+        div()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .p(px(14.0))
+            .bg(rgb(WHITE))
+            .border(px(1.0))
+            .border_color(rgb(LINE))
+            .rounded(px(R_CARD))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(text("整理要求", 13.0, T1, false))
+                    .child(div().flex_1())
+                    .child(text(format!("{lines} 行"), 11.0, T3, false)),
+            )
+            .child(
+                div()
+                    .h(px(30.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(icon("file", T2, 14.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .font_family(FONT)
+                            .text_size(px(12.0))
+                            .text_color(rgb(T2))
+                            .child(self.instruction_path.clone()),
+                    )
+                    .child(button(
+                        "llm-reload-req",
+                        "重新加载",
+                        ButtonKind::Sm,
+                        None,
+                        false,
+                    )),
+            )
+            .child(editor)
+            .child(div().h(px(6.0)))
+            .child(
+                div()
+                    .h(px(30.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(button(
+                        "llm-reset-req",
+                        "恢复默认",
+                        ButtonKind::Sm,
+                        None,
+                        false,
+                    ))
+                    .child(div().flex_1())
+                    .child(button(
+                        "llm-save-req",
+                        "保存要求",
+                        ButtonKind::Mid,
+                        None,
+                        false,
+                    )),
+            )
+            .into_any_element()
+    }
+
+    pub fn render(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
+        let dirty_label = div()
+            .h(px(34.0))
+            .w(px(80.0))
+            .flex()
+            .items_center()
+            .justify_end()
+            .child(text("与磁盘一致", 11.0, T3, false));
+        let actions = [
+            dirty_label.into_any_element(),
+            button(
+                "llm-open-dir",
+                "打开配置目录",
+                ButtonKind::Normal,
+                Some("open"),
+                false,
+            )
+            .into_any_element(),
+            button("llm-save", "保存配置", ButtonKind::Primary, None, false).into_any_element(),
+        ];
+        let head = page_head(
+            "供应商配置",
+            "OpenAI 兼容接口为主：填好地址与密钥，工作台里的「智能精简」就能用",
+            actions,
+        );
+
+        let notice: AnyElement = if self.notice_visible {
+            div()
+                .h(px(34.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(12.0))
+                .rounded(px(R_CARD))
+                .bg(rgb(INFO_BG))
+                .child(icon("info", INFO, 15.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .font_family(FONT)
+                        .text_size(px(12.0))
+                        .text_color(rgb(INFO))
+                        .child("密钥只保存在本机，不进预设、不进日志"),
+                )
+                .child(
+                    div()
+                        .id("llm-notice-x")
+                        .cursor_pointer()
+                        .on_click(cx.listener(
+                            |this: &mut FileCatApp,
+                             _: &gpui::ClickEvent,
+                             _window: &mut Window,
+                             cx| {
+                                this.llm.notice_visible = false;
+                                cx.notify();
+                            },
+                        ))
+                        .child(icon("x", INFO, 13.0)),
+                )
+                .into_any_element()
+        } else {
+            div().into_any_element()
+        };
+
+        let protocol = provider::protocol_text(&self.cfg.protocol).unwrap_or(&self.cfg.protocol);
+        let preset_title = provider::preset_by_key(&self.cfg.preset)
+            .map(|p| p.label)
+            .unwrap_or(if self.cfg.preset == "custom" {
+                "自定义供应商"
+            } else {
+                "自定义供应商"
+            });
+
+        let provider_card = Self::card([
+            Self::row(
+                "供应商名称",
+                "只是给这个配置起个名字，不影响连接",
+                Self::field(&self.cfg.name, "例如 OpenAI Compatible", 260.0, 30.0),
+            ),
+            Self::row(
+                "协议",
+                "决定请求打到哪里、怎么组织请求体",
+                select_box("llm-protocol", protocol, 230.0, 30.0).into_any_element(),
+            ),
+            Self::row(
+                "供应商预设",
+                "",
+                select_box("llm-preset", preset_title, 230.0, 30.0).into_any_element(),
+            ),
+            Self::row(
+                "基础 URL",
+                "接口根地址；一般不带 /chat/completions",
+                Self::field(&self.cfg.base_url, "https://api.openai.com/v1", 300.0, 30.0),
+            ),
+            Self::row(
+                "API Key",
+                "保存在本地。留空会保留已保存的密钥。",
+                Self::field("", "粘贴你的密钥", 300.0, 30.0),
+            ),
+            Self::row(
+                "测试连接",
+                "真发一个请求，验证地址、密钥与模型是否可用",
+                button(
+                    "llm-test",
+                    "测试连接",
+                    ButtonKind::Normal,
+                    Some("check"),
+                    false,
+                )
+                .into_any_element(),
+            ),
+        ]);
+        let model_title = if self.cfg.model.is_empty() {
+            "（还没有模型）".to_string()
+        } else {
+            self.cfg.model.clone()
+        };
+        let add_box = div()
+            .h(px(30.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(Self::field("", "手动输入模型名", 200.0, 30.0))
+            .child(button(
+                "llm-add-model",
+                "添加",
+                ButtonKind::SmBrand,
+                Some("plus"),
+                false,
+            ));
+        let model_card = Self::card([
+            Self::row(
+                "模型",
+                "实际用来干活的模型名",
+                select_box("llm-model", model_title, 260.0, 30.0).into_any_element(),
+            ),
+            Self::row(
+                "手动添加模型",
+                "接口不提供模型列表时，自己把模型名加进来",
+                add_box.into_any_element(),
+            ),
+            Self::row(
+                "获取并保存模型列表",
+                "从接口拉一份模型清单存到本地",
+                button(
+                    "llm-fetch",
+                    "获取模型列表",
+                    ButtonKind::Mid,
+                    Some("refresh"),
+                    false,
+                )
+                .into_any_element(),
+            ),
+        ]);
+        let advanced_card = Self::card([
+            Self::row(
+                "模型列表 URL",
+                "拉模型清单用的地址；留空按基础 URL 推算",
+                Self::field(
+                    &self.cfg.models_url,
+                    "留空 = 按基础 URL 自动推算",
+                    300.0,
+                    30.0,
+                ),
+            ),
+            div()
+                .h(px(132.0))
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(text("自定义请求头", 13.0, T1, false))
+                .child(text(
+                    "可选。随每次请求发送的额外 HTTP 请求头；同名时以这里为准",
+                    11.0,
+                    T3,
+                    false,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .p(px(8.0))
+                        .rounded(px(R_XS))
+                        .border(px(1.0))
+                        .border_color(rgb(LINE))
+                        .bg(rgb(S1))
+                        .font_family(FONT)
+                        .text_size(px(11.0))
+                        .line_height(px(18.0))
+                        .text_color(rgb(T2))
+                        .child("每行一条，例如：\nX-Trace-Id: namecat"),
+                )
+                .into_any_element(),
+        ]);
+        let left = div()
+            .id("llm-left")
+            .flex_1()
+            .min_w(px(0.0))
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .pr(px(12.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(Self::section("供应商", provider_card))
+            .child(Self::section("供应商模型", model_card))
+            .child(Self::section("高级", advanced_card));
+        let right = div()
+            .w(px(392.0))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(self.state_card())
+            .child(self.require_card());
+        let grid = div()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .gap(px(12.0))
+            .child(left)
+            .child(right);
+
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .px(px(MARGIN_X))
+            .pt(px(MARGIN_T))
+            .pb(px(MARGIN_B))
+            .child(head)
+            .child(notice)
+            .child(grid)
+            .into_any_element()
+    }
+}
