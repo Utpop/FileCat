@@ -83,7 +83,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 - 已完成：布局/空态/选项/分段选择/底部进度条+胶囊+按钮对齐；选项切换（类型/搬运/深度/同名/清空空目录）；排除目录/扩展名真实 TextInput 接 `ExtractOptions::parse_list`（编辑后清空旧计划待重扫）；清单筛选为弹性有框 TextInput，按名称/路径/状态/说明实时内存过滤（不改计划/磁盘）。
 - 原生 `ExtractPage::scan`：core `plan::build_plan` 真实生成计划并填充按目标父目录分组的清单（列宽/状态色/大小）；夹具验证 5 文件 → 4 可执行+1 跳过。组头显示折叠箭头/目录/项数，点击切换 collapsed_groups；「全部折叠/全部展开」按状态启用并批量切换；文本筛选在分组前作用于可见行。
-- `dry_run`：core `execute(dry_run=true)` 零改动。`start_real(overwrite_confirmed)`：std::thread 后台执行 core execute(real)（危险覆盖需确认、写 rollback 日志），UiProgress 实现 core Progress 写共享进度，GPUI 每80ms轮询回主线程刷新进度条/文字/计数；运行中禁用重复执行/模拟/扫描入口并启用「停止」（StopFlag 文件间协作取消，结果 stopped 标「提取已停止」并给撤销日志路径），执行后消费旧计划。「开始提取」「撤销上次」确认层已接；`undo_latest_native` core rollback::undo_latest；打开目录/撤销日志用资源管理器。同步 `apply_real` 保留备用。真实 UI 运行/停止点击链路未自动化实测；指定某条日志撤销待补。
+- `dry_run`：core `execute(dry_run=true)` 零改动。`start_real(overwrite_confirmed)`：std::thread 后台执行 core execute(real)（catch_unwind 兜底线程异常写回错误；危险覆盖需确认、写 rollback 日志），UiProgress 实现 core Progress 写共享进度，GPUI 每80ms轮询回主线程刷新进度条/「cur / total · pct% · elapsed s · message」/计数；完成或失败统计含耗时（run_started Instant）；运行中禁用重复执行/模拟/扫描入口并启用「停止」（StopFlag 文件间协作取消，stopped 标「提取已停止」并给撤销日志路径），执行后消费旧计划。「开始提取」「撤销上次」确认层已接；`undo_latest_native` core rollback::undo_latest；打开目录/撤销日志用资源管理器。同步 `apply_real` 保留备用。真实 UI 运行/停止点击链路未自动化实测；速率显示/指定某条日志撤销待补。
 - CSV：「导出 CSV」有结果时启用，rfd 保存框 → core `csv::export_to_path`。
 
 ### 执行记录（history）
@@ -104,7 +104,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ## 5. 当前未完成清单（按优先级）
 
 1. 重命名规则余量：编号高级 extras（步长/范围/倒序/位置选择等独立控件）、剩余规则类型、预设重命名/导入导出/独立管理页（加载、保存当前、删除自定义已完成）、LLM 智能精简、拖入文件/文件夹、执行前更丰富确认摘要、执行后摘要全选刷新细节。
-2. 提取：覆盖危险交互完整化、耗时/速率展示、指定某条日志撤销、导出/后台执行/停止的实际点击自动化验证（后台执行+进度轮询+协作停止、分组折叠、筛选、CSV 已接）。
+2. 提取：覆盖危险交互完整化、速率展示、指定某条日志撤销、导出/后台执行/停止的实际点击自动化验证（后台执行+进度/耗时+协作停止、分组折叠、筛选、CSV 已接）。
 3. 历史：行展开详情面板、日志记录缺失/坏日志提示细节、虚拟滚动。
 4. LLM：请求取消/细粒度超时、测试详情对齐 Python、模型列表保存流程细节、整理要求多行编辑、自定义请求头编辑、完整消息文案。
 5. 外壳：预设管理重命名/导入导出、更多全局快捷键、拖放、窗口/应用图标资源等。

@@ -93,8 +93,8 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 原生生成计划 `namecat_extract_core::plan::build_plan` | 已完成 | `ExtractPage::scan` 直接调纯 Rust core，不再经 PyO3 |
 | 计划清单渲染 | 已完成 | 5 文件嵌套夹具实机扫描：4 可执行 + 1 跳过（已在目标位置），底部共5/待处理4/跳过1；按目标父目录分组的灰底组头显示折叠箭头/文件夹/目标目录/项数，点击单组折叠或展开、行保留原 plan 下标；「全部折叠」「全部展开」按钮按当前折叠状态启用并批量操作。单组点击切换未自动化实测 |
 | 模拟运行 `execute(dry_run=true)` | 已完成（后端） | 单元测试确认零改动；按钮已接线 |
-| 真实执行 / 停止 / 覆盖备份 / 撤销上次 / 撤销指定 | 已有基础 | UI「开始提取」确认后走 `start_real`：std::thread 后台调 core execute(real)，UiProgress 实现 core Progress 写共享 current/total/message，GPUI 任务每80ms轮询并回主线程更新进度条百分比/文字/胶囊/状态栏；`running` 时防重复执行并启用「停止」，StopFlag 在文件间协作取消，结果 `stopped` 显示「提取已停止」并保留撤销日志位置；成功后刷新结果项/计数并消费旧计划。`undo_latest_native`/确认层、打开目录/日志已接；端到端单测真实验证落盘→日志→undo_path。真实 UI 后台执行/点击停止未自动化实测，指定某条日志撤销待补 |
-| 筛选 / 折叠展开 / CSV / 进度条 / 可编辑文本框 | 已有基础 | 「导出 CSV」接 core；文本筛选为弹性有框 TextInput 实时内存过滤；分组折叠/展开与全部折叠/展开已接；进度条已接 core Progress：执行中蓝色填充按 已处理/总数，完成后绿色填满并显示统计；耗时/速率未显示。实机重拍含组头清单确认布局，执行中动态画面未自动实测 |
+| 真实执行 / 停止 / 覆盖备份 / 撤销上次 / 撤销指定 | 已有基础 | UI「开始提取」确认后走 `start_real`：std::thread 后台调 core execute(real)（catch_unwind 兜底，线程异常写入「后台提取线程异常退出」不会让轮询悬挂），UiProgress 实现 core Progress 写共享 current/total/message，GPUI 每80ms轮询回主线程更新进度条/「cur / total · pct% · elapsed s · message」/胶囊/状态栏；完成或失败文案含耗时；`running` 防重复并启用「停止」，StopFlag 文件间协作取消，stopped 显示「提取已停止」；成功后刷新结果/计数并消费旧计划。undo/确认层/打开目录日志已接；真实 UI 后台执行/点击停止未自动化实测，指定日志撤销待补 |
+| 筛选 / 折叠展开 / CSV / 进度条 / 可编辑文本框 | 已有基础 | 「导出 CSV」接 core；文本筛选为弹性有框 TextInput 实时内存过滤；分组折叠/展开与全部折叠/展开已接；进度条接 core Progress：执行中蓝色填充+百分比+已耗时，完成后绿色填满并显示统计与总耗时；速率未显示。实机重拍含组头清单确认布局，执行中动态画面未自动实测 |
 
 ### 4.4 执行记录（history）
 

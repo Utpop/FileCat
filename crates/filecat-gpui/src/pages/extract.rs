@@ -86,6 +86,7 @@ pub struct ExtractPage {
     pub progress_total: usize,
     pub progress_detail: String,
     pub stop_flag: Option<Arc<StopFlag>>,
+    pub run_started: Option<std::time::Instant>,
 }
 
 impl ExtractPage {
@@ -141,6 +142,7 @@ impl ExtractPage {
             progress_total: 0,
             progress_detail: String::new(),
             stop_flag: None,
+            run_started: None,
         }
     }
 
@@ -245,6 +247,7 @@ impl ExtractPage {
         let stop = Arc::new(StopFlag::new());
         self.stop_flag = Some(stop.clone());
         self.running = true;
+        self.run_started = Some(std::time::Instant::now());
         let total = plan.items.len();
         self.progress_current = 0;
         self.progress_total = total;
@@ -264,8 +267,11 @@ impl ExtractPage {
         let progress = UiProgress(shared.clone());
         let stop_thread = stop.clone();
         std::thread::spawn(move || {
-            let result = execute::execute(&opts, &plan, false, stop_thread.as_ref(), &progress)
-                .map_err(|err| err.to_string());
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                execute::execute(&opts, &plan, false, stop_thread.as_ref(), &progress)
+                    .map_err(|err| err.to_string())
+            }))
+            .unwrap_or_else(|_| Err("后台提取线程异常退出".into()));
             if let Ok(mut slot) = shared_thread.result.lock() {
                 *slot = Some(result);
             }
@@ -287,17 +293,24 @@ impl ExtractPage {
                             this.extract.progress_detail = msg.clone();
                         }
                         if let Some(result) = finished {
-                            this.extract.running = false;
-                            this.extract.stop_flag = None;
-                            match result {
-                                Ok(r) => {
-                                    let text = format!(
-                                        "提取{}：成功 {} · 跳过 {} · 失败 {} · 清理空目录 {}",
-                                        if r.stopped { "已停止" } else { "完成" },
-                                        r.succeeded,
-                                        r.skipped,
-                                        r.failed,
-                                        r.cleaned_dirs
+                        this.extract.running = false;
+                        this.extract.stop_flag = None;
+                        let elapsed = this
+                            .extract
+                            .run_started
+                            .take()
+                            .map(|t| t.elapsed().as_secs_f32())
+                            .unwrap_or(0.0);
+                        match result {
+                            Ok(r) => {
+                                let text = format!(
+                                    "提取{}：成功 {} · 跳过 {} · 失败 {} · 清理空目录 {} · 耗时 {:.1}s",
+                                    if r.stopped { "已停止" } else { "完成" },
+                                    r.succeeded,
+                                    r.skipped,
+                                    r.failed,
+                                    r.cleaned_dirs,
+                                    elapsed
                                     );
                                     this.extract.items = r.items.clone();
                                     this.extract.stats_done = r.succeeded;
@@ -316,7 +329,7 @@ impl ExtractPage {
                                     .into();
                                 }
                                 Err(err) => {
-                                    let text = format!("提取失败：{err}");
+                                let text = format!("提取失败：{err}（耗时 {elapsed:.1}s）");
                                     this.extract.progress_label = text.clone();
                                     this.extract.status_text = text.clone();
                                     this.extract.status_color = ERR;
@@ -326,8 +339,15 @@ impl ExtractPage {
                             cx.notify();
                             false
                         } else {
-                            if !msg.is_empty() {
-                                this.extract.progress_label = format!("{cur} / {total} · {msg}");
+                        if !msg.is_empty() {
+                            let elapsed = this
+                                .extract
+                                .run_started
+                                .map(|t| t.elapsed().as_secs_f32())
+                                .unwrap_or(0.0);
+                            let pct = if total > 0 { cur * 100 / total } else { 0 };
+                            this.extract.progress_label =
+                                format!("{cur} / {total} · {pct}% · {elapsed:.1}s · {msg}");
                             }
                             cx.notify();
                             true
