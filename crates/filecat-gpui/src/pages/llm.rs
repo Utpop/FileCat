@@ -529,12 +529,56 @@ impl LlmPage {
             Self::row(
                 "协议",
                 "决定请求打到哪里、怎么组织请求体",
-                select_box("llm-protocol", protocol, 230.0, 30.0).into_any_element(),
+                select_box("llm-protocol", protocol, 230.0, 30.0)
+                    .on_click(cx.listener(
+                        |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                            let list = provider::PROTOCOLS;
+                            let pos = list
+                                .iter()
+                                .position(|(k, _)| *k == this.llm.cfg.protocol)
+                                .unwrap_or(0);
+                            this.llm.cfg.protocol = list[(pos + 1) % list.len()].0.to_string();
+                            this.llm.dirty = true;
+                            cx.notify();
+                        },
+                    ))
+                    .into_any_element(),
             ),
             Self::row(
                 "供应商预设",
                 "",
-                select_box("llm-preset", preset_title, 230.0, 30.0).into_any_element(),
+                select_box("llm-preset", preset_title, 230.0, 30.0)
+                    .on_click(cx.listener(
+                        |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                            let list = provider::PROVIDER_PRESETS;
+                            let pos = list
+                                .iter()
+                                .position(|p| p.key == this.llm.cfg.preset)
+                                .unwrap_or(0);
+                            let preset = &list[(pos + 1) % list.len()];
+                            provider::apply_preset(&mut this.llm.cfg, preset.key);
+                            if preset.key != provider::DEFAULT_PRESET {
+                                this.llm.cfg.name = preset.label.to_string();
+                            }
+                            let (name, base, models_url) = (
+                                this.llm.cfg.name.clone(),
+                                this.llm.cfg.base_url.clone(),
+                                this.llm.cfg.models_url.clone(),
+                            );
+                            this.llm
+                                .name_input
+                                .update(cx, |input, cx| input.set_text(name, cx));
+                            this.llm
+                                .base_url_input
+                                .update(cx, |input, cx| input.set_text(base, cx));
+                            this.llm
+                                .models_url_input
+                                .update(cx, |input, cx| input.set_text(models_url, cx));
+                            this.llm.dirty = true;
+                            cx.notify();
+                        },
+                    ))
+                    .into_any_element(),
             ),
             Self::row(
                 "基础 URL",
@@ -570,18 +614,60 @@ impl LlmPage {
             .items_center()
             .gap(px(8.0))
             .child(self.manual_model_input.clone())
-            .child(button(
-                "llm-add-model",
-                "添加",
-                ButtonKind::SmBrand,
-                Some("plus"),
-                false,
-            ));
+            .child(
+                button(
+                    "llm-add-model",
+                    "添加",
+                    ButtonKind::SmBrand,
+                    Some("plus"),
+                    false,
+                )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        let name = this
+                            .llm
+                            .manual_model_input
+                            .read(cx)
+                            .text()
+                            .trim()
+                            .to_string();
+                        if name.is_empty() {
+                            this.status = "请输入要添加的模型名".into();
+                        } else {
+                            if !this.llm.cfg.models.contains(&name) {
+                                this.llm.cfg.models.push(name.clone());
+                            }
+                            this.llm.cfg.model = name.clone();
+                            this.llm.dirty = true;
+                            this.llm
+                                .manual_model_input
+                                .update(cx, |input, cx| input.set_text("", cx));
+                            this.status = format!("已添加并选中模型：{name}").into();
+                        }
+                        cx.notify();
+                    },
+                )),
+            );
         let model_card = Self::card([
             Self::row(
                 "模型",
                 "实际用来干活的模型名",
-                select_box("llm-model", model_title, 260.0, 30.0).into_any_element(),
+                select_box("llm-model", model_title, 260.0, 30.0)
+                    .on_click(cx.listener(
+                        |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                            let models = &this.llm.cfg.models;
+                            if !models.is_empty() {
+                                let pos = models
+                                    .iter()
+                                    .position(|m| m == &this.llm.cfg.model)
+                                    .unwrap_or(models.len() - 1);
+                                this.llm.cfg.model = models[(pos + 1) % models.len()].clone();
+                                this.llm.dirty = true;
+                                cx.notify();
+                            }
+                        },
+                    ))
+                    .into_any_element(),
             ),
             Self::row(
                 "手动添加模型",

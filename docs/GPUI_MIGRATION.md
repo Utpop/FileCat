@@ -115,7 +115,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 读取真实 `llm_provider.json` / 环境变量兜底 / 不显示密钥 | 已完成 | 直接调 `provider::effective_provider_config` |
 | 整理要求读取/重新加载/恢复默认/保存 / 行数 | 已有基础 | `llm_instruction.txt` 真实内容自动换行；「重新加载」重读文件；「恢复默认」经 core `llm::write_instruction(DEFAULT_INSTRUCTION)` 落盘并刷新；「保存要求」把当前内容原子写回并回写状态栏；多行可编辑文本域仍待接（当前只读展示） |
 | 可编辑输入框（名称 / 基础 URL / 模型列表 URL / 手动模型名） | 已完成（输入与生效预览） | 通用 TextInput 支持焦点、光标、选区、Ctrl+A/C/V/X、退格/删除/Home/End 与 IME 标记；改动点亮「有未保存的修改」，右侧生效明细实时跟随名称/URL |
-| API Key 遮蔽输入与保存配置 | 已有基础 | TextInput 新增 masked 模式（只显示等长 *，真实值仅留内存）；API Key 框已换为遮蔽输入，留空沿用已保存密钥，输入则仅内存持有；「保存配置」经 core provider::save_config 写 llm_provider.json 并用 core secrets(DPAPI) 单独存/不动密钥，保存后清空输入框/配置来源转本机/清除未保存标记/回写状态栏。协议/预设/模型下拉菜单、测试连接、拉模型/添加模型仍待补 |
+| 表单交互与保存配置 | 已有基础 | API Key masked 输入；「保存配置」core provider::save_config + DPAPI 单独存密钥，留空沿用，成功后清空输入/刷新来源/回状态栏。协议下拉在 core PROTOCOLS 轮换并标脏；供应商预设下拉轮换并 apply_preset 回填名称/基础URL/模型列表URL；手动模型名「添加」入 cfg.models 并选中、清空输入；模型下拉在已保存/已添加列表中轮换并标脏。测试连接/拉取并保存模型列表（需纯 Rust HTTP Transport）、保存后状态气泡实时测连状态仍待补 |
 | 打开配置目录 | 已完成 | 页头按钮在资源管理器打开 `%APPDATA%\\FileCat` 并写状态栏 |
 
 ## 5. 实机验证记录（2026-12-19）
