@@ -78,6 +78,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 纯 Rust 扫描服务 `backend/rename.rs::scan_root` | 已完成 | 直接调用 `namecat_core::scan::scan`；5 文件嵌套夹具实机扫出 5 项（图片/文件/视频类型、相对文件夹、排序按路径） |
 | 扫描后预览表（只读清单态） + 摘要总数 | 已完成 | 8 列自绘行：勾选框/序号/类型/原名称/「—」/所在文件夹/「已扫描」/「尚未应用规则」；全选/全不选随清单启用，底部对象总数=5 |
 | 规则应用 → 计划算名 → 校验结果 → 执行/CSV | 未开始 | 需把 `py_plan` 的纯算名/编号/校验编排下沉，并接 GPUI 异步任务；当前规则链仍为空态 |
+| 纯 Rust 算名/校验服务 `backend/rename.rs::compute_plan` | 已有基础（后端） | 已在扫描快照上调用 `rules::apply_chain` + `validate::validate_items(RealFs)`（不经 Python）；单测 `IMG_0001/0002` 经 `replace IMG_→P_` 得到 `P_0001.jpg/P_0002.jpg` 且 **ok**，源文件零改动。当前覆盖文本类规则（无上下文），编号/模板变量/LLM 与 UI 规则链接线留待下一阶段 |
 | 规则链增删改 / 24 种规则编辑器 / 属性面板 | 未开始 | 最大的一块；直接复用 namecat_core::rules::Rule |
 | 执行落盘 / 撤销 / 导出 CSV / 拖放 | 未开始 | 落盘/撤销/CSV 已在 core；需确认框、异步与拖放接线 |
 | 加载/保存预设、LLM 智能精简 | 未开始 | core presets/llm 已有 |
@@ -123,7 +124,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 - 四个页面逐页截图与 Python 版对照：工作台/提取空态/供应商配置首屏视觉一致；执行记录页读取本机真实日志 **34 条（重命名 22 · 提取 12）**，列位置/色彩/文案与 Python 对照一致；工作台能读取真实 `gui.json` 的 `last_root` 并显示在路径框与状态栏。
 - 纯 Rust 提取引擎经 GPUI 页面实机调用：临时夹具 `album/a.jpg`、`album/raw/b.jpg`、`album/notes.txt`、`cover.jpg`、`video/clip.mp4` 一次到底计划 5 项，根目录 `cover.jpg` 标「跳过（已在目标位置）」，其余 4 项「可执行」；全程未改动夹具。
 - 重命名工作台实机扫描同一夹具：`namecat_core::scan::scan` 扫出 5 项并按路径排序，预览表显示 `cover.jpg`（根）/`album\a.jpg`/`album\notes.txt`/`album\raw\b.jpg`/`video\clip.mp4`，底部「已扫描 5 项」「对象总数 5」，文件零改动；截图 `dist/gpui/workspace-scan.png`。
-- `cargo +nightly test -p filecat-gpui`：5 passed / 0 failed（Python 默认表单值一致、原生提取扫描+模拟运行零改动、重命名结果口径优先 exec、重命名 kinds 映射、重命名原生扫描零改动）。
+- `cargo +nightly test -p filecat-gpui`：6 passed / 0 failed（Python 默认表单值一致、原生提取扫描+模拟运行零改动、重命名结果口径优先 exec、重命名 kinds 映射、重命名原生扫描零改动、重命名文本规则算名+真校验）。
 - 实机截图存于忽略目录 `dist/gpui/`（workspace.png / extract-scan.png / history.png / llm.png），不入库。
 
 ## 6. 后续顺序建议
