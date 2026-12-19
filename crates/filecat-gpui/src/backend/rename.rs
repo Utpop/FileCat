@@ -2,6 +2,9 @@
 
 use std::cell::RefCell;
 
+use namecat_core::context::{NameCtx, NumArg};
+use namecat_core::ctx::VarSource;
+use namecat_core::plan::{self, NumberInput, PlanOptions};
 use namecat_core::rules::{self, Rule};
 use namecat_core::scan::{self, ScanItem, ScanOptions, ScanResult};
 use namecat_core::validate::{self, RealFs, ValidateItem};
@@ -46,6 +49,40 @@ pub struct PlannedItem {
     pub new_name: String,
     pub status: String,
     pub note: String,
+}
+
+/// 把纯 Rust `NameCtx` 适配成规则引擎的 `VarSource`（&self + RefCell，单线程计划计算）。
+struct NativeVarSource {
+    ctx: RefCell<NameCtx>,
+}
+
+impl VarSource for NativeVarSource {
+    fn var(&self, key: &str) -> Option<String> {
+        self.ctx.borrow_mut().var(key)
+    }
+    fn seed_key(&self) -> String {
+        let ctx = self.ctx.borrow();
+        if !ctx.path.is_empty() {
+            ctx.path.clone()
+        } else {
+            ctx.name.clone()
+        }
+    }
+    fn path(&self) -> Option<String> {
+        Some(self.ctx.borrow().path.clone())
+    }
+    fn is_dir(&self) -> Option<bool> {
+        Some(self.ctx.borrow().is_dir)
+    }
+    fn num(&self) -> Option<i64> {
+        Some(match &self.ctx.borrow().num {
+            Some(NumArg::Int(n)) => *n,
+            _ => 1,
+        })
+    }
+    fn width(&self) -> Option<i64> {
+        Some(self.ctx.borrow().width)
+    }
 }
 
 #[allow(dead_code, reason = "仅由 compute_plan 构造的校验适配器")]
@@ -98,13 +135,53 @@ impl ValidateItem for ValidateRow {
 /// 与 LLM 批量规则待后续接入 NameCtx 适配器后开放）。返回新名称、状态与说明。
 #[allow(dead_code, reason = "rule-chain UI 接线在下一阶段；服务已由单测钉住")]
 pub fn compute_plan(items: &[ScanItem], chain: &[Rule]) -> Vec<PlannedItem> {
+    let mut popts = plan::with_number_rule(&PlanOptions::default(), chain);
+    if popts.step == 0 {
+        popts.step = 1;
+    }
+    let number_inputs: Vec<NumberInput> = items
+        .iter()
+        .map(|it| NumberInput {
+            path: it.path.clone(),
+            kind: it.kind.clone(),
+            is_dir: it.is_dir,
+        })
+        .collect();
+    let assigned = plan::assign_numbers(&number_inputs, &popts);
+    let total = items.len() as i64;
     let rows: Vec<ValidateRow> = items
         .iter()
-        .map(|it| {
+        .enumerate()
+        .map(|(i, it)| {
+            let index = i as i64 + 1;
+            let (num, width) = match assigned.get(i).and_then(|n| *n) {
+                Some(n) => (n.num, n.width),
+                None => (index, 0),
+            };
+            let ctx = NameCtx::new(
+                &it.path,
+                &it.name,
+                it.is_dir,
+                index,
+                total,
+                Some(NumArg::Int(num)),
+                width,
+            )
+            .with_meta(it.meta.clone());
+            let source = NativeVarSource {
+                ctx: RefCell::new(ctx),
+            };
             let new_name = if chain.is_empty() {
                 it.name.clone()
             } else {
-                rules::apply_chain(chain, &it.name, 1, 0, None, true)
+                rules::apply_chain(
+                    chain,
+                    &it.name,
+                    num,
+                    width,
+                    Some(&source as &dyn VarSource),
+                    popts.split_ext,
+                )
             };
             let dirname = std::path::Path::new(&it.path)
                 .parent()
@@ -220,6 +297,18 @@ mod tests {
             plan.iter()
                 .map(|p| (&p.status, &p.note))
                 .collect::<Vec<_>>()
+        );
+        let num_rule = rules::make_rule("number", "1", "2", "prefix");
+        let numbered = compute_plan(&scan.items, &[num_rule]);
+        let mut nums: Vec<String> = numbered.iter().map(|p| p.new_name.clone()).collect();
+        nums.sort();
+        assert_eq!(
+            nums,
+            vec!["01IMG_0001.jpg".to_string(), "02IMG_0002.jpg".to_string()]
+        );
+        assert!(
+            numbered.iter().all(|p| p.status == "ok"),
+            "numbered names should validate"
         );
         assert!(
             names.iter().all(|n| base.join(n).exists()),

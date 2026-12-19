@@ -78,8 +78,8 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 纯 Rust 扫描服务 `backend/rename.rs::scan_root` | 已完成 | 直接调用 `namecat_core::scan::scan`；5 文件嵌套夹具实机扫出 5 项（图片/文件/视频类型、相对文件夹、排序按路径） |
 | 扫描后预览表（只读清单态） + 摘要总数 | 已完成 | 8 列自绘行：勾选框/序号/类型/原名称/「—」/所在文件夹/「已扫描」/「尚未应用规则」；全选/全不选随清单启用，底部对象总数=5 |
 | 规则应用 → 计划算名 → 校验结果 → 摘要 | 已有基础（文本规则） | 「预览变更」/带规则扫描调用原生 `compute_plan`；预览表显示真实新名称、状态色、说明，摘要显示待重命名/名称未变等真实计数。编号/模板上下文/LLM 批量与执行/CSV 待补 |
-| 纯 Rust 算名/校验服务 `backend/rename.rs::compute_plan` | 已有基础（后端） | 已在扫描快照上调用 `rules::apply_chain` + `validate::validate_items(RealFs)`（不经 Python）；单测 `IMG_0001/0002` 经 `replace IMG_→P_` 得到 `P_0001.jpg/P_0002.jpg` 且 **ok**，源文件零改动。当前覆盖文本类规则（无上下文），编号/模板变量/LLM 与 UI 规则链接线留待下一阶段 |
-| 规则链基础（添加 / 选择 / 启停 / 上移下移 / 复制 / 删除 / 规则类型切换 / 属性） | 已有基础 | 原生 `Rule`；行内操作按钮（阻止冒泡）实时维护选中项与属性输入，删除/复制/移动或改启用都会清空旧计划待重算；属性面板类型下拉已开放 9 种无上下文文本规则：replace / delete / remove_chars / regex / case / trim / collapse / zhconv / filename_clean，按类型显示 a/b 参数标签并写回原生 Rule。编号/模板/哈希/扩展名/LLM 等其余类型与预设加载待补 |
+| 纯 Rust 算名/校验服务 `backend/rename.rs::compute_plan` | 已有基础 | `apply_chain` + `validate_items(RealFs)`，不经 Python；新增 `NativeVarSource`（RefCell<NameCtx> 实现 VarSource）+ `plan::assign_numbers`，支持编号与模板变量（{n}/{name} 等）。单测 replace→P_0001/P_0002、number(1,2,prefix)→01IMG_0001.jpg/02IMG_0002.jpg 均 ok 且零落盘。LLM 批量/分组编号高级 extras 与哈希/扩展类仍待补 |
+| 规则链基础（添加 / 选择 / 启停 / 上移下移 / 复制 / 删除 / 规则类型切换 / 属性） | 已有基础 | 原生 `Rule`；属性面板类型下拉已开放 11 种：replace / delete / remove_chars / regex / case / trim / collapse / zhconv / filename_clean / number（默认 1 起、补零 2、前缀）/ template（默认 `{n:02}_{name}`），已接 NativeVarSource；其余类型、编号 extras 完整面板与预设加载待补 |
 | 执行落盘 / 撤销 / 导出 CSV / 拖放 | 未开始 | 落盘/撤销/CSV 已在 core；需确认框、异步与拖放接线 |
 | 加载/保存预设、LLM 智能精简 | 未开始 | core presets/llm 已有 |
 

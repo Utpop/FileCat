@@ -20,8 +20,8 @@ pub const ONLY_LABELS: [&str; 5] = [
     "图片 + 视频",
 ];
 
-/// 原生属性面板已开放的文本类规则（a/b 两个字段即可配置，全部不需要 NameCtx）。
-pub const TEXT_RULE_KINDS: [&str; 9] = [
+/// 原生属性面板已开放的规则（a/b 两个字段即可配置；编号/模板已接纯 Rust NameCtx）。
+pub const TEXT_RULE_KINDS: [&str; 11] = [
     "replace",
     "delete",
     "remove_chars",
@@ -31,6 +31,8 @@ pub const TEXT_RULE_KINDS: [&str; 9] = [
     "collapse",
     "zhconv",
     "filename_clean",
+    "number",
+    "template",
 ];
 
 pub struct WorkspacePage {
@@ -476,10 +478,16 @@ impl WorkspacePage {
                                     let Some(old) = this.workspace.rules.get(i) else { return; };
                                     let pos = TEXT_RULE_KINDS.iter().position(|k| *k == old.kind).unwrap_or(0);
                                     let next = TEXT_RULE_KINDS[(pos + 1) % TEXT_RULE_KINDS.len()];
-                                    this.workspace.rules[i] = rules::make_rule(next, "", "", "");
+                                    let fresh = match next {
+                                        "number" => rules::make_rule(next, "1", "2", "prefix"),
+                                        "template" => rules::make_rule(next, "{n:02}_{name}", "", ""),
+                                        _ => rules::make_rule(next, "", "", ""),
+                                    };
+                                    let (a, b) = (fresh.a.clone(), fresh.b.clone());
+                                    this.workspace.rules[i] = fresh;
                                     this.workspace.plan = None;
-                                    this.workspace.rule_a_input.update(cx, |input, cx| input.set_text("", cx));
-                                    this.workspace.rule_b_input.update(cx, |input, cx| input.set_text("", cx));
+                                    this.workspace.rule_a_input.update(cx, |input, cx| input.set_text(a, cx));
+                                    this.workspace.rule_b_input.update(cx, |input, cx| input.set_text(b, cx));
                                     cx.notify();
                                 },
                             )),
@@ -499,6 +507,8 @@ impl WorkspacePage {
                                         "trim" => "要剥掉的字符",
                                         "collapse" => "要合并的字符",
                                         "zhconv" => "s2t / t2s",
+                                        "number" => "起始值",
+                                        "template" => "模板原文",
                                         _ => "参数 A",
                                     },
                                     12.0,
@@ -513,7 +523,11 @@ impl WorkspacePage {
                                 .items_center()
                                 .gap(px(12.0))
                                 .child(div().w(px(84.0)).flex_none().child(text(
-                                    if rule.kind == "filename_clean" { "（不使用）" } else { "替换为 / 选项" },
+                                    match rule.kind.as_str() {
+                                        "filename_clean" | "template" => "（不使用）",
+                                        "number" => "补零宽度",
+                                        _ => "替换为 / 选项",
+                                    },
                                     12.0,
                                     T2,
                                     false,
@@ -521,7 +535,7 @@ impl WorkspacePage {
                                 .child(self.rule_b_input.clone()),
                         )
                         .child(text(
-                            "点上方类型可切换已开放的 9 种文本规则；修改后点底部「预览变更」重新算名。",
+                            "点上方类型可切换已开放的 11 种规则；编号/模板已接纯 Rust NameCtx，改完点「预览变更」。",
                             11.0,
                             T3,
                             false,
