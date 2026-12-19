@@ -2,6 +2,7 @@
 
 pub mod history;
 pub mod prefs;
+pub mod rename;
 
 use std::path::PathBuf;
 

@@ -99,6 +99,12 @@ impl FileCatApp {
         if active == Page::Extract {
             app.extract.scan(cx);
         }
+        if active == Page::Workspace
+            && std::env::var("FILECAT_GPUI_AUTOSCAN").is_ok_and(|v| v == "1")
+        {
+            app.workspace.scan();
+            app.status = format!("已扫描 {} 项", app.workspace.scanned).into();
+        }
         for input in [
             &app.llm.name_input,
             &app.llm.base_url_input,

@@ -52,6 +52,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 
 - `FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`：启动直接进入指定页。
 - `FILECAT_GPUI_START_ROOT=<目录>`：预填工作台与提取页根目录；`extract` 启动时立即生成计划。
+- `FILECAT_GPUI_AUTOSCAN=1`：配合 `START_PAGE=workspace` 与 `START_ROOT`，启动后立即执行一次真实扫描（仅验证/截图用）。
 
 ## 4. 进度矩阵
 
@@ -73,8 +74,10 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 |---|---|---|
 | 空状态像素布局 | 已完成 | 页头/工具栏/双规则卡(240)/预览/摘要条与 Python 截图对齐 |
 | 目录选择（原生对话框） | 已完成 | `rfd::FileDialog`，写入 gui.json last_root |
-| 扫描对象循环 / 子文件夹 / 隐藏项开关 | 已完成（交互态） | 仅切换表单状态；尚未驱动扫描 |
-| 扫描 → 计划 → 预览表 → 摘要 | 未开始 | 需把 py_scan/py_plan 的编排下沉为纯 Rust 服务并接 GPUI 异步任务 |
+| 扫描对象循环 / 子文件夹 / 隐藏项开关 | 已完成 | 驱动 `namecat_core::scan::ScanOptions` 的 kinds/recursive/include_hidden；变更后清空旧清单待重扫 |
+| 纯 Rust 扫描服务 `backend/rename.rs::scan_root` | 已完成 | 直接调用 `namecat_core::scan::scan`；5 文件嵌套夹具实机扫出 5 项（图片/文件/视频类型、相对文件夹、排序按路径） |
+| 扫描后预览表（只读清单态） + 摘要总数 | 已完成 | 8 列自绘行：勾选框/序号/类型/原名称/「—」/所在文件夹/「已扫描」/「尚未应用规则」；全选/全不选随清单启用，底部对象总数=5 |
+| 规则应用 → 计划算名 → 校验结果 → 执行/CSV | 未开始 | 需把 `py_plan` 的纯算名/编号/校验编排下沉，并接 GPUI 异步任务；当前规则链仍为空态 |
 | 规则链增删改 / 24 种规则编辑器 / 属性面板 | 未开始 | 最大的一块；直接复用 namecat_core::rules::Rule |
 | 执行落盘 / 撤销 / 导出 CSV / 拖放 | 未开始 | 落盘/撤销/CSV 已在 core；需确认框、异步与拖放接线 |
 | 加载/保存预设、LLM 智能精简 | 未开始 | core presets/llm 已有 |
@@ -119,7 +122,8 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 - `target/debug/FileCat.exe` 启动正常，窗口标题 `FileCat 3.0.14`；Windows DPI 120（125%）下实机 GPUI 渲染。
 - 四个页面逐页截图与 Python 版对照：工作台/提取空态/供应商配置首屏视觉一致；执行记录页读取本机真实日志 **34 条（重命名 22 · 提取 12）**，列位置/色彩/文案与 Python 对照一致；工作台能读取真实 `gui.json` 的 `last_root` 并显示在路径框与状态栏。
 - 纯 Rust 提取引擎经 GPUI 页面实机调用：临时夹具 `album/a.jpg`、`album/raw/b.jpg`、`album/notes.txt`、`cover.jpg`、`video/clip.mp4` 一次到底计划 5 项，根目录 `cover.jpg` 标「跳过（已在目标位置）」，其余 4 项「可执行」；全程未改动夹具。
-- `cargo +nightly test -p filecat-gpui`：3 passed / 0 failed（Python 默认表单值一致、原生扫描+模拟运行零改动、重命名结果口径优先 exec）。
+- 重命名工作台实机扫描同一夹具：`namecat_core::scan::scan` 扫出 5 项并按路径排序，预览表显示 `cover.jpg`（根）/`album\a.jpg`/`album\notes.txt`/`album\raw\b.jpg`/`video\clip.mp4`，底部「已扫描 5 项」「对象总数 5」，文件零改动；截图 `dist/gpui/workspace-scan.png`。
+- `cargo +nightly test -p filecat-gpui`：5 passed / 0 failed（Python 默认表单值一致、原生提取扫描+模拟运行零改动、重命名结果口径优先 exec、重命名 kinds 映射、重命名原生扫描零改动）。
 - 实机截图存于忽略目录 `dist/gpui/`（workspace.png / extract-scan.png / history.png / llm.png），不入库。
 
 ## 6. 后续顺序建议

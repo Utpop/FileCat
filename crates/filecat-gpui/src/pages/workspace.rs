@@ -4,8 +4,10 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, Window, div, px, rgb};
 
 use crate::app::FileCatApp;
+use crate::backend::rename::scan_root;
 use crate::theme::*;
 use crate::widgets::*;
+use namecat_core::scan::{self, ScanResult};
 
 pub const ONLY_LABELS: [&str; 5] = [
     "所有文件类型",
@@ -21,6 +23,8 @@ pub struct WorkspacePage {
     pub recursive: bool,
     pub include_hidden: bool,
     pub scanned: usize,
+    pub sort_idx: usize,
+    pub scan_result: Option<ScanResult>,
 }
 
 impl WorkspacePage {
@@ -31,6 +35,8 @@ impl WorkspacePage {
             recursive: true,
             include_hidden: false,
             scanned: 0,
+            sort_idx: 8,
+            scan_result: None,
         }
     }
 
@@ -55,6 +61,8 @@ impl WorkspacePage {
                             if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                                 let root = dir.to_string_lossy().into_owned();
                                 this.workspace.root = root.clone();
+                                this.workspace.scan_result = None;
+                                this.workspace.scanned = 0;
                                 this.status_path = root.clone().into();
                                 this.status = "已选择目录，等待扫描".into();
                                 crate::backend::prefs::save_last_root(&root);
@@ -68,7 +76,13 @@ impl WorkspacePage {
                 button("ws-scan", "开始扫描", ButtonKind::Cta, Some("scan"), false).on_click(
                     cx.listener(
                         |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                            this.workspace.scan_placeholder(cx);
+                            this.workspace.scan();
+                            this.status = if this.workspace.root.trim().is_empty() {
+                                "请先选择要处理的文件夹".into()
+                            } else {
+                                format!("已扫描 {} 项", this.workspace.scanned).into()
+                            };
+                            cx.notify();
                         },
                     ),
                 ),
@@ -78,6 +92,8 @@ impl WorkspacePage {
             select_box("ws-only", ONLY_LABELS[self.only_idx], 148.0, 32.0).on_click(cx.listener(
                 |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                     this.workspace.only_idx = (this.workspace.only_idx + 1) % ONLY_LABELS.len();
+                    this.workspace.scan_result = None;
+                    this.workspace.scanned = 0;
                     cx.notify();
                 },
             ));
@@ -91,6 +107,8 @@ impl WorkspacePage {
             .on_click(cx.listener(
                 |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                     this.workspace.recursive = !this.workspace.recursive;
+                    this.workspace.scan_result = None;
+                    this.workspace.scanned = 0;
                     cx.notify();
                 },
             ))
@@ -106,6 +124,8 @@ impl WorkspacePage {
             .on_click(cx.listener(
                 |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                     this.workspace.include_hidden = !this.workspace.include_hidden;
+                    this.workspace.scan_result = None;
+                    this.workspace.scanned = 0;
                     cx.notify();
                 },
             ))
@@ -242,7 +262,24 @@ impl WorkspacePage {
     }
 
     fn preview(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
-        let sort = select_box("ws-sort", "路径（先目录后名称）", 200.0, 26.0);
+        let modes = scan::sort_modes();
+        let sort_label = modes
+            .get(self.sort_idx)
+            .map(|m| m.1)
+            .unwrap_or("路径（先目录后名称）");
+        let sort = select_box("ws-sort", sort_label, 200.0, 26.0).on_click(cx.listener(
+            |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                this.workspace.sort_idx = (this.workspace.sort_idx + 1) % scan::sort_modes().len();
+                if this.workspace.scan_result.is_some() {
+                    this.workspace.scan();
+                }
+                cx.notify();
+            },
+        ));
+        let has_rows = self
+            .scan_result
+            .as_ref()
+            .is_some_and(|r| !r.items.is_empty());
         let expand_btn = div()
             .id("ws-expand")
             .size(px(26.0))
@@ -273,18 +310,21 @@ impl WorkspacePage {
                 "全选",
                 ButtonKind::SmSoft,
                 Some("check_square"),
-                true,
+                !has_rows,
             ))
             .child(button(
                 "ws-none",
                 "全不选",
                 ButtonKind::SmSoft,
                 Some("square"),
-                true,
+                !has_rows,
             ))
             .child(expand_btn);
 
-        let zone = div()
+        let zone: AnyElement = if has_rows {
+            self.table(cx)
+        } else {
+            div()
             .id("ws-dropzone")
             .flex_1()
             .min_h(px(0.0))
@@ -303,7 +343,9 @@ impl WorkspacePage {
                 "inbox",
                 "拖入文件或文件夹开始",
                 "把文件/文件夹拖到这里，或点工具栏的「选择目录…」。然后 F5 先扫描清单，再回来加规则。",
-            ));
+            ))
+            .into_any_element()
+        };
 
         div()
             .flex_1()
@@ -321,12 +363,146 @@ impl WorkspacePage {
             .into_any_element()
     }
 
+    fn table(&self, _cx: &mut Context<FileCatApp>) -> AnyElement {
+        let Some(result) = self.scan_result.as_ref() else {
+            return div().into_any_element();
+        };
+        let kind_text = |kind: &str| -> &'static str {
+            match kind {
+                "dir" => "文件夹",
+                "image" => "图片",
+                "video" => "视频",
+                "file" => "文件",
+                _ => "文件",
+            }
+        };
+        let headers = [
+            "",
+            "序号",
+            "类型",
+            "原名称",
+            "新名称",
+            "所在文件夹",
+            "状态",
+            "说明",
+        ];
+        let mut head = div()
+            .h(px(30.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .rounded(px(R_XS))
+            .bg(rgb(S1));
+        for (i, title) in headers.iter().enumerate() {
+            let cell = match i {
+                0 => div().w(px(34.0)).flex_none(),
+                1 => div().w(px(56.0)).flex_none(),
+                2 => div().w(px(74.0)).flex_none(),
+                5 => div().w(px(200.0)).flex_none(),
+                6 => div().w(px(104.0)).flex_none(),
+                _ => div().flex_1().min_w(px(0.0)),
+            };
+            head = head.child(
+                cell.h_full()
+                    .flex()
+                    .items_center()
+                    .px(px(8.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .font_family(FONT)
+                    .text_size(px(12.0))
+                    .text_color(rgb(T2))
+                    .child(*title),
+            );
+        }
+        let root = self.root.trim().trim_end_matches(['\\', '/']).to_string();
+        let rows = div()
+            .id("ws-rows")
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
+            .overflow_y_scroll()
+            .children(result.items.iter().enumerate().map(|(i, it)| {
+                let folder = std::path::Path::new(&it.path)
+                    .parent()
+                    .and_then(|p| p.strip_prefix(std::path::Path::new(&root)).ok())
+                    .map(|rel| {
+                        let s = rel.to_string_lossy().replace('/', "\\");
+                        if s.is_empty() { ".".to_string() } else { s }
+                    })
+                    .unwrap_or_else(|| {
+                        std::path::Path::new(&it.path)
+                            .parent()
+                            .map(|p| p.to_string_lossy().replace('/', "\\"))
+                            .unwrap_or_default()
+                    });
+                let cell = |txt: String, color: u32, width: Option<f32>, flex: bool| {
+                    let mut c = div()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .px(px(8.0))
+                        .flex_none()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .font_family(FONT)
+                        .text_size(px(12.0))
+                        .text_color(rgb(color))
+                        .child(txt);
+                    if flex {
+                        c = c.flex_1().min_w(px(0.0));
+                    }
+                    if let Some(w) = width {
+                        c = c.w(px(w)).flex_none();
+                    }
+                    c
+                };
+                div()
+                    .id(SharedString::from(format!("ws-row-{i}")))
+                    .h(px(34.0))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .border_b(px(1.0))
+                    .border_color(rgb(0xF0F0F0))
+                    .hover(|s| s.bg(rgb(S1)))
+                    .child(
+                        div()
+                            .w(px(34.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(checkbox(true)),
+                    )
+                    .child(cell(format!("{:02}", i + 1), T2, Some(56.0), false))
+                    .child(cell(kind_text(&it.kind).to_string(), T1, Some(74.0), false))
+                    .child(cell(it.name.clone(), T1, None, true))
+                    .child(cell("—".into(), T2, None, true))
+                    .child(cell(folder, T2, Some(200.0), false))
+                    .child(cell("已扫描".into(), T2, Some(104.0), false))
+                    .child(cell("尚未应用规则".into(), T3, None, true))
+            }));
+        div()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(0.0))
+            .child(head)
+            .child(hline(LINE))
+            .child(rows)
+            .into_any_element()
+    }
+
     fn summary(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
+        let total = self.scan_result.as_ref().map(|r| r.total()).unwrap_or(0);
         let chips = div()
             .flex()
             .items_center()
             .gap(px(6.0))
-            .child(chip("对象总数", 0, Tone::Info))
+            .child(chip("对象总数", total, Tone::Info))
             .child(chip("待重命名", 0, Tone::Ok))
             .child(chip("名称未变", 0, Tone::Muted))
             .child(chip("冲突", 0, Tone::Warn))
@@ -366,6 +542,24 @@ impl WorkspacePage {
 
     pub fn scan_placeholder(&mut self, cx: &mut Context<FileCatApp>) {
         let _ = cx;
+    }
+
+    pub fn scan(&mut self) {
+        let root = self.root.trim().to_string();
+        if root.is_empty() {
+            self.scan_result = None;
+            self.scanned = 0;
+            return;
+        }
+        let result = scan_root(
+            &root,
+            self.only_idx,
+            self.recursive,
+            self.include_hidden,
+            self.sort_idx,
+        );
+        self.scanned = result.total();
+        self.scan_result = Some(result);
     }
 
     pub fn render(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
