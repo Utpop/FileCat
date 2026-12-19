@@ -46,6 +46,7 @@ pub struct TextInput {
     height: f32,
     font_size: f32,
     radius: f32,
+    masked: bool,
 }
 
 impl TextInput {
@@ -71,7 +72,14 @@ impl TextInput {
             height,
             font_size,
             radius: R_XS,
+            masked: false,
         }
+    }
+
+    /// 密钥/口令输入：内容只显示等长 '*'，真实文本仅留在内存供保存时读取。
+    pub fn masked(mut self) -> Self {
+        self.masked = true;
+        self
     }
 
     pub fn text(&self) -> String {
@@ -537,6 +545,11 @@ impl Element for TextElement {
 
         let (display_text, text_color) = if content.is_empty() {
             (input.placeholder.clone(), rgb(T3).into())
+        } else if input.masked {
+            (
+                SharedString::from("*".repeat(content.len())),
+                rgb(T1).into(),
+            )
         } else {
             (content, style.color)
         };

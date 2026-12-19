@@ -27,6 +27,7 @@ pub struct LlmPage {
     pub base_url_input: Entity<TextInput>,
     pub models_url_input: Entity<TextInput>,
     pub manual_model_input: Entity<TextInput>,
+    pub api_key_input: Entity<TextInput>,
 }
 
 impl LlmPage {
@@ -77,6 +78,9 @@ impl LlmPage {
         });
         let manual_model_input =
             cx.new(|cx| TextInput::new(cx, "", "手动输入模型名", 200.0, 30.0, 12.0));
+        let api_key_input = cx.new(|cx| {
+            TextInput::new(cx, "", "粘贴你的密钥（留空沿用已保存）", 300.0, 30.0, 12.0).masked()
+        });
         Self {
             cfg,
             instruction,
@@ -90,6 +94,7 @@ impl LlmPage {
             base_url_input,
             models_url_input,
             manual_model_input,
+            api_key_input,
         }
     }
 
@@ -116,40 +121,6 @@ impl LlmPage {
         self.config_saved = PathBuf::from(&self.config_path).is_file();
         self.secret_saved = !self.cfg.api_key.is_empty();
         self.instruction = llm::read_instruction(&self.instruction_path);
-    }
-
-    fn field(value: &str, placeholder: &str, width: f32, height: f32) -> AnyElement {
-        let is_placeholder = value.is_empty();
-        let shown = if is_placeholder {
-            placeholder.to_string()
-        } else {
-            value.to_string()
-        };
-        div()
-            .w(px(width))
-            .h(px(height))
-            .flex_none()
-            .flex()
-            .items_center()
-            .px(px(8.0))
-            .rounded(px(R_XS))
-            .border(px(1.0))
-            .border_color(rgb(LINE2))
-            .bg(rgb(WHITE))
-            .overflow_hidden()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .font_family(FONT)
-                    .text_size(px(12.0))
-                    .text_color(rgb(if is_placeholder { T3 } else { T1 }))
-                    .child(shown),
-            )
-            .into_any_element()
     }
 
     fn row(title: &'static str, desc: &'static str, control: AnyElement) -> AnyElement {
@@ -456,7 +427,44 @@ impl LlmPage {
                 },
             ))
             .into_any_element(),
-            button("llm-save", "保存配置", ButtonKind::Primary, None, false).into_any_element(),
+            button("llm-save", "保存配置", ButtonKind::Primary, None, false)
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        this.llm.sync_from_inputs(cx);
+                        let entered = this.llm.api_key_input.read(cx).text().trim().to_string();
+                        if !entered.is_empty() {
+                            this.llm.cfg.api_key = entered.clone();
+                        }
+                        let secret_path = crate::backend::data_root()
+                            .join(namecat_core::secrets::SECRET_FILE)
+                            .to_string_lossy()
+                            .into_owned();
+                        let key_arg = if entered.is_empty() {
+                            None
+                        } else {
+                            Some(entered.as_str())
+                        };
+                        let saved = provider::save_config(
+                            &this.llm.cfg,
+                            &this.llm.config_path,
+                            key_arg,
+                            &secret_path,
+                        );
+                        if saved.is_empty() {
+                            this.status = "保存配置失败：无法写入配置或密钥文件".into();
+                        } else {
+                            this.llm.config_saved = true;
+                            this.llm.secret_saved = !this.llm.cfg.api_key.is_empty();
+                            this.llm
+                                .api_key_input
+                                .update(cx, |input, cx| input.set_text("", cx));
+                            this.llm.dirty = false;
+                            this.status = format!("已保存供应商配置：{saved}").into();
+                        }
+                        cx.notify();
+                    },
+                ))
+                .into_any_element(),
         ];
         let head = page_head(
             "供应商配置",
@@ -536,7 +544,7 @@ impl LlmPage {
             Self::row(
                 "API Key",
                 "保存在本地。留空会保留已保存的密钥。",
-                Self::field("", "粘贴你的密钥", 300.0, 30.0),
+                self.api_key_input.clone().into_any_element(),
             ),
             Self::row(
                 "测试连接",

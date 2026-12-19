@@ -161,6 +161,7 @@ impl FileCatApp {
             &app.llm.base_url_input,
             &app.llm.models_url_input,
             &app.llm.manual_model_input,
+            &app.llm.api_key_input,
         ] {
             cx.observe(input, |this: &mut FileCatApp, _, cx| {
                 this.llm.dirty = true;
