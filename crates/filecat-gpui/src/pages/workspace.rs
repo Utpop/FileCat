@@ -352,6 +352,74 @@ impl WorkspacePage {
                                     .text_color(rgb(T2))
                                     .child(desc),
                             )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("ws-rule-up-{i}")))
+                                    .cursor_pointer()
+                                    .hover(|s| s.opacity(0.65))
+                                    .on_click(cx.listener(
+                                        move |this: &mut FileCatApp,
+                                              _: &gpui::ClickEvent,
+                                              _window: &mut Window,
+                                              cx| {
+                                            cx.stop_propagation();
+                                            this.workspace.move_rule(i, -1, cx);
+                                            cx.notify();
+                                        },
+                                    ))
+                                    .child(icon("up", T3, 13.0)),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("ws-rule-down-{i}")))
+                                    .cursor_pointer()
+                                    .hover(|s| s.opacity(0.65))
+                                    .on_click(cx.listener(
+                                        move |this: &mut FileCatApp,
+                                              _: &gpui::ClickEvent,
+                                              _window: &mut Window,
+                                              cx| {
+                                            cx.stop_propagation();
+                                            this.workspace.move_rule(i, 1, cx);
+                                            cx.notify();
+                                        },
+                                    ))
+                                    .child(icon("arrdown", T3, 13.0)),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("ws-rule-copy-{i}")))
+                                    .cursor_pointer()
+                                    .hover(|s| s.opacity(0.65))
+                                    .on_click(cx.listener(
+                                        move |this: &mut FileCatApp,
+                                              _: &gpui::ClickEvent,
+                                              _window: &mut Window,
+                                              cx| {
+                                            cx.stop_propagation();
+                                            this.workspace.clone_rule(i, cx);
+                                            cx.notify();
+                                        },
+                                    ))
+                                    .child(icon("copy", T3, 13.0)),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("ws-rule-del-{i}")))
+                                    .cursor_pointer()
+                                    .hover(|s| s.opacity(0.65))
+                                    .on_click(cx.listener(
+                                        move |this: &mut FileCatApp,
+                                              _: &gpui::ClickEvent,
+                                              _window: &mut Window,
+                                              cx| {
+                                            cx.stop_propagation();
+                                            this.workspace.remove_rule(i, cx);
+                                            cx.notify();
+                                        },
+                                    ))
+                                    .child(icon("trash", T3, 13.0)),
+                            )
                     }))
                     .into_any_element()
             });
@@ -820,6 +888,60 @@ impl WorkspacePage {
 
     pub fn recompute(&mut self, _cx: &App) {
         self.refresh_plan(_cx);
+    }
+
+    fn sync_rule_fields(&mut self, cx: &mut Context<FileCatApp>) {
+        let (a, b) = self
+            .selected_rule
+            .and_then(|i| self.rules.get(i))
+            .map(|r| (r.a.clone(), r.b.clone()))
+            .unwrap_or_default();
+        self.rule_a_input
+            .update(cx, |input, cx| input.set_text(a, cx));
+        self.rule_b_input
+            .update(cx, |input, cx| input.set_text(b, cx));
+    }
+
+    pub fn remove_rule(&mut self, i: usize, cx: &mut Context<FileCatApp>) {
+        if i >= self.rules.len() {
+            return;
+        }
+        self.rules.remove(i);
+        self.plan = None;
+        self.selected_rule = match self.selected_rule {
+            Some(s) if s == i => None,
+            Some(s) if s > i => Some(s - 1),
+            other => other,
+        };
+        self.sync_rule_fields(cx);
+    }
+
+    pub fn clone_rule(&mut self, i: usize, cx: &mut Context<FileCatApp>) {
+        let Some(r) = self.rules.get(i) else {
+            return;
+        };
+        let copy = rules::make_rule(&r.kind, &r.a, &r.b, &r.c);
+        self.rules.insert(i + 1, copy);
+        self.selected_rule = Some(i + 1);
+        self.plan = None;
+        self.sync_rule_fields(cx);
+    }
+
+    pub fn move_rule(&mut self, i: usize, delta: isize, cx: &mut Context<FileCatApp>) {
+        let Some(j) = i.checked_add_signed(delta) else {
+            return;
+        };
+        if j >= self.rules.len() {
+            return;
+        }
+        self.rules.swap(i, j);
+        self.selected_rule = match self.selected_rule {
+            Some(s) if s == i => Some(j),
+            Some(s) if s == j => Some(i),
+            other => other,
+        };
+        self.plan = None;
+        self.sync_rule_fields(cx);
     }
 
     fn refresh_plan(&mut self, _cx: &App) {
