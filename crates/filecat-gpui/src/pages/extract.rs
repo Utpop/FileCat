@@ -47,6 +47,7 @@ pub struct ExtractPage {
     pub exclude_dirs_input: Entity<TextInput>,
     pub exclude_exts_input: Entity<TextInput>,
     pub filter_input: Entity<TextInput>,
+    pub collapsed_groups: std::collections::HashSet<String>,
     pub plan: Option<ExtractPlan>,
     pub options: Option<ExtractOptions>,
     pub items: Vec<PlanItem>,
@@ -96,6 +97,7 @@ impl ExtractPage {
                 TextInput::new(cx, "", "筛选文件名 / 路径 / 状态…", 0.0, 28.0, 12.0)
                     .flexible_framed()
             }),
+            collapsed_groups: std::collections::HashSet::new(),
             plan: None,
             options: None,
             items: Vec::new(),
@@ -317,6 +319,18 @@ impl ExtractPage {
 
     fn list_card(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
         let filter = self.filter_input.clone();
+        let all_groups: Vec<String> = {
+            let mut seen = std::collections::HashSet::new();
+            self.items
+                .iter()
+                .filter_map(|it| it.target.parent().map(|p| p.to_string_lossy().into_owned()))
+                .filter(|g| seen.insert(g.clone()))
+                .collect()
+        };
+        let can_collapse = all_groups
+            .iter()
+            .any(|g| !self.collapsed_groups.contains(g));
+        let can_expand = !self.collapsed_groups.is_empty();
         let head = div()
             .flex_none()
             .flex()
@@ -328,20 +342,38 @@ impl ExtractPage {
             .child(div().w(px(8.0)))
             .child(filter)
             .child(div().w(px(8.0)))
-            .child(button(
-                "ex-collapse",
-                "全部折叠",
-                ButtonKind::SmSoft,
-                Some("shrink"),
-                true,
-            ))
-            .child(button(
-                "ex-expand",
-                "全部展开",
-                ButtonKind::SmSoft,
-                Some("expand"),
-                true,
-            ))
+            .child(
+                button(
+                    "ex-collapse",
+                    "全部折叠",
+                    ButtonKind::SmSoft,
+                    Some("shrink"),
+                    !can_collapse,
+                )
+                .on_click(cx.listener(
+                    move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        for g in &all_groups {
+                            this.extract.collapsed_groups.insert(g.clone());
+                        }
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                button(
+                    "ex-expand",
+                    "全部展开",
+                    ButtonKind::SmSoft,
+                    Some("expand"),
+                    !can_expand,
+                )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        this.extract.collapsed_groups.clear();
+                        cx.notify();
+                    },
+                )),
+            )
             .child(div().w(px(8.0)))
             .child(
                 button(
@@ -463,68 +495,125 @@ impl ExtractPage {
                     .contains(&query)
             })
             .collect();
+        let group_of = |it: &PlanItem| {
+            it.target
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let mut group_counts: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+        for it in &self.items {
+            *group_counts.entry(group_of(it)).or_insert(0) += 1;
+        }
         let rows = div()
             .id("ex-rows")
             .flex_1()
             .min_h(px(0.0))
             .overflow_y_scroll()
-            .children(visible.into_iter().map(|(i, it)| {
-                let w = widths;
-                let status = it.status.label();
-                let color = status_color(it.status);
-                let mut row = div()
-                    .id(SharedString::from(format!("ex-row-{i}")))
-                    .h(px(30.0))
-                    .flex()
-                    .items_center()
-                    .border_b(px(1.0))
-                    .border_color(rgb(0xF0F0F0))
-                    .hover(|s| s.bg(rgb(S1)));
-                let target = it.target.to_string_lossy();
-                let source_dir = it.source_dir.to_string_lossy();
-                let source = it.source.to_string_lossy();
-                let vals: [String; 7] = [
-                    it.name.clone(),
-                    source_dir.into_owned(),
-                    source.into_owned(),
-                    target.into_owned(),
-                    human_size(it.size),
-                    status.to_string(),
-                    if it.message.is_empty() {
-                        it.status.label().to_string()
-                    } else {
-                        it.message.clone()
-                    },
-                ];
-                for (ci, val) in vals.iter().enumerate() {
-                    let mut cell = div()
-                        .h_full()
+            .children({
+                let mut elems: Vec<AnyElement> = Vec::new();
+                let mut last_group: Option<String> = None;
+                for (i, it) in visible {
+                    let group = group_of(it);
+                    if last_group.as_deref() != Some(group.as_str()) {
+                        last_group = Some(group.clone());
+                        let collapsed = self.collapsed_groups.contains(&group);
+                        let group_for_click = group.clone();
+                        let count = group_counts.get(&group).copied().unwrap_or(0);
+                        elems.push(
+                            div()
+                                .id(SharedString::from(format!("ex-group-{}", group)))
+                                .h(px(28.0))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .px(px(10.0))
+                                .bg(rgb(0xF5F5F5))
+                                .border_b(px(1.0))
+                                .border_color(rgb(LINE))
+                                .cursor_pointer()
+                                .on_click(cx.listener(
+                                    move |this: &mut FileCatApp,
+                                          _: &gpui::ClickEvent,
+                                          _window: &mut Window,
+                                          cx| {
+                                        if !this.extract.collapsed_groups.remove(&group_for_click) {
+                                            this.extract
+                                                .collapsed_groups
+                                                .insert(group_for_click.clone());
+                                        }
+                                        cx.notify();
+                                    },
+                                ))
+                                .child(icon(if collapsed { "right" } else { "down" }, T2, 12.0))
+                                .child(icon("folder", T2, 13.0))
+                                .child(text(group.clone(), 12.0, T1, false))
+                                .child(text(format!("{count} 项"), 11.0, T3, false))
+                                .into_any_element(),
+                        );
+                    }
+                    if self.collapsed_groups.contains(&group) {
+                        continue;
+                    }
+                    let w = widths;
+                    let status = it.status.label();
+                    let color = status_color(it.status);
+                    let mut row = div()
+                        .id(SharedString::from(format!("ex-row-{i}")))
+                        .h(px(30.0))
                         .flex()
                         .items_center()
-                        .px(px(10.0))
-                        .flex_none()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .font_family(FONT)
-                        .text_size(px(12.0))
-                        .text_color(rgb(if ci == 5 {
-                            color
-                        } else if ci == 6 {
-                            T3
+                        .border_b(px(1.0))
+                        .border_color(rgb(0xF0F0F0))
+                        .hover(|s| s.bg(rgb(S1)));
+                    let target = it.target.to_string_lossy();
+                    let source_dir = it.source_dir.to_string_lossy();
+                    let source = it.source.to_string_lossy();
+                    let vals: [String; 7] = [
+                        it.name.clone(),
+                        source_dir.into_owned(),
+                        source.into_owned(),
+                        target.into_owned(),
+                        human_size(it.size),
+                        status.to_string(),
+                        if it.message.is_empty() {
+                            it.status.label().to_string()
                         } else {
-                            T1
-                        }));
-                    if let Some(w) = w.get(ci) {
-                        cell = cell.w(px(*w));
-                    } else {
-                        cell = cell.flex_1().min_w(px(0.0));
+                            it.message.clone()
+                        },
+                    ];
+                    for (ci, val) in vals.iter().enumerate() {
+                        let mut cell = div()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .px(px(10.0))
+                            .flex_none()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .font_family(FONT)
+                            .text_size(px(12.0))
+                            .text_color(rgb(if ci == 5 {
+                                color
+                            } else if ci == 6 {
+                                T3
+                            } else {
+                                T1
+                            }));
+                        if let Some(w) = w.get(ci) {
+                            cell = cell.w(px(*w));
+                        } else {
+                            cell = cell.flex_1().min_w(px(0.0));
+                        }
+                        row = row.child(cell.child(val.clone()));
                     }
-                    row = row.child(cell.child(val.clone()));
+                    elems.push(row.into_any_element());
                 }
-                row
-            }));
-        let _ = cx;
+                elems
+            });
         div()
             .flex_1()
             .min_h(px(0.0))
