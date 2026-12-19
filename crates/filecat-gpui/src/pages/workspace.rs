@@ -1295,12 +1295,15 @@ impl WorkspacePage {
                 )
                 .into_any_element()
         } else if self.presets_open {
-            let mut entries: Vec<Preset> = presets::builtin().into_iter().map(|(_, p)| p).collect();
+            let mut entries: Vec<(Preset, Option<String>)> = presets::builtin()
+                .into_iter()
+                .map(|(_, p)| (p, None))
+                .collect();
             let dir = crate::backend::data_root().join("presets");
             let dir_text = dir.to_string_lossy().into_owned();
             for path in presets::list_presets(&dir_text) {
                 if let Ok(p) = presets::load(&path) {
-                    entries.push(p);
+                    entries.push((p, Some(path)));
                 }
             }
             div()
@@ -1356,15 +1359,16 @@ impl WorkspacePage {
                                 .flex()
                                 .flex_col()
                                 .gap(px(6.0))
-                                .children(entries.into_iter().enumerate().map(|(i, p)| {
+                                .children(entries.into_iter().enumerate().map(|(i, (p, custom_path))| {
                                     let name = p.name.clone();
                                     let name_for_click = name.clone();
                                     let note = p.note.clone();
-                                    div()
+                                    let deletable = custom_path.is_some();
+                                    let row = div()
                                         .id(SharedString::from(format!("ws-preset-{i}")))
                                         .flex()
-                                        .flex_col()
-                                        .gap(px(2.0))
+                                        .items_center()
+                                        .gap(px(8.0))
                                         .p(px(10.0))
                                         .rounded(px(R_CARD))
                                         .border(px(1.0))
@@ -1387,17 +1391,46 @@ impl WorkspacePage {
                                                 cx.notify();
                                             },
                                         ))
-                                        .child(text(name, 13.0, T1, false))
-                                        .child(text(
-                                            if note.is_empty() {
-                                                "（无说明）".to_string()
-                                            } else {
-                                                note
-                                            },
-                                            11.0,
-                                            T3,
-                                            false,
-                                        ))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .flex()
+                                                .flex_col()
+                                                .gap(px(2.0))
+                                                .child(text(name, 13.0, T1, false))
+                                                .child(text(
+                                                    if note.is_empty() { "（无说明）".to_string() } else { note },
+                                                    11.0,
+                                                    T3,
+                                                    false,
+                                                )),
+                                        );
+                                    if deletable {
+                                        let path = custom_path.clone().unwrap_or_default();
+                                        let dir_for_delete = dir_text.clone();
+                                        row.child(
+                                            div()
+                                                .id(SharedString::from(format!("ws-preset-del-{i}")))
+                                                .cursor_pointer()
+                                                .hover(|s| s.opacity(0.6))
+                                                .on_click(cx.listener(
+                                                    move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                                        cx.stop_propagation();
+                                                        let ok = presets::delete(&path, &dir_for_delete);
+                                                        this.status = if ok {
+                                                            "已删除自定义预设".into()
+                                                        } else {
+                                                            "删除预设失败".into()
+                                                        };
+                                                        cx.notify();
+                                                    },
+                                                ))
+                                                .child(icon("trash", T3, 14.0)),
+                                        )
+                                    } else {
+                                        row
+                                    }
                                 })),
                         ),
                 )
