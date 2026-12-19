@@ -63,6 +63,8 @@ pub struct WorkspacePage {
     pub presets_open: bool,
     pub plan_overrides: Map<String, Value>,
     pub preset_note: String,
+    pub save_preset_open: bool,
+    pub preset_name_input: Entity<TextInput>,
 }
 
 impl WorkspacePage {
@@ -88,6 +90,9 @@ impl WorkspacePage {
             presets_open: false,
             plan_overrides: Map::new(),
             preset_note: String::new(),
+            save_preset_open: false,
+            preset_name_input: cx
+                .new(|cx| TextInput::new(cx, "我的预设", "预设名称", 320.0, 32.0, 13.0)),
         }
     }
 
@@ -1159,12 +1164,14 @@ impl WorkspacePage {
                     .collect()
             })
             .unwrap_or_default();
-        if kinds.len() == 2
-            && kinds.iter().any(|k| k == "image")
-            && kinds.iter().any(|k| k == "video")
-        {
-            self.only_idx = 4;
-        }
+        self.only_idx = match kinds.join(",").as_str() {
+            "dir" => 1,
+            "image" => 2,
+            "video" => 3,
+            "image,video" => 4,
+            "file" => 0,
+            _ => self.only_idx,
+        };
         self.presets_open = false;
         self.sync_rule_fields(cx);
         if !self.rules.is_empty() {
@@ -1192,13 +1199,102 @@ impl WorkspacePage {
             ButtonKind::Normal,
             Some("save"),
             false,
-        );
+        )
+        .on_click(cx.listener(
+            |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                this.workspace.save_preset_open = true;
+                cx.notify();
+            },
+        ));
         let head = page_head(
             "文件重命名",
             "扫描 → 编排规则链 → 预览校验 → 执行落盘，全程可撤销",
             [load.into_any_element(), save.into_any_element()],
         );
-        let overlay: AnyElement = if self.presets_open {
+        let overlay: AnyElement = if self.save_preset_open {
+            let name_input = self.preset_name_input.clone();
+            div()
+                .id("ws-save-preset-overlay")
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000055))
+                .occlude()
+                .child(
+                    div()
+                        .w(px(440.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.0))
+                        .p(px(20.0))
+                        .rounded(px(8.0))
+                        .bg(rgb(WHITE))
+                        .border(px(1.0))
+                        .border_color(rgb(LINE))
+                        .shadow_lg()
+                        .child(text("保存为预设", 16.0, T1, true))
+                        .child(text(
+                            format!("把当前 {} 条规则与编号/格式选项保存到本机预设目录；不包含密钥，也不会自动执行。", self.rules.len()),
+                            12.0,
+                            T2,
+                            false,
+                        ))
+                        .child(name_input)
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap(px(8.0))
+                                .child(button("ws-save-preset-cancel", "取消", ButtonKind::Normal, None, false).on_click(
+                                    cx.listener(|this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                        this.workspace.save_preset_open = false;
+                                        cx.notify();
+                                    }),
+                                ))
+                                .child(button("ws-save-preset-confirm", "保存", ButtonKind::Primary, None, false).on_click(
+                                    cx.listener(|this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                        let name = this.workspace.preset_name_input.read(cx).text().trim().to_string();
+                                        if name.is_empty() {
+                                            this.status = "预设名称不能为空".into();
+                                            cx.notify();
+                                            return;
+                                        }
+                                        let kinds: Vec<&str> = match this.workspace.only_idx {
+                                            1 => vec!["dir"],
+                                            2 => vec!["image"],
+                                            3 => vec!["video"],
+                                            4 => vec!["image", "video"],
+                                            _ => vec!["file"],
+                                        };
+                                        let mut scan = serde_json::Map::new();
+                                        scan.insert("kinds".into(), serde_json::json!(kinds));
+                                        let preset = Preset {
+                                            name: name.clone(),
+                                            rules: this.workspace.rules.clone(),
+                                            scan,
+                                            plan: this.workspace.plan_overrides.clone(),
+                                            note: this.workspace.preset_note.clone(),
+                                        };
+                                        let dir = crate::backend::data_root().join("presets");
+                                        let dir_text = dir.to_string_lossy().into_owned();
+                                        match presets::save(&preset, "", &dir_text) {
+                                            Ok(path) => {
+                                                this.workspace.save_preset_open = false;
+                                                this.status = format!("已保存预设「{name}」：{path}").into();
+                                            }
+                                            Err(err) => this.status = format!("保存预设失败：{err}").into(),
+                                        }
+                                        cx.notify();
+                                    }),
+                                )),
+                        ),
+                )
+                .into_any_element()
+        } else if self.presets_open {
             let mut entries: Vec<Preset> = presets::builtin().into_iter().map(|(_, p)| p).collect();
             let dir = crate::backend::data_root().join("presets");
             let dir_text = dir.to_string_lossy().into_owned();

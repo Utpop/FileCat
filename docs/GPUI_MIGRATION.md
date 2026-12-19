@@ -64,7 +64,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 侧栏四项导航 + 选中/悬停色 | 已完成 | 点击切换页面；History 进入时读真实日志，Llm 进入时重读配置 |
 | 状态栏（左消息 / 右工作台路径） | 已有基础，待补全 | 布局完成；各页操作需逐步回写全局状态文案 |
 | 左下 LLM 气泡 | 已完成（状态接线） | 优先显示真实后台状态：测试中…→已连接(绿点)/连接失败(红点)并显示 core 返回消息；拉取模型显示正在获取；未测过时显示本机配置态（已配置尚未测试/未配置 LLM）；任何配置编辑或重新保存标脏都会清除过期测连结论 |
-| 帮助 / 预设 / 保存预设 / 自定义确认弹层 | 已有基础 | 原生确认弹层已完成；工作台「加载预设」已弹原生列表（core `presets::builtin()` 4 个内置 + `%APPDATA%\\FileCat\\presets` 下可读自定义），点选应用规则/plan overrides/scan kinds 并关闭；保存为预设、预设管理/删除/导入导出、帮助弹层待补 |
+| 帮助 / 预设 / 保存预设 / 自定义确认弹层 | 已有基础 | 原生确认弹层已完成；「加载预设」列内置+自定义并可应用规则/plan overrides/scan kinds；「保存为预设」弹原生输入层填写名称，把当前规则链/plan overrides/扫描档 kinds/说明经 core `presets::save` 写入 `%APPDATA%\\FileCat\\presets\\<安全名称>.json`（不保存密钥、不自动执行），失败/空名回状态栏；删除/重命名/导入导出、帮助弹层待补 |
 | Ctrl+1…4 / F5 / Ctrl+Enter 快捷键 | 未开始 | GPUI actions/key bindings |
 | 窗口图标 / DPI / 最小尺寸 | 已完成 | 最小 1240×720；Windows 125% 实机渲染通过 |
 
@@ -82,7 +82,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 纯 Rust 算名/校验服务 `backend/rename.rs::compute_plan` | 已有基础 | `apply_chain` + `validate_items(RealFs)`，不经 Python；新增 `NativeVarSource`（RefCell<NameCtx> 实现 VarSource）+ `plan::assign_numbers`，支持编号与模板变量（{n}/{name} 等）。单测 replace→P_0001/P_0002、number(1,2,prefix)→01IMG_0001.jpg/02IMG_0002.jpg 均 ok 且零落盘。LLM 批量/分组编号高级 extras 与哈希/扩展类仍待补 |
 | 规则链基础（添加 / 选择 / 启停 / 上移下移 / 复制 / 删除 / 规则类型切换 / 属性 / 加载预设） | 已有基础 | 原生 `Rule`；属性面板三个 TextInput（参数 A/B/C）已开放 19 种并写回；「加载预设」弹层可载入内置/自定义预设，应用规则并同步 `plan_overrides`（start/step/width/scope/reverse）与「图片+视频」扫描档，重算可输出如 `0001.jpg`；单测覆盖 width4 模板编号。保存为预设、编号/模板高级 extras、randomize/date/extension/llm 等仍待补 |
 | 执行落盘 / 撤销 / 导出 CSV / 拖放 | 未开始 | 落盘/撤销/CSV 已在 core；需确认框、异步与拖放接线 |
-| 保存为预设 / 删除/重命名/导入导出、LLM 智能精简 | 未开始 | 加载内置/自定义预设已可用；core presets/llm 其余能力已在 |
+| 预设管理删除/重命名/导入导出、LLM 智能精简 | 未开始 | 加载内置/自定义预设、保存当前为预设已可用；core presets/llm 其余能力已在 |
 
 ### 4.3 文件提取（extract）
 
