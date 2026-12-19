@@ -20,6 +20,19 @@ pub const ONLY_LABELS: [&str; 5] = [
     "图片 + 视频",
 ];
 
+/// 原生属性面板已开放的文本类规则（a/b 两个字段即可配置，全部不需要 NameCtx）。
+pub const TEXT_RULE_KINDS: [&str; 9] = [
+    "replace",
+    "delete",
+    "remove_chars",
+    "regex",
+    "case",
+    "trim",
+    "collapse",
+    "zhconv",
+    "filename_clean",
+];
+
 pub struct WorkspacePage {
     pub root: String,
     pub path_input: Entity<TextInput>,
@@ -450,19 +463,44 @@ impl WorkspacePage {
                         .flex()
                         .flex_col()
                         .gap(px(10.0))
-                        .child(text(
-                            rules::rule_kind_text(&rule.kind).unwrap_or("规则"),
-                            12.0,
-                            T1,
-                            false,
-                        ))
+                        .child(
+                            select_box(
+                                "ws-rule-kind",
+                                rules::rule_kind_text(&rule.kind).unwrap_or("规则"),
+                                180.0,
+                                30.0,
+                            )
+                            .on_click(cx.listener(
+                                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                    let Some(i) = this.workspace.selected_rule else { return; };
+                                    let Some(old) = this.workspace.rules.get(i) else { return; };
+                                    let pos = TEXT_RULE_KINDS.iter().position(|k| *k == old.kind).unwrap_or(0);
+                                    let next = TEXT_RULE_KINDS[(pos + 1) % TEXT_RULE_KINDS.len()];
+                                    this.workspace.rules[i] = rules::make_rule(next, "", "", "");
+                                    this.workspace.plan = None;
+                                    this.workspace.rule_a_input.update(cx, |input, cx| input.set_text("", cx));
+                                    this.workspace.rule_b_input.update(cx, |input, cx| input.set_text("", cx));
+                                    cx.notify();
+                                },
+                            )),
+                        )
                         .child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap(px(12.0))
                                 .child(div().w(px(84.0)).flex_none().child(text(
-                                    "查找文字",
+                                    match rule.kind.as_str() {
+                                        "replace" => "查找文字",
+                                        "regex" => "正则表达式",
+                                        "remove_chars" => "要删除的字符",
+                                        "delete" => "要删除的文字",
+                                        "case" => "upper/lower/…",
+                                        "trim" => "要剥掉的字符",
+                                        "collapse" => "要合并的字符",
+                                        "zhconv" => "s2t / t2s",
+                                        _ => "参数 A",
+                                    },
                                     12.0,
                                     T2,
                                     false,
@@ -475,7 +513,7 @@ impl WorkspacePage {
                                 .items_center()
                                 .gap(px(12.0))
                                 .child(div().w(px(84.0)).flex_none().child(text(
-                                    "替换为",
+                                    if rule.kind == "filename_clean" { "（不使用）" } else { "替换为 / 选项" },
                                     12.0,
                                     T2,
                                     false,
@@ -483,7 +521,7 @@ impl WorkspacePage {
                                 .child(self.rule_b_input.clone()),
                         )
                         .child(text(
-                            "修改后点底部「预览变更」重新算名；替换为空即删除匹配文字。",
+                            "点上方类型可切换已开放的 9 种文本规则；修改后点底部「预览变更」重新算名。",
                             11.0,
                             T3,
                             false,
@@ -875,7 +913,7 @@ impl WorkspacePage {
         let a = self.rule_a_input.read(cx).text();
         let b = self.rule_b_input.read(cx).text();
         if let Some(rule) = self.rules.get_mut(idx) {
-            if rule.kind == "replace" && (rule.a != a || rule.b != b) {
+            if (rule.a != a || rule.b != b) && TEXT_RULE_KINDS.contains(&rule.kind.as_str()) {
                 rule.a = a;
                 rule.b = b;
                 self.plan = None;
