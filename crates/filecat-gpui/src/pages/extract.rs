@@ -46,6 +46,7 @@ pub struct ExtractPage {
     pub exclude_exts: String,
     pub exclude_dirs_input: Entity<TextInput>,
     pub exclude_exts_input: Entity<TextInput>,
+    pub filter_input: Entity<TextInput>,
     pub plan: Option<ExtractPlan>,
     pub options: Option<ExtractOptions>,
     pub items: Vec<PlanItem>,
@@ -90,6 +91,10 @@ impl ExtractPage {
                     32.0,
                     12.0,
                 )
+            }),
+            filter_input: cx.new(|cx| {
+                TextInput::new(cx, "", "筛选文件名 / 路径 / 状态…", 0.0, 28.0, 12.0)
+                    .flexible_framed()
             }),
             plan: None,
             options: None,
@@ -311,21 +316,7 @@ impl ExtractPage {
     }
 
     fn list_card(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
-        let filter = div()
-            .flex_1()
-            .min_w(px(0.0))
-            .h(px(28.0))
-            .flex()
-            .items_center()
-            .px(px(8.0))
-            .rounded(px(R_XS))
-            .border(px(1.0))
-            .border_color(rgb(LINE2))
-            .bg(rgb(WHITE))
-            .text_size(px(12.0))
-            .text_color(rgb(T1))
-            .font_family(FONT)
-            .child("筛选文件名 / 路径 / 状态…");
+        let filter = self.filter_input.clone();
         let head = div()
             .flex_none()
             .flex()
@@ -452,12 +443,32 @@ impl ExtractPage {
                 .child(text(*title, 11.0, T2, false));
             header = header.child(cell);
         }
+        let query = self.filter_input.read(cx).text().trim().to_lowercase();
+        let visible: Vec<(usize, &PlanItem)> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, it)| {
+                query.is_empty()
+                    || format!(
+                        "{} {} {} {} {} {}",
+                        it.name,
+                        it.source_dir.to_string_lossy(),
+                        it.source.to_string_lossy(),
+                        it.target.to_string_lossy(),
+                        it.status.label(),
+                        it.message
+                    )
+                    .to_lowercase()
+                    .contains(&query)
+            })
+            .collect();
         let rows = div()
             .id("ex-rows")
             .flex_1()
             .min_h(px(0.0))
             .overflow_y_scroll()
-            .children(self.items.iter().enumerate().map(|(i, it)| {
+            .children(visible.into_iter().map(|(i, it)| {
                 let w = widths;
                 let status = it.status.label();
                 let color = status_color(it.status);

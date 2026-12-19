@@ -47,6 +47,7 @@ pub struct TextInput {
     font_size: f32,
     radius: f32,
     masked: bool,
+    flex_framed: bool,
 }
 
 impl TextInput {
@@ -73,12 +74,19 @@ impl TextInput {
             font_size,
             radius: R_XS,
             masked: false,
+            flex_framed: false,
         }
     }
 
     /// 密钥/口令输入：内容只显示等长 '*'，真实文本仅留在内存供保存时读取。
     pub fn masked(mut self) -> Self {
         self.masked = true;
+        self
+    }
+
+    /// 弹性宽度 + 有框皮肤（由外层 flex 分配宽度，用于清单筛选等占满剩余行的输入框）。
+    pub fn flexible_framed(mut self) -> Self {
+        self.flex_framed = true;
         self
     }
 
@@ -702,14 +710,14 @@ impl Render for TextInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .when(self.width > 0.0, |d| {
+            .when(self.width > 0.0 || self.flex_framed, |d| {
                 d.px(px(8.0))
                     .rounded(px(self.radius))
                     .border(px(1.0))
                     .border_color(rgb(LINE2))
                     .bg(rgb(WHITE))
             })
-            .when(self.width <= 0.0, |d| d.px(px(0.0)))
+            .when(self.width <= 0.0 && !self.flex_framed, |d| d.px(px(0.0)))
             .font_family(FONT)
             .text_color(rgb(T1))
             .line_height(px(self.font_size + 4.0))

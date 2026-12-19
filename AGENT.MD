@@ -67,7 +67,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 - 顶栏、四项侧栏导航、状态栏、左下 LLM 气泡（仅本机配置态：未配置/已配置尚未测试）、帮助按钮（仅外观，帮助弹层未做）。
 - 已确认弹层：重命名执行确认、执行记录撤销确认、提取真实执行确认（含危险覆盖提示）、提取撤销上次确认。确认层为 GPUI 绝对定位遮罩。
-- 内置 TextInput：焦点/光标/选区、鼠标定位、Ctrl+A/C/V/X、退格/删除/Home/End、IME 标记；固定宽度有框皮肤，宽度参数 <=0 时 flex_1 无框（路径框由外层画框包裹）；`masked()` 只显示与字节等长的 `*`，真实值留内存。
+- 内置 TextInput：焦点/光标/选区、鼠标定位、Ctrl+A/C/V/X、退格/删除/Home/End、IME 标记；固定宽度有框皮肤，宽度参数 <=0 时 flex_1（默认无框供外层画框，`flexible_framed()` 保留自身有框皮肤）；`masked()` 只显示与字节等长的 `*`，真实值留内存。
 - 快捷键目前仅 TextInput 编辑绑定；全局 Ctrl+1..4/F5/Ctrl+Enter、拖放、帮助/预设/保存预设弹窗未做。
 
 ### 文件重命名（workspace）
@@ -81,8 +81,8 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 ### 文件提取（extract）
 
-- 已完成：布局/空态/选项/分段选择/底部进度条+胶囊+按钮对齐；选项切换（类型/搬运/深度/同名/清空空目录）；排除目录/扩展名真实 TextInput 接 `ExtractOptions::parse_list`（编辑后清空旧计划待重扫）。
-- 原生 `ExtractPage::scan`：core `plan::build_plan` 真实生成计划并填充平铺清单（列宽/状态色/大小）；夹具验证 5 文件 → 4 可执行+1 跳过。分组树/折叠、文本筛选未做。
+- 已完成：布局/空态/选项/分段选择/底部进度条+胶囊+按钮对齐；选项切换（类型/搬运/深度/同名/清空空目录）；排除目录/扩展名真实 TextInput 接 `ExtractOptions::parse_list`（编辑后清空旧计划待重扫）；清单筛选为弹性有框 TextInput，按名称/路径/状态/说明实时内存过滤（不改计划/磁盘）。
+- 原生 `ExtractPage::scan`：core `plan::build_plan` 真实生成计划并填充平铺清单（列宽/状态色/大小）；夹具验证 5 文件 → 4 可执行+1 跳过。按目标目录的分组树/折叠展开未做。
 - `dry_run`：core `execute(dry_run=true)` 零改动。`apply_real(overwrite_confirmed)`：core `execute(real)` 真落盘、危险覆盖需确认、写 rollback 日志、消费旧计划；UI「开始提取」确认层已接。`undo_latest_native`：core `rollback::undo_latest`；UI「撤销上次」确认层已接。`open目录/撤销日志` 用资源管理器打开。停止按钮仅外观；无后台线程/真实进度回调/覆盖交互/指定日志撤销。
 - CSV：「导出 CSV」有结果时启用，rfd 保存框 → core `csv::export_to_path`。
 
