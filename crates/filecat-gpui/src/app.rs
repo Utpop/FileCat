@@ -76,7 +76,7 @@ impl FileCatApp {
         let llm = LlmPage::new(cx);
         let mut app = Self {
             active,
-            workspace: WorkspacePage::new(root.clone()),
+            workspace: WorkspacePage::new(cx, root.clone()),
             extract,
             history: HistoryPage::new(),
             llm,
@@ -102,9 +102,22 @@ impl FileCatApp {
         if active == Page::Workspace
             && std::env::var("FILECAT_GPUI_AUTOSCAN").is_ok_and(|v| v == "1")
         {
+            app.workspace.root = app.workspace.path_input.read(cx).text().trim().to_string();
+            app.status_path = app.workspace.root.clone().into();
             app.workspace.scan();
             app.status = format!("已扫描 {} 项", app.workspace.scanned).into();
         }
+        cx.observe(&app.workspace.path_input, |this: &mut FileCatApp, _, cx| {
+            let root = this.workspace.path_input.read(cx).text().trim().to_string();
+            if root != this.workspace.root {
+                this.workspace.root = root.clone();
+                this.workspace.scan_result = None;
+                this.workspace.scanned = 0;
+            }
+            this.status_path = root.into();
+            cx.notify();
+        })
+        .detach();
         for input in [
             &app.llm.name_input,
             &app.llm.base_url_input,

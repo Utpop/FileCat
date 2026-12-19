@@ -78,6 +78,14 @@ impl TextInput {
         self.content.to_string()
     }
 
+    /// 外部（目录对话框、重新加载）回填文本；调用方随后 `cx.notify()`。
+    pub fn set_text(&mut self, value: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.content = value.into();
+        self.selected_range = self.content.len()..self.content.len();
+        self.marked_range = None;
+        cx.notify();
+    }
+
     fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
             self.move_to(self.previous_boundary(self.cursor_offset()), window, cx);
@@ -658,9 +666,9 @@ impl Render for TextInput {
         div()
             .flex()
             .items_center()
-            .w(px(self.width))
             .h(px(self.height))
-            .flex_none()
+            .when(self.width > 0.0, |d| d.w(px(self.width)).flex_none())
+            .when(self.width <= 0.0, |d| d.flex_1().min_w(px(0.0)))
             .key_context("TextInput")
             .track_focus(&self.focus_handle(cx))
             .cursor(CursorStyle::IBeam)
@@ -681,11 +689,14 @@ impl Render for TextInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .px(px(8.0))
-            .rounded(px(self.radius))
-            .border(px(1.0))
-            .border_color(rgb(LINE2))
-            .bg(rgb(WHITE))
+            .when(self.width > 0.0, |d| {
+                d.px(px(8.0))
+                    .rounded(px(self.radius))
+                    .border(px(1.0))
+                    .border_color(rgb(LINE2))
+                    .bg(rgb(WHITE))
+            })
+            .when(self.width <= 0.0, |d| d.px(px(0.0)))
             .font_family(FONT)
             .text_color(rgb(T1))
             .line_height(px(self.font_size + 4.0))

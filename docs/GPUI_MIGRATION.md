@@ -73,7 +73,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 项目 | 状态 | 说明 |
 |---|---|---|
 | 空状态像素布局 | 已完成 | 页头/工具栏/双规则卡(240)/预览/摘要条与 Python 截图对齐 |
-| 目录选择（原生对话框） | 已完成 | `rfd::FileDialog`，写入 gui.json last_root |
+| 目录选择与路径编辑 | 已完成 | `rfd::FileDialog` 写入 gui.json last_root；路径框已接弹性宽度 TextInput，可手动编辑，改动清空旧清单并更新状态栏路径 |
 | 扫描对象循环 / 子文件夹 / 隐藏项开关 | 已完成 | 驱动 `namecat_core::scan::ScanOptions` 的 kinds/recursive/include_hidden；变更后清空旧清单待重扫 |
 | 纯 Rust 扫描服务 `backend/rename.rs::scan_root` | 已完成 | 直接调用 `namecat_core::scan::scan`；5 文件嵌套夹具实机扫出 5 项（图片/文件/视频类型、相对文件夹、排序按路径） |
 | 扫描后预览表（只读清单态） + 摘要总数 | 已完成 | 8 列自绘行：勾选框/序号/类型/原名称/「—」/所在文件夹/「已扫描」/「尚未应用规则」；全选/全不选随清单启用，底部对象总数=5 |

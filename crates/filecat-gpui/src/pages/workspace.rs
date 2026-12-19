@@ -1,10 +1,11 @@
 //! 文件重命名工作台（纯 Rust GPUI）：布局、令牌、文案与 Python `ui/pages/workspace.py` 对照。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, SharedString, Window, div, px, rgb};
+use gpui::{AnyElement, Context, Entity, SharedString, Window, div, px, rgb};
 
 use crate::app::FileCatApp;
 use crate::backend::rename::scan_root;
+use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
 use namecat_core::scan::{self, ScanResult};
@@ -19,6 +20,7 @@ pub const ONLY_LABELS: [&str; 5] = [
 
 pub struct WorkspacePage {
     pub root: String,
+    pub path_input: Entity<TextInput>,
     pub only_idx: usize,
     pub recursive: bool,
     pub include_hidden: bool,
@@ -28,8 +30,10 @@ pub struct WorkspacePage {
 }
 
 impl WorkspacePage {
-    pub fn new(root: String) -> Self {
+    pub fn new(cx: &mut Context<FileCatApp>, root: String) -> Self {
         Self {
+            path_input: cx
+                .new(|cx| TextInput::new(cx, root.clone(), "选择要处理的文件夹…", 0.0, 36.0, 13.0)),
             root,
             only_idx: 0,
             recursive: true,
@@ -41,19 +45,26 @@ impl WorkspacePage {
     }
 
     fn toolbar(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
-        let has_root = !self.root.trim().is_empty();
-        let path_text: SharedString = if has_root {
-            self.root.clone().into()
-        } else {
-            "选择要处理的文件夹…".into()
-        };
-        let path = input_shell(None, 36.0, Some("folder"), path_text, !has_root);
-
         let row1 = div()
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(path)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .h(px(36.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .px(px(10.0))
+                    .rounded(px(5.0))
+                    .border(px(1.0))
+                    .border_color(rgb(LINE2))
+                    .bg(rgb(WHITE))
+                    .child(icon("folder", T3, 15.0))
+                    .child(self.path_input.clone()),
+            )
             .child(
                 button("ws-pick", "选择目录…", ButtonKind::Normal, None, false).on_click(
                     cx.listener(
@@ -66,6 +77,9 @@ impl WorkspacePage {
                                 this.status_path = root.clone().into();
                                 this.status = "已选择目录，等待扫描".into();
                                 crate::backend::prefs::save_last_root(&root);
+                                this.workspace.path_input.update(cx, |input, cx| {
+                                    input.set_text(root.clone(), cx);
+                                });
                                 cx.notify();
                             }
                         },
@@ -76,6 +90,8 @@ impl WorkspacePage {
                 button("ws-scan", "开始扫描", ButtonKind::Cta, Some("scan"), false).on_click(
                     cx.listener(
                         |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                            this.workspace.root =
+                                this.workspace.path_input.read(cx).text().trim().to_string();
                             this.workspace.scan();
                             this.status = if this.workspace.root.trim().is_empty() {
                                 "请先选择要处理的文件夹".into()
