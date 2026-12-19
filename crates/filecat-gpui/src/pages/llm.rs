@@ -548,6 +548,7 @@ impl LlmPage {
                                 .unwrap_or(0);
                             this.llm.cfg.protocol = list[(pos + 1) % list.len()].0.to_string();
                             this.llm.dirty = true;
+                            this.llm.last_test = None;
                             cx.notify();
                         },
                     ))
@@ -584,6 +585,7 @@ impl LlmPage {
                                 .models_url_input
                                 .update(cx, |input, cx| input.set_text(models_url, cx));
                             this.llm.dirty = true;
+                            this.llm.last_test = None;
                             cx.notify();
                         },
                     ))
@@ -682,6 +684,7 @@ impl LlmPage {
                             }
                             this.llm.cfg.model = name.clone();
                             this.llm.dirty = true;
+                            this.llm.last_test = None;
                             this.llm
                                 .manual_model_input
                                 .update(cx, |input, cx| input.set_text("", cx));
@@ -706,6 +709,7 @@ impl LlmPage {
                                     .unwrap_or(models.len() - 1);
                                 this.llm.cfg.model = models[(pos + 1) % models.len()].clone();
                                 this.llm.dirty = true;
+                                this.llm.last_test = None;
                                 cx.notify();
                             }
                         },
@@ -762,6 +766,7 @@ impl LlmPage {
                                         }
                                     }
                                     this.llm.dirty = true;
+                                    this.llm.last_test = None;
                                     this.status =
                                         format!("已获取 {count} 个模型（点「保存配置」落盘）")
                                             .into();

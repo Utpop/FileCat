@@ -63,7 +63,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 顶栏（图标 / FileCat / 版本胶囊 / 帮助按钮） | 已完成 | 原生 `img` 内嵌 icon；版本取 `namecat_core::APP_VER` |
 | 侧栏四项导航 + 选中/悬停色 | 已完成 | 点击切换页面；History 进入时读真实日志，Llm 进入时重读配置 |
 | 状态栏（左消息 / 右工作台路径） | 已有基础，待补全 | 布局完成；各页操作需逐步回写全局状态文案 |
-| 左下 LLM 气泡 | 已有基础，待补全 | 布局/未配置态完成；真实测连状态机待接入 |
+| 左下 LLM 气泡 | 已完成（状态接线） | 优先显示真实后台状态：测试中…→已连接(绿点)/连接失败(红点)并显示 core 返回消息；拉取模型显示正在获取；未测过时显示本机配置态（已配置尚未测试/未配置 LLM）；任何配置编辑或重新保存标脏都会清除过期测连结论 |
 | 帮助 / 预设 / 保存预设 / 自定义确认弹层 | 已有基础，待补全 | 撤销确认弹层已实现；帮助、预设管理待接入 |
 | Ctrl+1…4 / F5 / Ctrl+Enter 快捷键 | 未开始 | GPUI actions/key bindings |
 | 窗口图标 / DPI / 最小尺寸 | 已完成 | 最小 1240×720；Windows 125% 实机渲染通过 |
@@ -115,7 +115,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 读取真实 `llm_provider.json` / 环境变量兜底 / 不显示密钥 | 已完成 | 直接调 `provider::effective_provider_config` |
 | 整理要求读取/重新加载/恢复默认/保存 / 行数 | 已有基础 | `llm_instruction.txt` 真实内容自动换行；「重新加载」重读文件；「恢复默认」经 core `llm::write_instruction(DEFAULT_INSTRUCTION)` 落盘并刷新；「保存要求」把当前内容原子写回并回写状态栏；多行可编辑文本域仍待接（当前只读展示） |
 | 可编辑输入框（名称 / 基础 URL / 模型列表 URL / 手动模型名） | 已完成（输入与生效预览） | 通用 TextInput 支持焦点、光标、选区、Ctrl+A/C/V/X、退格/删除/Home/End 与 IME 标记；改动点亮「有未保存的修改」，右侧生效明细实时跟随名称/URL |
-| 表单交互 / 保存配置 / 测连 / 拉模型 | 已有基础 | API Key masked 输入；保存配置 core save_config + DPAPI，留空沿用。协议/预设/模型选择与手动添加已接 core。UreqTransport（ureq3 纯 Rust 实现 core http::Transport，本机 TcpListener 单测通过）：「测试连接」「获取模型列表」已用 `cx.spawn` + `background_executor().spawn` 在后台线程执行，不阻塞 UI；运行中防重复点击，徽章「测试中…」/已连接/连接失败/未就绪，完成经 WeakEntity.update 回主线程写状态/模型/标脏。取消请求、状态气泡实时测连、整理要求多行编辑仍待补 |
+| 表单交互 / 保存配置 / 测连 / 拉模型 | 已有基础 | API Key masked 输入；保存配置 core save_config + DPAPI，留空沿用。协议/预设/模型选择与手动添加已接 core。UreqTransport（ureq3 纯 Rust 实现 core http::Transport，本机 TcpListener 单测通过）：「测试连接」「获取模型列表」已用 `cx.spawn` + `background_executor().spawn` 在后台线程执行，不阻塞 UI；运行中防重复点击，徽章与左下气泡反映测试中/已连接/连接失败/未就绪，完成经 WeakEntity.update 回主线程写状态/模型/标脏；配置改动会清除过期测连状态。取消请求、整理要求多行编辑仍待补 |
 | 打开配置目录 | 已完成 | 页头按钮在资源管理器打开 `%APPDATA%\\FileCat` 并写状态栏 |
 
 ## 5. 实机验证记录（2026-12-19）

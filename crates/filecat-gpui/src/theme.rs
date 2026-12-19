@@ -21,6 +21,7 @@ pub const ERR: u32 = 0xDC2626;
 pub const ERR_BG: u32 = 0xFEF2F2;
 pub const INFO: u32 = 0x2563EB;
 pub const INFO_BG: u32 = 0xEFF6FF;
+pub const OK_DOT: u32 = 0x22C55E;
 pub const OFF_DOT: u32 = 0xD4D4D4;
 
 pub const BRAND: u32 = 0x3660F4;

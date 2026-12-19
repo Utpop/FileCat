@@ -65,7 +65,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 ### 外壳与控制
 
-- 顶栏、四项侧栏导航、状态栏、左下 LLM 气泡（仅本机配置态：未配置/已配置尚未测试）、帮助按钮（仅外观，帮助弹层未做）。
+- 顶栏、四项侧栏导航、状态栏、左下 LLM 气泡（优先显示真实后台测连/拉取状态，未测过才显示本机配置态；配置编辑清除过期结论）、帮助按钮（仅外观，帮助弹层未做）。
 - 已确认弹层：重命名执行确认、执行记录撤销确认、提取真实执行确认（含危险覆盖提示）、提取撤销上次确认。确认层为 GPUI 绝对定位遮罩。
 - 内置 TextInput：焦点/光标/选区、鼠标定位、Ctrl+A/C/V/X、退格/删除/Home/End、IME 标记；固定宽度有框皮肤，宽度参数 <=0 时 flex_1（默认无框供外层画框，`flexible_framed()` 保留自身有框皮肤）；`masked()` 只显示与字节等长的 `*`，真实值留内存。
 - 快捷键目前仅 TextInput 编辑绑定；全局 Ctrl+1..4/F5/Ctrl+Enter、拖放、帮助/预设/保存预设弹窗未做。
@@ -99,14 +99,14 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 - 协议下拉轮换 core `PROTOCOLS`；预设下拉轮换 `PROVIDER_PRESETS` + core `apply_preset` 回填输入框；模型下拉轮换 `cfg.models`；「添加」手动模型去重入列表并选中。改动会点亮「有未保存的修改」。
 - 「保存配置」：core `provider::save_config` 写 `llm_provider.json`，密钥输入非空时经 core `secrets`(DPAPI) 单独保存，留空 None 不动；成功后清输入/标脏/回状态。**未在真实用户配置上点击保存测试**。
 - 「打开配置目录」资源管理器打开数据根；整理要求重新加载/恢复默认/保存要求已接 core `llm::read_instruction/write_instruction`；编辑区仍只读，不是多行可编辑。
-- 「测试连接」调 core `provider::test_connection` + `backend::llm_transport::UreqTransport`（ureq3 纯 Rust），在 `cx.spawn` + `background_executor().spawn` 后台线程执行，不阻塞 UI；运行中防重复点击，徽章显示测试中…/已连接/连接失败/未就绪，完成回主线程写状态栏与 last_test；「获取模型列表」同样后台调用 core `provider::list_models`，完成后替换 cfg.models、空模型选首个、标脏并提示保存。请求取消/超时细粒度控制待补；左下 LLM 气泡未接真实测连状态。
+- 「测试连接」调 core `provider::test_connection` + `backend::llm_transport::UreqTransport`（ureq3 纯 Rust），在 `cx.spawn` + `background_executor().spawn` 后台线程执行，不阻塞 UI；运行中防重复点击，徽章与左下气泡显示测试中…/已连接(绿点)/连接失败(红点)/未就绪，完成回主线程写状态栏与 last_test；配置编辑会清空过期 last_test；「获取模型列表」同样后台调用 core `provider::list_models`，完成后替换 cfg.models、空模型选首个、标脏并提示保存。请求取消/超时细粒度控制待补。
 
 ## 5. 当前未完成清单（按优先级）
 
 1. 重命名规则余量：编号高级 extras（步长/范围/倒序/位置选择等独立控件）、剩余规则类型、预设加载/保存/删除/导入导出、LLM 智能精简、拖入文件/文件夹、F5 等快捷键、执行前更丰富确认摘要、执行后摘要全选刷新细节。
 2. 提取：后台任务+真实进度百分比+停止取消、覆盖危险交互完整化、按目标目录分组树/折叠/展开、文本筛选、指定某条日志撤销、导出实际点击验证。
 3. 历史：行展开详情面板、日志记录缺失/坏日志提示细节、虚拟滚动。
-4. LLM：网络后台异步与取消、状态气泡/测试详情对齐 Python、模型列表保存流程细节、整理要求多行编辑、自定义请求头编辑、完整消息文案。
+4. LLM：请求取消/细粒度超时、测试详情对齐 Python、模型列表保存流程细节、整理要求多行编辑、自定义请求头编辑、完整消息文案。
 5. 外壳：帮助弹层、预设对话框、全局快捷键、拖放、窗口/应用图标资源等。
 6. 最终交付：纯 Rust release 构建/图标/打包脚本与版本发布；移除或明确隔离旧 Python 运行期资产。
 

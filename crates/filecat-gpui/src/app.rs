@@ -165,6 +165,7 @@ impl FileCatApp {
         ] {
             cx.observe(input, |this: &mut FileCatApp, _, cx| {
                 this.llm.dirty = true;
+                this.llm.last_test = None;
                 cx.notify();
             })
             .detach();
@@ -423,10 +424,25 @@ impl FileCatApp {
         }
         col = col.child(div().flex_1());
 
-        // 左下角 LLM 状态气泡：状态只来自本机配置，不把未测试的配置谎报成已连接。
+        // 左下角 LLM 状态气泡：优先反映真实后台测连/拉取状态；从未测过时只显示本机配置态。
         let model = self.llm.cfg.model.trim().to_string();
         let configured = !model.is_empty();
-        let (dot, model_text, detail) = if configured {
+        let display_model = if model.is_empty() {
+            "未配置 LLM".to_string()
+        } else {
+            model.clone()
+        };
+        let (dot, model_text, detail) = if self.llm.probing {
+            (
+                BRAND,
+                "正在测试连接…".to_string(),
+                "后台请求中，可继续操作".to_string(),
+            )
+        } else if self.llm.fetching {
+            (BRAND, display_model, "正在获取模型列表…".to_string())
+        } else if let Some((ok, msg)) = &self.llm.last_test {
+            (if *ok { OK_DOT } else { ERR }, display_model, msg.clone())
+        } else if configured {
             (WARN, model.clone(), "已配置，尚未测试".to_string())
         } else {
             (
