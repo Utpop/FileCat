@@ -65,7 +65,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 状态栏（左消息 / 右工作台路径） | 已有基础，待补全 | 布局完成；各页操作需逐步回写全局状态文案 |
 | 左下 LLM 气泡 | 已完成（状态接线） | 优先显示真实后台状态：测试中…→已连接(绿点)/连接失败(红点)并显示 core 返回消息；拉取模型显示正在获取；未测过时显示本机配置态（已配置尚未测试/未配置 LLM）；任何配置编辑或重新保存标脏都会清除过期测连结论 |
 | 帮助 / 预设 / 保存预设 / 自定义确认弹层 | 已有基础 | 原生确认弹层与帮助层已完成（帮助列出各真实存储路径与项目主页）；「加载预设」内置+自定义应用规则/plan overrides/scan kinds；自定义预设行尾新增删除图标，stop_propagation 后经 core presets::delete 删除并即时刷新列表/状态栏，内置预设不可删；「保存为预设」原生输入层经 core presets::save 写预设 JSON；预设重命名/导入导出/管理页待补 |
-| Ctrl+1…4 / F5 / Ctrl+Enter 快捷键 | 未开始 | GPUI actions/key bindings |
+| Ctrl+1…4 / F5 / Ctrl+Enter 快捷键 | 已有基础 | 根视图持 FocusHandle 并 on_key_down：Ctrl+1..4 切四页（走 goto 含历史/LLM 重载）；工作台 F5 读路径框重扫并按规则重算；Ctrl+Enter 有待执行 ok 时弹重命名确认层。保留 TextInput 自身按键绑定；实际按键链路未自动化实测，其它页专属快捷键/更多动作待补 |
 | 窗口图标 / DPI / 最小尺寸 | 已完成 | 最小 1240×720；Windows 125% 实机渲染通过 |
 
 ### 4.2 文件重命名（workspace）
@@ -136,5 +136,5 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 1. 重命名后端服务层：把 `py_scan/py_plan/py_ops` 的纯编排提炼进新的 Rust crate 或模块，GPUI 异步任务调用。
 2. 重命名工作台完整交互：规则链 + 24 类属性面板 + 预览表（路径框复用 TextInput）。
 3. 提取页清单树/筛选/执行确认/撤销/进度；LLM 配置保存/测连/拉模型与要求写盘。
-4. 预设管理（删除/重命名/导入导出）；全局快捷键与拖放；整理要求多行编辑与自定义请求头。
+4. 预设管理（重命名/导入导出）；更多全局快捷键与拖放；整理要求多行编辑与自定义请求头。
 5. 原生单 exe 打包、图标资源、版本/发布脚本切到纯 Rust，移除 Python 运行期依赖。

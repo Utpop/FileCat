@@ -2,7 +2,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, SharedString, Window, div, img, px, rgb, rgba,
+    AnyElement, Context, FocusHandle, FontWeight, IntoElement, SharedString, Window, div, img, px,
+    rgb, rgba,
 };
 
 use namecat_core::logs as rename_logs;
@@ -63,6 +64,8 @@ pub struct FileCatApp {
     pub pending_extract_apply: bool,
     pub pending_extract_undo: bool,
     pub help_open: bool,
+    pub focus_handle: FocusHandle,
+    pub initial_focus_done: bool,
 }
 
 impl FileCatApp {
@@ -101,6 +104,8 @@ impl FileCatApp {
             pending_extract_apply: false,
             pending_extract_undo: false,
             help_open: false,
+            focus_handle: cx.focus_handle(),
+            initial_focus_done: false,
         };
         match active {
             Page::History => {
@@ -903,7 +908,11 @@ impl FileCatApp {
 }
 
 impl Render for FileCatApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.initial_focus_done {
+            self.initial_focus_done = true;
+            window.focus(&self.focus_handle, cx);
+        }
         if self.active == Page::Llm {
             self.llm.sync_from_inputs(cx);
         }
@@ -922,6 +931,52 @@ impl Render for FileCatApp {
             .size_full()
             .flex()
             .flex_col()
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(
+                |this: &mut FileCatApp, event: &gpui::KeyDownEvent, _window: &mut Window, cx| {
+                    let key = event.keystroke.key.as_str();
+                    if event.keystroke.modifiers.control {
+                        let target = match key {
+                            "1" => Some(Page::Workspace),
+                            "2" => Some(Page::Extract),
+                            "3" => Some(Page::History),
+                            "4" => Some(Page::Llm),
+                            _ => None,
+                        };
+                        if let Some(page) = target {
+                            this.goto(page, cx);
+                            return;
+                        }
+                    }
+                    if key == "f5" && this.active == Page::Workspace {
+                        this.workspace.root =
+                            this.workspace.path_input.read(cx).text().trim().to_string();
+                        this.status_path = this.workspace.root.clone().into();
+                        this.workspace.scan();
+                        if !this.workspace.rules.is_empty() {
+                            this.workspace.recompute(cx);
+                        }
+                        this.status = if this.workspace.root.is_empty() {
+                            "请先选择要处理的文件夹".into()
+                        } else {
+                            format!("已扫描 {} 项", this.workspace.scanned).into()
+                        };
+                        cx.notify();
+                    } else if event.keystroke.modifiers.control
+                        && key == "enter"
+                        && this.active == Page::Workspace
+                    {
+                        if let Some(plan) = this.workspace.plan.as_ref() {
+                            let ok = plan.iter().filter(|p| p.status == "ok").count();
+                            let skipped = plan.len().saturating_sub(ok);
+                            if ok > 0 {
+                                this.pending_apply = Some(PendingApply { count: ok, skipped });
+                                cx.notify();
+                            }
+                        }
+                    }
+                },
+            ))
             .bg(rgb(WHITE))
             .font_family(FONT)
             .text_size(px(12.0))
