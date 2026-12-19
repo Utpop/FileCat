@@ -5,12 +5,12 @@ use std::cell::RefCell;
 use namecat_core::context::{NameCtx, NumArg};
 use namecat_core::ctx::VarSource;
 use namecat_core::logs::{self, LogMeta};
-use namecat_core::pathops;
 use namecat_core::plan::{self, NumberInput, PlanOptions};
 use namecat_core::rename::{self, ExecItem};
 use namecat_core::rules::{self, Rule};
 use namecat_core::scan::{self, ScanItem, ScanOptions, ScanResult};
 use namecat_core::validate::{self, RealFs, ValidateItem};
+use namecat_core::{ops as core_ops, pathops};
 use serde_json::{Value, json};
 
 /// 与 Python `ONLY_ORDER` 一一对应的 kinds 映射。
@@ -313,6 +313,58 @@ pub fn apply_plan(
     out
 }
 
+/// 导出当前预览计划为 UTF-8 BOM + CRLF 的 CSV（列与 Python `py_ops::export_csv` 一致）。
+pub fn export_csv(path: &str, items: &[ScanItem], planned: &[PlannedItem]) -> std::io::Result<()> {
+    let mut rows: Vec<Vec<String>> = vec![vec![
+        "序号".into(),
+        "类型".into(),
+        "所在文件夹".into(),
+        "原名称".into(),
+        "新名称".into(),
+        "状态".into(),
+        "说明".into(),
+        "大小(字节)".into(),
+    ]];
+    for (i, it) in items.iter().enumerate() {
+        let p = planned.get(i);
+        let kind_label = match it.kind.as_str() {
+            "dir" => "文件夹",
+            "image" => "图片",
+            "video" => "视频",
+            _ => "文件",
+        };
+        let status = p.map(|x| x.status.as_str()).unwrap_or("");
+        let status_label = match status {
+            "ok" => "待重命名",
+            "same" => "名称未变",
+            "conflict" => "冲突",
+            "error" => "无效",
+            "skip" => "已跳过",
+            "" => "",
+            other => other,
+        };
+        let size = if it.is_dir {
+            String::new()
+        } else {
+            it.meta
+                .as_ref()
+                .map(|m| m.size.max(0).to_string())
+                .unwrap_or_default()
+        };
+        rows.push(vec![
+            (i + 1).to_string(),
+            kind_label.into(),
+            pathops::dirname(&it.path),
+            it.name.clone(),
+            p.map(|x| x.new_name.clone()).unwrap_or_default(),
+            status_label.into(),
+            p.map(|x| x.note.clone()).unwrap_or_default(),
+            size,
+        ]);
+    }
+    std::fs::write(path, core_ops::csv_text(&rows).as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,6 +513,42 @@ mod tests {
         );
         assert!(root_dir.join("IMG_0001.jpg").exists() && root_dir.join("IMG_0002.jpg").exists());
         assert!(!root_dir.join("P_0001.jpg").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn export_csv_has_bom_crlf_headers_and_real_plan_rows() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base =
+            std::env::temp_dir().join(format!("filecat_gpui_csv_{}_{}", std::process::id(), stamp));
+        fs::create_dir_all(&base).expect("create temp dir");
+        let root_dir = base.join("data");
+        fs::create_dir_all(&root_dir).expect("create data dir");
+        fs::write(root_dir.join("IMG_a,b.jpg"), b"1234").expect("write fixture");
+        let root = root_dir.to_string_lossy().into_owned();
+        let scan = scan_root(&root, 0, false, false, 8);
+        let chain = vec![rules::make_rule("replace", "IMG_", "P_", "")];
+        let planned = compute_plan(&scan.items, &chain);
+        let out = base.join("清单.csv");
+        export_csv(&out.to_string_lossy(), &scan.items, &planned).expect("export csv");
+        let bytes = fs::read(&out).expect("read csv");
+        assert!(
+            bytes.starts_with(&[0xEF, 0xBB, 0xBF]),
+            "must start with UTF-8 BOM"
+        );
+        let text = String::from_utf8(bytes[3..].to_vec()).expect("utf8");
+        assert!(text.contains("\r\n"), "must use CRLF");
+        assert!(
+            text.lines()
+                .next()
+                .unwrap_or("")
+                .contains("序号,类型,所在文件夹,原名称,新名称,状态,说明,大小(字节)")
+        );
+        assert!(text.contains("P_a,b.jpg") || text.contains("\"P_a,b.jpg\""));
+        assert!(text.contains("待重命名"));
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -78,7 +78,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 纯 Rust 扫描服务 `backend/rename.rs::scan_root` | 已完成 | 直接调用 `namecat_core::scan::scan`；5 文件嵌套夹具实机扫出 5 项（图片/文件/视频类型、相对文件夹、排序按路径） |
 | 扫描后预览表（只读清单态） + 摘要总数 | 已完成 | 8 列自绘行：勾选框/序号/类型/原名称/「—」/所在文件夹/「已扫描」/「尚未应用规则」；全选/全不选随清单启用，底部对象总数=5 |
 | 规则应用 → 计划算名 → 校验结果 → 摘要 | 已有基础（文本规则） | 「预览变更」/带规则扫描调用原生 `compute_plan`；预览表显示真实新名称、状态色、说明，摘要显示待重命名/名称未变等真实计数。编号/模板上下文/LLM 批量与执行/CSV 待补 |
-| 执行落盘 + 撤销日志 + 确认弹层 | 已有基础 | `apply_plan` 只取 ok 项 → core `rename::execute` → `logs::save_log`；端到端单测真实改两项/写日志/`logs::undo` 还原。UI：「执行重命名」按 ok 数启用，点击弹原生确认层说明将改 N 项/跳过 M 项；确认调用原生执行、更新状态栏（含失败详情/无法撤销警告）、成功后重扫磁盘清空旧计划。失败回滚仅由 core 单测/逻辑保证，UI 点击链路待自动化实测；CSV 导出仍待接 |
+| 执行落盘 + 撤销日志 + 确认弹层 + CSV | 已有基础 | `apply_plan` 只取 ok 项 → core `rename::execute` → `logs::save_log`；端到端单测真实改两项/写日志/`logs::undo` 还原。UI：「执行重命名」按 ok 数启用，点击弹原生确认层说明将改 N 项/跳过 M 项；确认调用原生执行、更新状态栏、成功后重扫磁盘清空旧计划。「导出 CSV」按计划启用，rfd 保存框 → 原生 `export_csv`（UTF-8 BOM、CRLF、8 列同 Python、状态中文、大小字节），单测验证表头/引号转义/真实算名行。失败回滚由 core 逻辑/单测保证，UI 点击链路与保存框仍待自动化实测 |
 | 纯 Rust 算名/校验服务 `backend/rename.rs::compute_plan` | 已有基础 | `apply_chain` + `validate_items(RealFs)`，不经 Python；新增 `NativeVarSource`（RefCell<NameCtx> 实现 VarSource）+ `plan::assign_numbers`，支持编号与模板变量（{n}/{name} 等）。单测 replace→P_0001/P_0002、number(1,2,prefix)→01IMG_0001.jpg/02IMG_0002.jpg 均 ok 且零落盘。LLM 批量/分组编号高级 extras 与哈希/扩展类仍待补 |
 | 规则链基础（添加 / 选择 / 启停 / 上移下移 / 复制 / 删除 / 规则类型切换 / 属性） | 已有基础 | 原生 `Rule`；属性面板三个 TextInput（参数 A/B/C）已开放 19 种：此前 11 种 + insert / cut / hash / move / slug / translit / ext_fix / pad_numbers，均带可用默认参数并写回 a/b/c；native 实机启动无错误。编号/模板高级 extras、randomize/date/extension/llm 等与预设加载待补 |
 | 执行落盘 / 撤销 / 导出 CSV / 拖放 | 未开始 | 落盘/撤销/CSV 已在 core；需确认框、异步与拖放接线 |
@@ -127,7 +127,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 - 重命名工作台实机扫描同一夹具：`namecat_core::scan::scan` 扫出 5 项并按路径排序，预览表显示 `cover.jpg`（根）/`album\a.jpg`/`album\notes.txt`/`album\raw\b.jpg`/`video\clip.mp4`，底部「已扫描 5 项」「对象总数 5」，文件零改动；截图 `dist/gpui/workspace-scan.png`。
 - GPUI 实机规则链：`replace a→A` 作用于 5 文件扫描快照，`a.jpg → A.jpg` 标「待重命名」，其余 4 项标「名称未变（规则未改变名字）」；摘要「待重命名 1 / 名称未变 4」，截图 `dist/gpui/workspace-plan.png`；验证钩子 `FILECAT_GPUI_DEMO_RULE=1` 仅用于截图回归。
 - `cargo +nightly test -p filecat-gpui`：6 passed / 0 failed（Python 默认表单值一致、原生提取扫描+模拟运行零改动、重命名结果口径优先 exec、重命名 kinds 映射、重命名原生扫描零改动、重命名文本规则算名+真校验）。
-- `cargo +nightly test -p filecat-gpui` 追加 apply/undo 端到端后为 **7 passed / 0 failed**。
+- `cargo +nightly test -p filecat-gpui` 追加 apply/undo 与 CSV 后为 **8 passed / 0 failed**。
 - 实机截图存于忽略目录 `dist/gpui/`（workspace.png / extract-scan.png / history.png / llm.png），不入库。
 
 ## 6. 后续顺序建议

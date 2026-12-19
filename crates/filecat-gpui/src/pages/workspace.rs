@@ -925,6 +925,7 @@ impl WorkspacePage {
         );
         let ok_count = count("ok");
         let skipped = count("conflict") + count("error") + count("skip");
+        let can_csv = self.plan.as_ref().is_some_and(|p| !p.is_empty());
         div()
             .h(px(50.0))
             .flex_none()
@@ -939,7 +940,36 @@ impl WorkspacePage {
             .child(chips)
             .child(div().flex_1())
             .child(preview)
-            .child(button("ws-csv", "导出 CSV", ButtonKind::Normal, None, true))
+            .child(
+                button("ws-csv", "导出 CSV", ButtonKind::Normal, None, !can_csv).on_click(
+                    cx.listener(
+                        |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                            let Some(scan) = this.workspace.scan_result.as_ref() else {
+                                return;
+                            };
+                            let Some(plan) = this.workspace.plan.as_ref() else {
+                                return;
+                            };
+                            let picked = rfd::FileDialog::new()
+                                .set_directory(&this.workspace.root)
+                                .set_file_name("FileCat-重命名清单.csv")
+                                .save_file();
+                            if let Some(path) = picked {
+                                let shown = path.to_string_lossy().into_owned();
+                                this.status = match crate::backend::rename::export_csv(
+                                    &shown,
+                                    &scan.items,
+                                    plan,
+                                ) {
+                                    Ok(()) => format!("已导出 CSV：{shown}").into(),
+                                    Err(err) => format!("导出 CSV 失败：{err}").into(),
+                                };
+                                cx.notify();
+                            }
+                        },
+                    ),
+                ),
+            )
             .child(
                 button(
                     "ws-apply",
