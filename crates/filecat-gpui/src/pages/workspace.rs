@@ -40,6 +40,59 @@ fn common_ancestor(parts: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_paths_deduplicate_and_filter_invalid_small_sets() {
+        let base = std::env::temp_dir().join(format!("filecat_gpui_drop_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("temp");
+        let file = base.join("sample.txt");
+        std::fs::write(&file, b"x").expect("write");
+        let dup = dedup_drop_paths(&[file.clone(), file.clone()]);
+        assert_eq!(dup, vec![file.clone()]);
+        assert!(drop_items_exist(&dup));
+        let missing = base.join("missing.txt");
+        let mut mixed = dup.clone();
+        mixed.push(missing);
+        assert!(drop_items_exist(&mixed));
+        mixed.retain(|p| p.exists());
+        assert_eq!(mixed, vec![file]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+/// 拖入路径按 Python `os.path.normcase` 口径去重（Windows 下大小写与分隔符归一）。
+fn dedup_drop_paths(raw: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for path in raw {
+        let key = if cfg!(windows) {
+            path.to_string_lossy().replace('/', "\\").to_lowercase()
+        } else {
+            path.to_string_lossy().into_owned()
+        };
+        if seen.insert(key) {
+            out.push(path.clone());
+        }
+    }
+    out
+}
+
+/// 与 Python add_paths 一致的桶采样：≤64 逐项验存在；更多时只看前后各 8 个样本。
+fn drop_items_exist(items: &[std::path::PathBuf]) -> bool {
+    if items.len() <= 64 {
+        return items.iter().any(|p| p.exists());
+    }
+    items
+        .iter()
+        .take(8)
+        .chain(items.iter().rev().take(8))
+        .any(|p| p.exists())
+}
+
 /// 原生属性面板已开放的规则（a/b/c 三个字段即可配置；编号/模板已接纯 Rust NameCtx）。
 pub const TEXT_RULE_KINDS: [&str; 19] = [
     "replace",
@@ -1598,12 +1651,13 @@ impl WorkspacePage {
             .pb(px(MARGIN_B))
             .on_drop(cx.listener(
                 |this: &mut FileCatApp, paths: &ExternalPaths, _window: &mut Window, cx| {
-                    let items: Vec<std::path::PathBuf> = paths
-                        .paths()
-                        .iter()
-                        .filter(|p| p.exists())
-                        .cloned()
-                        .collect();
+                    let mut items = dedup_drop_paths(paths.paths());
+                    if !drop_items_exist(&items) {
+                        return;
+                    }
+                    if items.len() <= 64 {
+                        items.retain(|p| p.exists());
+                    }
                     let Some(first) = items.first() else {
                         return;
                     };
