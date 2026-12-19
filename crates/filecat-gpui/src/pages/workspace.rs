@@ -1396,6 +1396,35 @@ impl WorkspacePage {
                                 .flex()
                                 .items_center()
                                 .child(div().flex_1().child(text("加载预设", 16.0, T1, true)))
+                                .child({
+                                    let dir_for_import = dir_text.clone();
+                                    button("ws-preset-import", "导入…", ButtonKind::Sm, Some("plus"), false).on_click(
+                                        cx.listener(move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                            if let Some(src) = rfd::FileDialog::new()
+                                                .add_filter("FileCat 预设", &["json"])
+                                                .pick_file()
+                                            {
+                                                let shown = src.to_string_lossy().into_owned();
+                                                match presets::load_value(&shown) {
+                                                    Ok(val) => {
+                                                        let preset = Preset::from_dict(&val);
+                                                        let name = preset.name.clone();
+                                                        match presets::save(&preset, "", &dir_for_import) {
+                                                            Ok(path) => {
+                                                                this.workspace.preset_note = preset.note.clone();
+                                                                this.status = format!("已导入预设「{name}」：{path}").into();
+                                                            }
+                                                            Err(err) => this.status = format!("写入导入预设失败：{err}").into(),
+                                                        }
+                                                    }
+                                                    Err(err) => this.status = format!("导入预设失败：不是有效的预设 JSON（{err}）").into(),
+                                                }
+                                                cx.notify();
+                                            }
+                                        }),
+                                    )
+                                })
+                                .child(div().w(px(8.0)))
                                 .child(
                                     div()
                                         .id("ws-preset-close")
@@ -1472,6 +1501,33 @@ impl WorkspacePage {
                                         let path = custom_path.clone().unwrap_or_default();
                                         let dir_for_delete = dir_text.clone();
                                         row.child(
+                                            div()
+                                                .id(SharedString::from(format!("ws-preset-export-{i}")))
+                                                .cursor_pointer()
+                                                .hover(|s| s.opacity(0.6))
+                                                .on_click({
+                                                    let path = path.clone();
+                                                    cx.listener(move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                                        cx.stop_propagation();
+                                                        if let Some(dest) = rfd::FileDialog::new()
+                                                            .add_filter("FileCat 预设", &["json"])
+                                                            .set_file_name("FileCat-预设.json")
+                                                            .save_file()
+                                                        {
+                                                            let src = std::path::Path::new(&path);
+                                                            let result = std::fs::read(src)
+                                                                .and_then(|bytes| std::fs::write(&dest, bytes));
+                                                            this.status = match result {
+                                                                Ok(()) => format!("已导出预设：{}", dest.to_string_lossy()).into(),
+                                                                Err(err) => format!("导出预设失败：{err}").into(),
+                                                            };
+                                                            cx.notify();
+                                                        }
+                                                    })
+                                                })
+                                                .child(icon("save", T3, 14.0)),
+                                        )
+                                        .child(
                                             div()
                                                 .id(SharedString::from(format!("ws-preset-del-{i}")))
                                                 .cursor_pointer()
