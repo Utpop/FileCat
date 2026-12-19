@@ -301,16 +301,18 @@ impl ExtractPage {
                             .take()
                             .map(|t| t.elapsed().as_secs_f32())
                             .unwrap_or(0.0);
+                        let rate = if elapsed > 0.05 { cur as f32 / elapsed } else { 0.0 };
                         match result {
                             Ok(r) => {
                                 let text = format!(
-                                    "提取{}：成功 {} · 跳过 {} · 失败 {} · 清理空目录 {} · 耗时 {:.1}s",
+                                    "提取{}：成功 {} · 跳过 {} · 失败 {} · 清理空目录 {} · 耗时 {:.1}s · 平均 {:.1} 项/s",
                                     if r.stopped { "已停止" } else { "完成" },
                                     r.succeeded,
                                     r.skipped,
                                     r.failed,
                                     r.cleaned_dirs,
-                                    elapsed
+                                    elapsed,
+                                    rate
                                     );
                                     this.extract.items = r.items.clone();
                                     this.extract.stats_done = r.succeeded;
@@ -329,7 +331,7 @@ impl ExtractPage {
                                     .into();
                                 }
                                 Err(err) => {
-                                let text = format!("提取失败：{err}（耗时 {elapsed:.1}s）");
+                                let text = format!("提取失败：{err}（耗时 {elapsed:.1}s · 平均 {rate:.1} 项/s）");
                                     this.extract.progress_label = text.clone();
                                     this.extract.status_text = text.clone();
                                     this.extract.status_color = ERR;
@@ -346,8 +348,9 @@ impl ExtractPage {
                                 .map(|t| t.elapsed().as_secs_f32())
                                 .unwrap_or(0.0);
                             let pct = if total > 0 { cur * 100 / total } else { 0 };
+                            let rate = if elapsed > 0.05 { cur as f32 / elapsed } else { 0.0 };
                             this.extract.progress_label =
-                                format!("{cur} / {total} · {pct}% · {elapsed:.1}s · {msg}");
+                                format!("{cur} / {total} · {pct}% · {elapsed:.1}s · {rate:.1} 项/s · {msg}");
                             }
                             cx.notify();
                             true
