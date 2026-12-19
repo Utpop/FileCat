@@ -38,6 +38,7 @@ class HistoryPage(QWidget):
     COL_W = (24, 150, 84, 0, 96, 150, 200, 90)
     KIND_W = COL_W[2]       # 类型胶囊所在列
     COUNT_W = COL_W[4]      # 数量列
+    LOG_W = COL_W[6]        # 日志文件名所在列
     ACT_W = COL_W[7]        # 操作列
     # 结果列按**本批记录里最长的结果文字**定宽，再夹在上下限之间。
     # 写死 150 的时候「成功 12776」只有 96px，右边平白空出 54px —— 就是那条
@@ -165,7 +166,7 @@ class HistoryPage(QWidget):
         act_head = cell("操作", self.ACT_W, Qt.AlignRight, self.ACT_PAD)
         self._head = grid_row([Item(("", 24)), (Item(("执行时间", 150)), 150),
                                kind_head, dir_head, count_head, res_head,
-                               (Item(("日志文件", 200)), 200), act_head],
+                               (Item(("日志文件", self.LOG_W)), self.LOG_W), act_head],
                               36, pad=(0, self.HEAD_PAD), holder=Strip(C["s1"]))
         return self._head
 
@@ -398,12 +399,16 @@ class HistoryPage(QWidget):
         res.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
         log = Elided(str(row.get("name") or ""), 11, 400, C["t2"])
-        log.setFixedWidth(200)
+        # Elided 构造时把横向策略设成 Ignored（长文本交给布局去压），这里却是
+        # 定宽列：不先改回 Fixed，QHBoxLayout 仍按 Ignored 给它排 0 宽，
+        # 日志名就会保持 200px 的实际宽度、原地压在「操作」列的撤销按钮下面。
+        log.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        log.setFixedWidth(self.LOG_W)
         log.setToolTip("日志文件：%s" % path)
-        # 定宽单元格必须保留默认的 Preferred 策略：换成 Ignored 后 QWidgetItem
-        # 的 sizeHint 在这一维会变成 0，布局按 0 分配完再被 min/max 夹回 200，
-        # 结果是这一列「不占位但占地方」，右边两列整片重叠 —— 前面那个大空隙
-        # 就是这么来的。Ignored 只给唯一那条 1fr 列用。
+        # 定宽单元格必须给 Fixed/Preferred 策略：Ignored 会让 QWidgetItem 的
+        # sizeHint 变成 0，布局按 0 分配宽度，控件却被定宽夹回 200px ——
+        # 「不占位但占地方」，右侧的「操作」列就叠到日志名上。Ignored 只给
+        # 唯一那条 1fr 的「目标目录」列用。
 
         act_w = QWidget()
         act_w.setFixedWidth(self.ACT_W)

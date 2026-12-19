@@ -18,7 +18,7 @@ _TMP = tempfile.mkdtemp(prefix="filecat_detail_")
 os.environ["NAMECAT_LOG_DIR"] = os.path.join(_TMP, "rename_logs")
 
 from PySide6.QtCore import QEventLoop, QTimer
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QWidget
 app = QApplication([])
 from ui import base
 base.FAMILY = base.load_fonts()
@@ -152,6 +152,13 @@ def main():
 
     # ---- 6. 布局与口径（这几条曾经踩过坑，锁住）----
     from PySide6.QtCore import Qt as _Qt
+    # 执行记录页一直藏在 QStackedWidget 后面时，宽高还是 640x480 的默认值，
+    # 根本没经过布局：逐列几何都是未布局的初值，delta 全 0，重叠量不出来。
+    # 先切到前台让它真正排版，再量。
+    w.stack.setCurrentIndex(2)
+    wait_until(lambda: hist.isVisible() and hist.width() > 1000, 5000)
+    check(hist.isVisible() and hist.width() > 1000,
+          "执行记录页已显示并完成布局：%dx%d" % (hist.width(), hist.height()))
     head = None
     for ch in hist.findChildren(QWidget):
         lay = ch.layout()
@@ -194,6 +201,28 @@ def main():
             act_cell = body_row.layout().itemAt(7).widget()
             check(act_cell.layout().contentsMargins().right() >= 24,
                   "撤销距右边缘留白：%dpx" % act_cell.layout().contentsMargins().right())
+            # 日志列是定宽列，但 Elided 默认横向策略是 Ignored。策略不改回
+            # Fixed 时布局按 0 宽给它排位，它却保持 200px 实际宽度，整列压在
+            # 操作列下面 —— 截图里「撤销」叠在日志文件名上就是这么来的。
+            log_cell = body_row.layout().itemAt(6).widget()
+            log_w = hist.COL_W[6]
+            log_left = log_cell.mapTo(hist, log_cell.rect().topLeft()).x()
+            act_left = act_cell.mapTo(hist, act_cell.rect().topLeft()).x()
+            check(log_cell.width() == log_w
+                  and log_cell.minimumWidth() == log_w
+                  and log_cell.maximumWidth() == log_w,
+                  "日志列按 %dpx 定宽参与布局" % log_w)
+            check(log_left + log_cell.width() <= act_left,
+                  "日志列与操作列不重叠：日志右缘 %d <= 操作左缘 %d"
+                  % (log_left + log_cell.width(), act_left))
+            undo_btn = next((b for b in act_cell.findChildren(QPushButton)
+                             if b.text() == "撤销"), None)
+            check(undo_btn is not None, "有可撤销记录的行有撤销按钮")
+            if undo_btn is not None:
+                btn_left = undo_btn.mapTo(hist, undo_btn.rect().topLeft()).x()
+                check(btn_left >= log_left + log_cell.width(),
+                      "撤销按钮在日志列右侧：按钮左缘 %d >= 日志右缘 %d"
+                      % (btn_left, log_left + log_cell.width()))
             # 结果列宽跟着内容走：写死 150 时「成功 2」右边会空出一条竖带
             res_w = res_cell.width()
             fm = res_cell.fontMetrics()
@@ -203,6 +232,30 @@ def main():
             check(res_w >= want, "结果列不裁字：列宽 %d >= 文字 %d" % (res_w, want))
         check(head.layout().itemAt(7).widget().contentsMargins().right() >= 24,
               "「操作」表头与数据行同一份右留白")
+
+    # 窗口宽度变化后（含最小宽度）同样不能叠：逐行复核日志右缘与操作左缘。
+    for win_w, win_h in ((1240, 720), (1800, 1000)):
+        w.resize(win_w, win_h)
+        app.processEvents()
+        app.processEvents()
+        overlaps = []
+        for bi in range(hist.body_lay.count()):
+            box = hist.body_lay.itemAt(bi).widget()
+            if box is None:
+                continue
+            r = next((ch for ch in box.findChildren(QWidget)
+                      if ch.objectName() == "LRow"), None)
+            if r is None or r.layout() is None or r.layout().count() != 8:
+                continue
+            log_w = r.layout().itemAt(6).widget()
+            act_w = r.layout().itemAt(7).widget()
+            lr = log_w.mapTo(hist, log_w.rect().topLeft()).x() + log_w.width()
+            al = act_w.mapTo(hist, act_w.rect().topLeft()).x()
+            if lr > al:
+                overlaps.append((bi, lr, al))
+        check(hist.width() > 1000 and not overlaps,
+              "%dx%d 下全部 %d 行日志列不压操作列：%s"
+              % (win_w, win_h, len(hist._rows), overlaps[:3] or "无重叠"))
     # 两类胶囊按**类型**分别取色。原来只取"第一个匹配的标签"，而列表按时间
     # 倒序、第一条可能是文件提取（蓝），于是随机判「重命名不是绿」—— flaky
     # 了十几轮才抓到。断言必须指名道姓，不能靠"碰到的第一个"。
