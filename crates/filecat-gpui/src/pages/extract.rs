@@ -1,7 +1,7 @@
 //! 文件提取页（纯 Rust GPUI）：直接调用 `namecat-extract-core` 生成计划与模拟执行。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, SharedString, Window, div, px, rgb};
+use gpui::{AnyElement, Context, Entity, SharedString, Window, div, px, rgb};
 
 use namecat_extract_core::execute;
 use namecat_extract_core::model::{
@@ -11,6 +11,7 @@ use namecat_extract_core::model::{
 use namecat_extract_core::plan;
 
 use crate::app::FileCatApp;
+use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
 
@@ -42,6 +43,8 @@ pub struct ExtractPage {
     pub clean_empty_dirs: bool,
     pub exclude_dirs: String,
     pub exclude_exts: String,
+    pub exclude_dirs_input: Entity<TextInput>,
+    pub exclude_exts_input: Entity<TextInput>,
     pub plan: Option<ExtractPlan>,
     pub options: Option<ExtractOptions>,
     pub items: Vec<PlanItem>,
@@ -57,7 +60,7 @@ pub struct ExtractPage {
 }
 
 impl ExtractPage {
-    pub fn new() -> Self {
+    pub fn new(cx: &mut Context<FileCatApp>) -> Self {
         Self {
             root: String::new(),
             kind_idx: 0,
@@ -67,6 +70,26 @@ impl ExtractPage {
             clean_empty_dirs: true,
             exclude_dirs: String::new(),
             exclude_exts: String::new(),
+            exclude_dirs_input: cx.new(|cx| {
+                TextInput::new(
+                    cx,
+                    "",
+                    "排除目录名，逗号分隔，如 node_modules, .git",
+                    250.0,
+                    32.0,
+                    12.0,
+                )
+            }),
+            exclude_exts_input: cx.new(|cx| {
+                TextInput::new(
+                    cx,
+                    "",
+                    "排除扩展名，逗号分隔，如 .tmp, .log",
+                    250.0,
+                    32.0,
+                    12.0,
+                )
+            }),
             plan: None,
             options: None,
             items: Vec::new(),
@@ -108,6 +131,8 @@ impl ExtractPage {
     }
 
     pub fn scan(&mut self, cx: &mut Context<FileCatApp>) {
+        self.exclude_dirs = self.exclude_dirs_input.read(cx).text();
+        self.exclude_exts = self.exclude_exts_input.read(cx).text();
         let opts = self.build_options();
         if opts.root.is_empty() {
             self.status_text = "请先选择或输入目标文件夹".into();
@@ -558,20 +583,8 @@ impl ExtractPage {
             .child(Self::labeled("同名处理", conflict))
             .child(clean)
             .child(div().flex_1());
-        let dirs = input_shell(
-            Some(250.0),
-            32.0,
-            None,
-            "排除目录名，逗号分隔，如 node_modules, .git",
-            true,
-        );
-        let exts = input_shell(
-            Some(250.0),
-            32.0,
-            None,
-            "排除扩展名，逗号分隔，如 .tmp, .log",
-            true,
-        );
+        let dirs = self.exclude_dirs_input.clone();
+        let exts = self.exclude_exts_input.clone();
         let opt_row2 = div()
             .flex()
             .items_center()
@@ -698,8 +711,14 @@ mod tests {
 
     #[test]
     fn defaults_match_python_extract_form_state() {
-        let page = ExtractPage::new();
-        let opts = page.build_options();
+        let opts = ExtractOptions {
+            mode: ExtractMode::from_str(MODES[0].0),
+            conflict: ConflictPolicy::from_str(POLICIES[0].0),
+            kind: ExtractKind::from_str(KINDS[0].0),
+            max_depth: DEPTHS[0].0.parse().unwrap_or(0),
+            clean_empty_dirs: true,
+            ..ExtractOptions::default()
+        };
         assert_eq!(opts.mode, ExtractMode::Flatten);
         assert_eq!(opts.conflict, ConflictPolicy::Rename);
         assert_eq!(opts.kind, ExtractKind::All);

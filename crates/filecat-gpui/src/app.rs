@@ -56,7 +56,7 @@ pub struct FileCatApp {
 }
 
 impl FileCatApp {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         let root = std::env::var("FILECAT_GPUI_START_ROOT")
             .ok()
             .filter(|v| !v.trim().is_empty())
@@ -71,16 +71,15 @@ impl FileCatApp {
             "llm" => Page::Llm,
             _ => Page::Workspace,
         };
+        let mut extract = ExtractPage::new(cx);
+        extract.root = std::env::var("FILECAT_GPUI_START_ROOT").unwrap_or_default();
+        let llm = LlmPage::new(cx);
         let mut app = Self {
             active,
             workspace: WorkspacePage::new(root.clone()),
-            extract: {
-                let mut page = ExtractPage::new();
-                page.root = std::env::var("FILECAT_GPUI_START_ROOT").unwrap_or_default();
-                page
-            },
+            extract,
             history: HistoryPage::new(),
-            llm: LlmPage::new(),
+            llm,
             status: "就绪".into(),
             status_path: if root.is_empty() {
                 "".into()
@@ -98,7 +97,36 @@ impl FileCatApp {
             _ => {}
         }
         if active == Page::Extract {
-            app.extract.scan(_cx);
+            app.extract.scan(cx);
+        }
+        for input in [
+            &app.llm.name_input,
+            &app.llm.base_url_input,
+            &app.llm.models_url_input,
+            &app.llm.manual_model_input,
+        ] {
+            cx.observe(input, |this: &mut FileCatApp, _, cx| {
+                this.llm.dirty = true;
+                cx.notify();
+            })
+            .detach();
+        }
+        for input in [
+            &app.extract.exclude_dirs_input,
+            &app.extract.exclude_exts_input,
+        ] {
+            cx.observe(input, |this: &mut FileCatApp, _, cx| {
+                if this.extract.plan.is_some() {
+                    this.extract.plan = None;
+                    this.extract.options = None;
+                    this.extract.items.clear();
+                    this.extract.status_text = "选项已改动，请重新扫描预览".into();
+                    this.extract.status_color = WARN;
+                    this.extract.progress_label = "就绪".into();
+                    cx.notify();
+                }
+            })
+            .detach();
         }
         app
     }
@@ -487,6 +515,9 @@ impl FileCatApp {
 
 impl Render for FileCatApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.active == Page::Llm {
+            self.llm.sync_from_inputs(cx);
+        }
         let page: AnyElement = match self.active {
             Page::Workspace => self.workspace.render(cx),
             Page::Extract => self.extract.render(cx),

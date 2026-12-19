@@ -3,13 +3,14 @@
 use std::path::PathBuf;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Window, div, px, rgb};
+use gpui::{AnyElement, App, Context, Entity, Window, div, px, rgb};
 
 use namecat_core::llm;
 use namecat_core::provider::{self, Config};
 
 use crate::app::FileCatApp;
 use crate::backend;
+use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
 
@@ -21,10 +22,15 @@ pub struct LlmPage {
     pub secret_saved: bool,
     pub config_saved: bool,
     pub notice_visible: bool,
+    pub dirty: bool,
+    pub name_input: Entity<TextInput>,
+    pub base_url_input: Entity<TextInput>,
+    pub models_url_input: Entity<TextInput>,
+    pub manual_model_input: Entity<TextInput>,
 }
 
 impl LlmPage {
-    pub fn new() -> Self {
+    pub fn new(cx: &mut Context<FileCatApp>) -> Self {
         let config_path = backend::data_root()
             .join(provider::CONFIG_NAME)
             .to_string_lossy()
@@ -39,6 +45,38 @@ impl LlmPage {
         let config_saved = PathBuf::from(&config_path).is_file();
         let secret_saved = !cfg.api_key.is_empty();
         let instruction = llm::read_instruction(&instruction_path_str);
+        let name_input = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                cfg.name.clone(),
+                "例如 OpenAI Compatible",
+                260.0,
+                30.0,
+                12.0,
+            )
+        });
+        let base_url_input = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                cfg.base_url.clone(),
+                "https://api.openai.com/v1",
+                300.0,
+                30.0,
+                12.0,
+            )
+        });
+        let models_url_input = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                cfg.models_url.clone(),
+                "留空 = 按基础 URL 自动推算",
+                300.0,
+                30.0,
+                12.0,
+            )
+        });
+        let manual_model_input =
+            cx.new(|cx| TextInput::new(cx, "", "手动输入模型名", 200.0, 30.0, 12.0));
         Self {
             cfg,
             instruction,
@@ -47,7 +85,26 @@ impl LlmPage {
             secret_saved,
             config_saved,
             notice_visible: true,
+            dirty: false,
+            name_input,
+            base_url_input,
+            models_url_input,
+            manual_model_input,
         }
+    }
+
+    /// 把可编辑输入框的当前文本同步进生效明细（只更新内存，不落盘）。
+    pub fn sync_from_inputs(&mut self, cx: &App) {
+        let name = self.name_input.read(cx).text();
+        let base_url = self.base_url_input.read(cx).text();
+        let models_url = self.models_url_input.read(cx).text();
+        self.cfg.name = if name.trim().is_empty() {
+            "OpenAI Compatible".into()
+        } else {
+            name.trim().to_string()
+        };
+        self.cfg.base_url = base_url.trim().to_string();
+        self.cfg.models_url = models_url.trim().to_string();
     }
 
     pub fn reload(&mut self) {
@@ -329,7 +386,16 @@ impl LlmPage {
             .flex()
             .items_center()
             .justify_end()
-            .child(text("与磁盘一致", 11.0, T3, false));
+            .child(text(
+                if self.dirty {
+                    "有未保存的修改"
+                } else {
+                    "与磁盘一致"
+                },
+                11.0,
+                if self.dirty { WARN } else { T3 },
+                false,
+            ));
         let actions = [
             dirty_label.into_any_element(),
             button(
@@ -400,7 +466,7 @@ impl LlmPage {
             Self::row(
                 "供应商名称",
                 "只是给这个配置起个名字，不影响连接",
-                Self::field(&self.cfg.name, "例如 OpenAI Compatible", 260.0, 30.0),
+                self.name_input.clone().into_any_element(),
             ),
             Self::row(
                 "协议",
@@ -415,7 +481,7 @@ impl LlmPage {
             Self::row(
                 "基础 URL",
                 "接口根地址；一般不带 /chat/completions",
-                Self::field(&self.cfg.base_url, "https://api.openai.com/v1", 300.0, 30.0),
+                self.base_url_input.clone().into_any_element(),
             ),
             Self::row(
                 "API Key",
@@ -445,7 +511,7 @@ impl LlmPage {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(Self::field("", "手动输入模型名", 200.0, 30.0))
+            .child(self.manual_model_input.clone())
             .child(button(
                 "llm-add-model",
                 "添加",
@@ -481,12 +547,7 @@ impl LlmPage {
             Self::row(
                 "模型列表 URL",
                 "拉模型清单用的地址；留空按基础 URL 推算",
-                Self::field(
-                    &self.cfg.models_url,
-                    "留空 = 按基础 URL 自动推算",
-                    300.0,
-                    30.0,
-                ),
+                self.models_url_input.clone().into_any_element(),
             ),
             div()
                 .h(px(132.0))

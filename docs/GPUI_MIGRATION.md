@@ -24,6 +24,7 @@ crates/filecat-gpui/
   src/assets.rs         AssetSource：内嵌图标/Png，不读运行目录外部文件
   src/theme.rs          ui/base.py 的 C 色板 / 圆角 / 窗格尺寸 / 语气色枚举
   src/widgets.rs        原生基础控件：文本、按钮 7 种 kind、Badge、Chip、Check、Select、Input 外观、PageHead、EmptyState
+  src/input.rs          通用可编辑单行 TextInput（GPUI 官方 input 示例的 IME/选区/剪贴板实现 + FileCat 皮肤）
   src/app.rs            根视图：顶栏 + 侧栏 + 四页 + 状态栏 + LLM 气泡 + 撤销确认弹层
   src/backend/          纯 Rust 桥：直接调 namecat-core / namecat-extract-core，不依赖 namecat-py
     mod.rs              NAMECAT_LOG_DIR / %APPDATA%\\FileCat / Name_backup 路径口径
@@ -83,7 +84,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 项目 | 状态 | 说明 |
 |---|---|---|
 | 空状态像素布局 | 已完成 | 与 Python 实机对照：工具栏/类型分段/选项/清单/底部进度+胶囊+按钮 |
-| 选项交互（类型/搬运/深度/同名/清空文件夹） | 已完成（交互态） | 点击循环/切换；文本输入待接原生输入框 |
+| 选项交互（类型/搬运/深度/同名/清空文件夹/排除输入框） | 已完成（交互态） | 点击循环/切换；排除目录、排除扩展名已接可编辑 TextInput，扫描时读回并驱动引擎；修改已生成计划后自动标脏并清空待重扫 |
 | 原生生成计划 `namecat_extract_core::plan::build_plan` | 已完成 | `ExtractPage::scan` 直接调纯 Rust core，不再经 PyO3 |
 | 计划清单渲染 | 已完成（平铺基础态） | 用 5 文件嵌套夹具实机扫描验证：4 可执行 + 1 跳过（已在目标位置），底部「共 5 / 待处理 4 / 跳过 1」，按钮随计划启用；按目标目录的分组树/折叠待补 |
 | 模拟运行 `execute(dry_run=true)` | 已完成（后端） | 单元测试确认零改动；按钮已接线 |
@@ -108,7 +109,8 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 首屏布局：页头/提示条/左表单滚动区/右生效明细+整理要求 | 已完成 | 实机对照 Python 截图；文字/配色/间距一致 |
 | 读取真实 `llm_provider.json` / 环境变量兜底 / 不显示密钥 | 已完成 | 直接调 `provider::effective_provider_config` |
 | 整理要求读取显示 / 行数 | 已完成 | `llm_instruction.txt` 真实内容；文本在原生窗口自动换行 |
-| 所有输入框/下拉/保存/测试连接/拉模型/添加模型 | 未开始 | 需通用可编辑 TextInput 与异步 HTTP（core provider Transport 可复用） |
+| 可编辑输入框（名称 / 基础 URL / 模型列表 URL / 手动模型名） | 已完成（输入与生效预览） | 通用 TextInput 支持焦点、光标、选区、Ctrl+A/C/V/X、退格/删除/Home/End 与 IME 标记；改动点亮「有未保存的修改」，右侧生效明细实时跟随名称/URL |
+| API Key 遮蔽输入、协议/预设/模型下拉菜单、保存/测试连接/拉模型/添加模型 | 未开始 | 需密钥遮罩输入与异步 HTTP（core provider Transport 可复用） |
 | 恢复默认/保存要求/重新加载写盘 | 未开始 | core llm::write_instruction 已有 |
 
 ## 5. 实机验证记录（2026-12-19）
@@ -122,9 +124,8 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 
 ## 6. 后续顺序建议
 
-1. 通用可编辑 TextInput（GPUI 0.3 无内置控件，按官方 input 示例实现 IME/选区/粘贴，统一皮肤）。
-2. 重命名后端服务层：把 `py_scan/py_plan/py_ops` 的纯编排提炼进新的 Rust crate 或模块，GPUI 异步任务调用。
-3. 重命名工作台完整交互：规则链 + 24 类属性面板 + 预览表。
-4. 提取页清单树/筛选/执行确认/撤销/进度。
-5. LLM 配置读写、测连、模型拉取；帮助/预设对话框；快捷键与拖放。
-6. 原生单 exe 打包、图标资源、版本/发布脚本切到纯 Rust，移除 Python 运行期依赖。
+1. 重命名后端服务层：把 `py_scan/py_plan/py_ops` 的纯编排提炼进新的 Rust crate 或模块，GPUI 异步任务调用。
+2. 重命名工作台完整交互：规则链 + 24 类属性面板 + 预览表（路径框复用 TextInput）。
+3. 提取页清单树/筛选/执行确认/撤销/进度；LLM 配置保存/测连/拉模型与要求写盘。
+4. 帮助/预设对话框；全局快捷键与拖放；API Key 遮蔽与多行编辑。
+5. 原生单 exe 打包、图标资源、版本/发布脚本切到纯 Rust，移除 Python 运行期依赖。
