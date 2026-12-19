@@ -62,6 +62,7 @@ pub struct FileCatApp {
     pub pending_apply: Option<PendingApply>,
     pub pending_extract_apply: bool,
     pub pending_extract_undo: bool,
+    pub help_open: bool,
 }
 
 impl FileCatApp {
@@ -99,6 +100,7 @@ impl FileCatApp {
             pending_apply: None,
             pending_extract_apply: false,
             pending_extract_undo: false,
+            help_open: false,
         };
         match active {
             Page::History => {
@@ -311,7 +313,7 @@ impl FileCatApp {
         cx.notify();
     }
 
-    fn header(&self, _cx: &mut Context<Self>) -> AnyElement {
+    fn header(&self, cx: &mut Context<Self>) -> AnyElement {
         let version = format!("v{}", namecat_core::APP_VER);
         let help = div()
             .id("top-help")
@@ -322,6 +324,12 @@ impl FileCatApp {
             .rounded(px(15.0))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(S2)))
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.help_open = true;
+                    cx.notify();
+                },
+            ))
             .child(icon("help", T2, 17.0));
         div()
             .h(px(HEADER_H))
@@ -543,6 +551,65 @@ impl FileCatApp {
     }
 
     fn confirm_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.help_open {
+            let root = crate::backend::data_root();
+            let body = format!(
+                "文件都存放在 %APPDATA%\\FileCat 下：\n\n重命名撤销日志：\n{}\n\n文件提取撤销日志：\n{}\n\n预设：\n{}\n\nLLM 要求文件：\n{}\n\n项目主页：https://github.com/Utpop/FileCat",
+                crate::backend::rename_log_dir().to_string_lossy(),
+                root.join("Extract").join("Rollback_Log").to_string_lossy(),
+                root.join("presets").to_string_lossy(),
+                root.join(namecat_core::llm::INSTRUCTION_NAME)
+                    .to_string_lossy(),
+            );
+            return div()
+                .id("help-overlay")
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000055))
+                .occlude()
+                .child(
+                    div()
+                        .w(px(620.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.0))
+                        .p(px(20.0))
+                        .rounded(px(8.0))
+                        .bg(rgb(WHITE))
+                        .border(px(1.0))
+                        .border_color(rgb(LINE))
+                        .shadow_lg()
+                        .child(text("帮助", 16.0, T1, true))
+                        .child(
+                            div()
+                                .font_family(FONT)
+                                .text_size(px(13.0))
+                                .line_height(px(21.0))
+                                .text_color(rgb(T1))
+                                .child(body),
+                        )
+                        .child(
+                            div().flex().justify_end().child(
+                                button("help-close", "知道了", ButtonKind::Primary, None, false)
+                                    .on_click(cx.listener(
+                                        |this: &mut FileCatApp,
+                                         _: &gpui::ClickEvent,
+                                         _window: &mut Window,
+                                         cx| {
+                                            this.help_open = false;
+                                            cx.notify();
+                                        },
+                                    )),
+                            ),
+                        ),
+                )
+                .into_any_element();
+        }
         if self.pending_extract_undo {
             return div()
                 .id("extract-undo-overlay")
