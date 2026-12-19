@@ -99,7 +99,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 - 协议下拉轮换 core `PROTOCOLS`；预设下拉轮换 `PROVIDER_PRESETS` + core `apply_preset` 回填输入框；模型下拉轮换 `cfg.models`；「添加」手动模型去重入列表并选中。改动会点亮「有未保存的修改」。
 - 「保存配置」：core `provider::save_config` 写 `llm_provider.json`，密钥输入非空时经 core `secrets`(DPAPI) 单独保存，留空 None 不动；成功后清输入/标脏/回状态。**未在真实用户配置上点击保存测试**。
 - 「打开配置目录」资源管理器打开数据根；整理要求重新加载/恢复默认/保存要求已接 core `llm::read_instruction/write_instruction`；编辑区仍只读，不是多行可编辑。
-- 「测试连接」调 core `provider::test_connection` + `backend::llm_transport::UreqTransport`（ureq3 纯 Rust），结果写状态栏与 last_test 徽章（已连接/连接失败/未就绪）；「获取模型列表」调 core `provider::list_models` 替换 cfg.models、空模型选首个、标脏。**当前网络调用在 UI 线程同步执行会阻塞，后台化/取消/超时体验待补**。左下 LLM 气泡未接真实测连状态。
+- 「测试连接」调 core `provider::test_connection` + `backend::llm_transport::UreqTransport`（ureq3 纯 Rust），在 `cx.spawn` + `background_executor().spawn` 后台线程执行，不阻塞 UI；运行中防重复点击，徽章显示测试中…/已连接/连接失败/未就绪，完成回主线程写状态栏与 last_test；「获取模型列表」同样后台调用 core `provider::list_models`，完成后替换 cfg.models、空模型选首个、标脏并提示保存。请求取消/超时细粒度控制待补；左下 LLM 气泡未接真实测连状态。
 
 ## 5. 当前未完成清单（按优先级）
 

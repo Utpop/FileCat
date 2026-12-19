@@ -29,6 +29,8 @@ pub struct LlmPage {
     pub manual_model_input: Entity<TextInput>,
     pub api_key_input: Entity<TextInput>,
     pub last_test: Option<(bool, String)>,
+    pub probing: bool,
+    pub fetching: bool,
 }
 
 impl LlmPage {
@@ -97,6 +99,8 @@ impl LlmPage {
             manual_model_input,
             api_key_input,
             last_test: None,
+            probing: false,
+            fetching: false,
         }
     }
 
@@ -201,10 +205,14 @@ impl LlmPage {
             ("模型列表", models),
             ("配置来源", source.to_string()),
         ];
-        let badge_el = match &self.last_test {
-            Some((true, _)) => badge("已连接", Tone::Ok).into_any_element(),
-            Some((false, _)) => badge("连接失败", Tone::Err).into_any_element(),
-            None => badge("未就绪", Tone::Muted).into_any_element(),
+        let badge_el = if self.probing {
+            badge("测试中…", Tone::Info).into_any_element()
+        } else {
+            match &self.last_test {
+                Some((true, _)) => badge("已连接", Tone::Ok).into_any_element(),
+                Some((false, _)) => badge("连接失败", Tone::Err).into_any_element(),
+                None => badge("未就绪", Tone::Muted).into_any_element(),
+            }
         };
         let mut col = div()
             .flex()
@@ -609,13 +617,30 @@ impl LlmPage {
                             this.llm.cfg.api_key = entered;
                         }
                         let cfg = this.llm.cfg.clone();
-                        let result = provider::test_connection(
-                            &cfg,
-                            &crate::backend::llm_transport::UreqTransport,
-                        );
-                        this.llm.last_test = Some((result.ok, result.message.clone()));
-                        this.status = format!("测试连接：{}", result.message).into();
+                        if this.llm.probing {
+                            return;
+                        }
+                        this.llm.probing = true;
+                        this.status = "正在后台测试连接…".into();
                         cx.notify();
+                        cx.spawn(async move |this, cx| {
+                            let result = cx
+                                .background_executor()
+                                .spawn(async move {
+                                    provider::test_connection(
+                                        &cfg,
+                                        &crate::backend::llm_transport::UreqTransport,
+                                    )
+                                })
+                                .await;
+                            let _ = this.update(cx, |this, cx| {
+                                this.llm.probing = false;
+                                this.llm.last_test = Some((result.ok, result.message.clone()));
+                                this.status = format!("测试连接：{}", result.message).into();
+                                cx.notify();
+                            });
+                        })
+                        .detach();
                     },
                 ))
                 .into_any_element(),
@@ -710,25 +735,43 @@ impl LlmPage {
                             this.llm.cfg.api_key = entered;
                         }
                         let cfg = this.llm.cfg.clone();
-                        let (models, err) = provider::list_models(
-                            &cfg,
-                            &crate::backend::llm_transport::UreqTransport,
-                        );
-                        if err.is_empty() {
-                            let count = models.len();
-                            this.llm.cfg.models = models;
-                            if this.llm.cfg.model.trim().is_empty() {
-                                if let Some(first) = this.llm.cfg.models.first() {
-                                    this.llm.cfg.model = first.clone();
-                                }
-                            }
-                            this.llm.dirty = true;
-                            this.status =
-                                format!("已获取 {count} 个模型（点「保存配置」落盘）").into();
-                        } else {
-                            this.status = format!("获取模型列表失败：{err}").into();
+                        if this.llm.fetching {
+                            return;
                         }
+                        this.llm.fetching = true;
+                        this.status = "正在后台获取模型列表…".into();
                         cx.notify();
+                        cx.spawn(async move |this, cx| {
+                            let (models, err) = cx
+                                .background_executor()
+                                .spawn(async move {
+                                    provider::list_models(
+                                        &cfg,
+                                        &crate::backend::llm_transport::UreqTransport,
+                                    )
+                                })
+                                .await;
+                            let _ = this.update(cx, |this, cx| {
+                                this.llm.fetching = false;
+                                if err.is_empty() {
+                                    let count = models.len();
+                                    this.llm.cfg.models = models;
+                                    if this.llm.cfg.model.trim().is_empty() {
+                                        if let Some(first) = this.llm.cfg.models.first() {
+                                            this.llm.cfg.model = first.clone();
+                                        }
+                                    }
+                                    this.llm.dirty = true;
+                                    this.status =
+                                        format!("已获取 {count} 个模型（点「保存配置」落盘）")
+                                            .into();
+                                } else {
+                                    this.status = format!("获取模型列表失败：{err}").into();
+                                }
+                                cx.notify();
+                            });
+                        })
+                        .detach();
                     },
                 ))
                 .into_any_element(),
