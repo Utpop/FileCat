@@ -4,10 +4,12 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Entity, SharedString, Window, div, px, rgb};
 
 use crate::app::FileCatApp;
-use crate::backend::rename::scan_root;
+use crate::backend::rename::{PlannedItem, compute_plan, scan_root};
 use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
+use gpui::App;
+use namecat_core::rules::{self, Rule};
 use namecat_core::scan::{self, ScanResult};
 
 pub const ONLY_LABELS: [&str; 5] = [
@@ -27,6 +29,11 @@ pub struct WorkspacePage {
     pub scanned: usize,
     pub sort_idx: usize,
     pub scan_result: Option<ScanResult>,
+    pub rules: Vec<Rule>,
+    pub selected_rule: Option<usize>,
+    pub plan: Option<Vec<PlannedItem>>,
+    pub rule_a_input: Entity<TextInput>,
+    pub rule_b_input: Entity<TextInput>,
 }
 
 impl WorkspacePage {
@@ -41,6 +48,12 @@ impl WorkspacePage {
             scanned: 0,
             sort_idx: 8,
             scan_result: None,
+            rules: Vec::new(),
+            selected_rule: None,
+            plan: None,
+            rule_a_input: cx.new(|cx| TextInput::new(cx, "", "要查找的文字", 220.0, 30.0, 12.0)),
+            rule_b_input: cx
+                .new(|cx| TextInput::new(cx, "", "替换为（可留空）", 220.0, 30.0, 12.0)),
         }
     }
 
@@ -93,6 +106,9 @@ impl WorkspacePage {
                             this.workspace.root =
                                 this.workspace.path_input.read(cx).text().trim().to_string();
                             this.workspace.scan();
+                            if !this.workspace.rules.is_empty() {
+                                this.workspace.recompute(cx);
+                            }
                             this.status = if this.workspace.root.trim().is_empty() {
                                 "请先选择要处理的文件夹".into()
                             } else {
@@ -205,7 +221,7 @@ impl WorkspacePage {
                     .items_center()
                     .gap(px(8.0))
                     .child(text("规则链", 13.0, T1, false))
-                    .child(badge("0 条", Tone::Muted))
+                    .child(badge(format!("{} 条", self.rules.len()), Tone::Muted))
                     .child(div().flex_1())
                     .child(
                         button(
@@ -220,12 +236,24 @@ impl WorkspacePage {
                              _: &gpui::ClickEvent,
                              _window: &mut Window,
                              cx| {
-                                this.workspace.scan_placeholder(cx);
+                                let idx = this.workspace.rules.len();
+                                this.workspace
+                                    .rules
+                                    .push(rules::make_rule("replace", "", "", ""));
+                                this.workspace.selected_rule = Some(idx);
+                                this.workspace
+                                    .rule_a_input
+                                    .update(cx, |input, cx| input.set_text("", cx));
+                                this.workspace
+                                    .rule_b_input
+                                    .update(cx, |input, cx| input.set_text("", cx));
+                                this.workspace.plan = None;
+                                cx.notify();
                             },
                         )),
                     ),
             )
-            .child(
+            .child(if self.rules.is_empty() {
                 div()
                     .flex_1()
                     .min_h(px(0.0))
@@ -239,8 +267,94 @@ impl WorkspacePage {
                         "doc",
                         "还没有规则",
                         "点右上角「添加规则」，或从预设加载一组规则。",
-                    )),
-            );
+                    ))
+                    .into_any_element()
+            } else {
+                div()
+                    .id("ws-rule-list")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .p(px(6.0))
+                    .bg(rgb(0xF7F7F7))
+                    .border(px(1.0))
+                    .border_color(rgb(LINE))
+                    .rounded(px(8.0))
+                    .children(self.rules.iter().enumerate().map(|(i, rule)| {
+                        let selected = self.selected_rule == Some(i);
+                        let title = rules::rule_kind_text(&rule.kind).unwrap_or("规则");
+                        let desc = rules::describe(rule);
+                        div()
+                            .id(SharedString::from(format!("ws-rule-{i}")))
+                            .h(px(36.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .px(px(8.0))
+                            .rounded(px(R_SM))
+                            .bg(rgb(if selected { BRAND_SOFT } else { WHITE }))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgb(BRAND_SOFT_HI)))
+                            .on_click(cx.listener(
+                                move |this: &mut FileCatApp,
+                                      _: &gpui::ClickEvent,
+                                      _window: &mut Window,
+                                      cx| {
+                                    this.workspace.selected_rule = Some(i);
+                                    let (a, b) = this
+                                        .workspace
+                                        .rules
+                                        .get(i)
+                                        .map(|r| (r.a.clone(), r.b.clone()))
+                                        .unwrap_or_default();
+                                    this.workspace
+                                        .rule_a_input
+                                        .update(cx, |input, cx| input.set_text(a, cx));
+                                    this.workspace
+                                        .rule_b_input
+                                        .update(cx, |input, cx| input.set_text(b, cx));
+                                    cx.notify();
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("ws-rule-en-{i}")))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(
+                                        move |this: &mut FileCatApp,
+                                              _: &gpui::ClickEvent,
+                                              _window: &mut Window,
+                                              cx| {
+                                            if let Some(r) = this.workspace.rules.get_mut(i) {
+                                                r.enabled = !r.enabled;
+                                                this.workspace.plan = None;
+                                            }
+                                            cx.notify();
+                                        },
+                                    ))
+                                    .child(checkbox(rule.enabled)),
+                            )
+                            .child(text(format!("{}", i + 1), 11.0, T3, false))
+                            .child(text(title, 12.0, if rule.enabled { T1 } else { T3 }, false))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .font_family(FONT)
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(T2))
+                                    .child(desc),
+                            )
+                    }))
+                    .into_any_element()
+            });
 
         let props_card = div()
             .flex_1()
@@ -261,11 +375,61 @@ impl WorkspacePage {
                     .items_center()
                     .child(text("规则属性", 13.0, T1, false)),
             )
-            .child(empty_state(
-                "pencil",
-                "还没有选中规则",
-                "在左边点一条规则，这里就会展示它的参数。",
-            ));
+            .child(
+                if let Some(rule) = self.selected_rule.and_then(|i| self.rules.get(i)) {
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.0))
+                        .child(text(
+                            rules::rule_kind_text(&rule.kind).unwrap_or("规则"),
+                            12.0,
+                            T1,
+                            false,
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(12.0))
+                                .child(div().w(px(84.0)).flex_none().child(text(
+                                    "查找文字",
+                                    12.0,
+                                    T2,
+                                    false,
+                                )))
+                                .child(self.rule_a_input.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(12.0))
+                                .child(div().w(px(84.0)).flex_none().child(text(
+                                    "替换为",
+                                    12.0,
+                                    T2,
+                                    false,
+                                )))
+                                .child(self.rule_b_input.clone()),
+                        )
+                        .child(text(
+                            "修改后点底部「预览变更」重新算名；替换为空即删除匹配文字。",
+                            11.0,
+                            T3,
+                            false,
+                        ))
+                        .into_any_element()
+                } else {
+                    empty_state(
+                        "pencil",
+                        "还没有选中规则",
+                        "在左边点一条规则，这里就会展示它的参数。",
+                    )
+                    .into_any_element()
+                },
+            );
 
         div()
             .h(px(240.0))
@@ -495,10 +659,54 @@ impl WorkspacePage {
                     .child(cell(format!("{:02}", i + 1), T2, Some(56.0), false))
                     .child(cell(kind_text(&it.kind).to_string(), T1, Some(74.0), false))
                     .child(cell(it.name.clone(), T1, None, true))
-                    .child(cell("—".into(), T2, None, true))
+                    .child({
+                        let planned = self.plan.as_ref().and_then(|p| p.get(i));
+                        match planned {
+                            Some(p) => cell(
+                                p.new_name.clone(),
+                                if p.status == "same" {
+                                    T3
+                                } else if p.status == "ok" {
+                                    T1
+                                } else {
+                                    ERR
+                                },
+                                None,
+                                true,
+                            ),
+                            None => cell("—".into(), T2, None, true),
+                        }
+                    })
                     .child(cell(folder, T2, Some(200.0), false))
-                    .child(cell("已扫描".into(), T2, Some(104.0), false))
-                    .child(cell("尚未应用规则".into(), T3, None, true))
+                    .child({
+                        let planned = self.plan.as_ref().and_then(|p| p.get(i));
+                        let (label, color) = match planned.map(|p| p.status.as_str()) {
+                            Some("ok") => ("待重命名", OK),
+                            Some("same") => ("名称未变", T2),
+                            Some("conflict") => ("冲突", WARN),
+                            Some("error") => ("无效", ERR),
+                            Some("skip") => ("已跳过", T3),
+                            _ => ("已扫描", T2),
+                        };
+                        cell(label.into(), color, Some(104.0), false)
+                    })
+                    .child({
+                        let planned = self.plan.as_ref().and_then(|p| p.get(i));
+                        let note = planned
+                            .map(|p| {
+                                if p.note.is_empty() {
+                                    if p.status == "ok" {
+                                        "将按预览名落盘".to_string()
+                                    } else {
+                                        p.new_name.clone()
+                                    }
+                                } else {
+                                    p.note.clone()
+                                }
+                            })
+                            .unwrap_or_else(|| "尚未应用规则".into());
+                        cell(note, T3, None, true)
+                    })
             }));
         div()
             .flex_1()
@@ -514,20 +722,32 @@ impl WorkspacePage {
 
     fn summary(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
         let total = self.scan_result.as_ref().map(|r| r.total()).unwrap_or(0);
+        let count = |st: &str| {
+            self.plan
+                .as_ref()
+                .map(|p| p.iter().filter(|x| x.status == st).count())
+                .unwrap_or(0)
+        };
         let chips = div()
             .flex()
             .items_center()
             .gap(px(6.0))
             .child(chip("对象总数", total, Tone::Info))
-            .child(chip("待重命名", 0, Tone::Ok))
-            .child(chip("名称未变", 0, Tone::Muted))
-            .child(chip("冲突", 0, Tone::Warn))
-            .child(chip("无效", 0, Tone::Err))
-            .child(chip("已跳过", 0, Tone::Info));
+            .child(chip("待重命名", count("ok"), Tone::Ok))
+            .child(chip("名称未变", count("same"), Tone::Muted))
+            .child(chip("冲突", count("conflict"), Tone::Warn))
+            .child(chip("无效", count("error"), Tone::Err))
+            .child(chip("已跳过", count("skip"), Tone::Info));
         let preview = button("ws-preview", "预览变更", ButtonKind::Normal, None, false).on_click(
             cx.listener(
                 |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                    this.workspace.scan_placeholder(cx);
+                    this.workspace.recompute(cx);
+                    this.status = if this.workspace.plan.is_some() {
+                        format!("预览已更新：{} 项", this.workspace.scanned).into()
+                    } else {
+                        "请先扫描，并至少添加一条规则".into()
+                    };
+                    cx.notify();
                 },
             ),
         );
@@ -576,6 +796,41 @@ impl WorkspacePage {
         );
         self.scanned = result.total();
         self.scan_result = Some(result);
+        self.plan = None;
+    }
+
+    /// 从属性面板读回选中规则的 a/b 字段，并在已有扫描清单上重新算名校验。
+    pub fn on_rule_edited(&mut self, cx: &App) {
+        let Some(idx) = self.selected_rule else {
+            return;
+        };
+        let a = self.rule_a_input.read(cx).text();
+        let b = self.rule_b_input.read(cx).text();
+        if let Some(rule) = self.rules.get_mut(idx) {
+            if rule.kind == "replace" && (rule.a != a || rule.b != b) {
+                rule.a = a;
+                rule.b = b;
+                self.plan = None;
+            }
+        }
+        if self.plan.is_some() {
+            self.refresh_plan(cx);
+        }
+    }
+
+    pub fn recompute(&mut self, _cx: &App) {
+        self.refresh_plan(_cx);
+    }
+
+    fn refresh_plan(&mut self, _cx: &App) {
+        let Some(scan) = self.scan_result.as_ref() else {
+            return;
+        };
+        if self.rules.is_empty() {
+            self.plan = None;
+            return;
+        }
+        self.plan = Some(compute_plan(&scan.items, &self.rules));
     }
 
     pub fn render(&self, cx: &mut Context<FileCatApp>) -> AnyElement {

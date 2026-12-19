@@ -107,6 +107,21 @@ impl FileCatApp {
             app.workspace.scan();
             app.status = format!("已扫描 {} 项", app.workspace.scanned).into();
         }
+        if active == Page::Workspace
+            && std::env::var("FILECAT_GPUI_DEMO_RULE").is_ok_and(|v| v == "1")
+        {
+            let rule = namecat_core::rules::make_rule("replace", "a", "A", "");
+            app.workspace
+                .rule_a_input
+                .update(cx, |input, cx| input.set_text("a", cx));
+            app.workspace
+                .rule_b_input
+                .update(cx, |input, cx| input.set_text("A", cx));
+            app.workspace.rules.push(rule);
+            app.workspace.selected_rule = Some(0);
+            app.workspace.recompute(cx);
+            app.status = "预览已更新：5 项".into();
+        }
         cx.observe(&app.workspace.path_input, |this: &mut FileCatApp, _, cx| {
             let root = this.workspace.path_input.read(cx).text().trim().to_string();
             if root != this.workspace.root {
@@ -118,6 +133,13 @@ impl FileCatApp {
             cx.notify();
         })
         .detach();
+        for input in [&app.workspace.rule_a_input, &app.workspace.rule_b_input] {
+            cx.observe(input, |this: &mut FileCatApp, _, cx| {
+                this.workspace.on_rule_edited(cx);
+                cx.notify();
+            })
+            .detach();
+        }
         for input in [
             &app.llm.name_input,
             &app.llm.base_url_input,
