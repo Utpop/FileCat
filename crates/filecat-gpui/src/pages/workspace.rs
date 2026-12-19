@@ -20,8 +20,8 @@ pub const ONLY_LABELS: [&str; 5] = [
     "图片 + 视频",
 ];
 
-/// 原生属性面板已开放的规则（a/b 两个字段即可配置；编号/模板已接纯 Rust NameCtx）。
-pub const TEXT_RULE_KINDS: [&str; 11] = [
+/// 原生属性面板已开放的规则（a/b/c 三个字段即可配置；编号/模板已接纯 Rust NameCtx）。
+pub const TEXT_RULE_KINDS: [&str; 19] = [
     "replace",
     "delete",
     "remove_chars",
@@ -33,6 +33,14 @@ pub const TEXT_RULE_KINDS: [&str; 11] = [
     "filename_clean",
     "number",
     "template",
+    "insert",
+    "cut",
+    "hash",
+    "move",
+    "slug",
+    "translit",
+    "ext_fix",
+    "pad_numbers",
 ];
 
 pub struct WorkspacePage {
@@ -49,6 +57,7 @@ pub struct WorkspacePage {
     pub plan: Option<Vec<PlannedItem>>,
     pub rule_a_input: Entity<TextInput>,
     pub rule_b_input: Entity<TextInput>,
+    pub rule_c_input: Entity<TextInput>,
 }
 
 impl WorkspacePage {
@@ -69,6 +78,8 @@ impl WorkspacePage {
             rule_a_input: cx.new(|cx| TextInput::new(cx, "", "要查找的文字", 220.0, 30.0, 12.0)),
             rule_b_input: cx
                 .new(|cx| TextInput::new(cx, "", "替换为（可留空）", 220.0, 30.0, 12.0)),
+            rule_c_input: cx
+                .new(|cx| TextInput::new(cx, "", "参数 C（部分规则使用）", 220.0, 30.0, 12.0)),
         }
     }
 
@@ -262,6 +273,9 @@ impl WorkspacePage {
                                 this.workspace
                                     .rule_b_input
                                     .update(cx, |input, cx| input.set_text("", cx));
+                                this.workspace
+                                    .rule_c_input
+                                    .update(cx, |input, cx| input.set_text("", cx));
                                 this.workspace.plan = None;
                                 cx.notify();
                             },
@@ -320,11 +334,11 @@ impl WorkspacePage {
                                       _window: &mut Window,
                                       cx| {
                                     this.workspace.selected_rule = Some(i);
-                                    let (a, b) = this
+                                    let (a, b, c) = this
                                         .workspace
                                         .rules
                                         .get(i)
-                                        .map(|r| (r.a.clone(), r.b.clone()))
+                                        .map(|r| (r.a.clone(), r.b.clone(), r.c.clone()))
                                         .unwrap_or_default();
                                     this.workspace
                                         .rule_a_input
@@ -332,6 +346,9 @@ impl WorkspacePage {
                                     this.workspace
                                         .rule_b_input
                                         .update(cx, |input, cx| input.set_text(b, cx));
+                                    this.workspace
+                                        .rule_c_input
+                                        .update(cx, |input, cx| input.set_text(c, cx));
                                     cx.notify();
                                 },
                             ))
@@ -481,13 +498,19 @@ impl WorkspacePage {
                                     let fresh = match next {
                                         "number" => rules::make_rule(next, "1", "2", "prefix"),
                                         "template" => rules::make_rule(next, "{n:02}_{name}", "", ""),
+                                        "insert" => rules::make_rule(next, "prefix", "", "新"),
+                                        "cut" => rules::make_rule(next, "keep", "-", "after"),
+                                        "hash" => rules::make_rule(next, "sha256", "8", "suffix"),
+                                        "move" => rules::make_rule(next, "1", "1", "1"),
+                                        "slug" => rules::make_rule(next, "_", "", ""),
                                         _ => rules::make_rule(next, "", "", ""),
                                     };
-                                    let (a, b) = (fresh.a.clone(), fresh.b.clone());
+                                    let (a, b, c) = (fresh.a.clone(), fresh.b.clone(), fresh.c.clone());
                                     this.workspace.rules[i] = fresh;
                                     this.workspace.plan = None;
                                     this.workspace.rule_a_input.update(cx, |input, cx| input.set_text(a, cx));
                                     this.workspace.rule_b_input.update(cx, |input, cx| input.set_text(b, cx));
+                                    this.workspace.rule_c_input.update(cx, |input, cx| input.set_text(c, cx));
                                     cx.notify();
                                 },
                             )),
@@ -509,6 +532,11 @@ impl WorkspacePage {
                                         "zhconv" => "s2t / t2s",
                                         "number" => "起始值",
                                         "template" => "模板原文",
+                                        "insert" => "位置 prefix/…",
+                                        "cut" => "keep / remove",
+                                        "hash" => "md5/sha256/…",
+                                        "move" => "起始位置",
+                                        "slug" => "替换成什么",
                                         _ => "参数 A",
                                     },
                                     12.0,
@@ -526,6 +554,11 @@ impl WorkspacePage {
                                     match rule.kind.as_str() {
                                         "filename_clean" | "template" => "（不使用）",
                                         "number" => "补零宽度",
+                                        "insert" => "锚点字符",
+                                        "cut" => "分隔符",
+                                        "hash" => "取前 N 位",
+                                        "move" => "取几个字符",
+                                        "pad_numbers" => "补零宽度",
                                         _ => "替换为 / 选项",
                                     },
                                     12.0,
@@ -534,8 +567,27 @@ impl WorkspacePage {
                                 )))
                                 .child(self.rule_b_input.clone()),
                         )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(12.0))
+                                .child(div().w(px(84.0)).flex_none().child(text(
+                                    match rule.kind.as_str() {
+                                        "insert" => "要插入的文字",
+                                        "cut" => "after / before",
+                                        "hash" => "prefix / suffix",
+                                        "move" => "插到第几位",
+                                        _ => "参数 C（不使用）",
+                                    },
+                                    12.0,
+                                    T2,
+                                    false,
+                                )))
+                                .child(self.rule_c_input.clone()),
+                        )
                         .child(text(
-                            "点上方类型可切换已开放的 11 种规则；编号/模板已接纯 Rust NameCtx，改完点「预览变更」。",
+                            "点上方类型可切换已开放的 19 种规则；insert/cut/hash/move 的第三个参数在「参数 C」；改完点「预览变更」。",
                             11.0,
                             T3,
                             false,
@@ -919,17 +971,21 @@ impl WorkspacePage {
         self.plan = None;
     }
 
-    /// 从属性面板读回选中规则的 a/b 字段，并在已有扫描清单上重新算名校验。
+    /// 从属性面板读回选中规则的 a/b/c 字段，并在已有扫描清单上重新算名校验。
     pub fn on_rule_edited(&mut self, cx: &App) {
         let Some(idx) = self.selected_rule else {
             return;
         };
         let a = self.rule_a_input.read(cx).text();
         let b = self.rule_b_input.read(cx).text();
+        let c = self.rule_c_input.read(cx).text();
         if let Some(rule) = self.rules.get_mut(idx) {
-            if (rule.a != a || rule.b != b) && TEXT_RULE_KINDS.contains(&rule.kind.as_str()) {
+            if (rule.a != a || rule.b != b || rule.c != c)
+                && TEXT_RULE_KINDS.contains(&rule.kind.as_str())
+            {
                 rule.a = a;
                 rule.b = b;
+                rule.c = c;
                 self.plan = None;
             }
         }
@@ -943,15 +999,17 @@ impl WorkspacePage {
     }
 
     fn sync_rule_fields(&mut self, cx: &mut Context<FileCatApp>) {
-        let (a, b) = self
+        let (a, b, c) = self
             .selected_rule
             .and_then(|i| self.rules.get(i))
-            .map(|r| (r.a.clone(), r.b.clone()))
+            .map(|r| (r.a.clone(), r.b.clone(), r.c.clone()))
             .unwrap_or_default();
         self.rule_a_input
             .update(cx, |input, cx| input.set_text(a, cx));
         self.rule_b_input
             .update(cx, |input, cx| input.set_text(b, cx));
+        self.rule_c_input
+            .update(cx, |input, cx| input.set_text(c, cx));
     }
 
     pub fn remove_rule(&mut self, i: usize, cx: &mut Context<FileCatApp>) {

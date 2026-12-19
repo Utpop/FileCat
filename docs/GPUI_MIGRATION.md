@@ -79,7 +79,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 扫描后预览表（只读清单态） + 摘要总数 | 已完成 | 8 列自绘行：勾选框/序号/类型/原名称/「—」/所在文件夹/「已扫描」/「尚未应用规则」；全选/全不选随清单启用，底部对象总数=5 |
 | 规则应用 → 计划算名 → 校验结果 → 摘要 | 已有基础（文本规则） | 「预览变更」/带规则扫描调用原生 `compute_plan`；预览表显示真实新名称、状态色、说明，摘要显示待重命名/名称未变等真实计数。编号/模板上下文/LLM 批量与执行/CSV 待补 |
 | 纯 Rust 算名/校验服务 `backend/rename.rs::compute_plan` | 已有基础 | `apply_chain` + `validate_items(RealFs)`，不经 Python；新增 `NativeVarSource`（RefCell<NameCtx> 实现 VarSource）+ `plan::assign_numbers`，支持编号与模板变量（{n}/{name} 等）。单测 replace→P_0001/P_0002、number(1,2,prefix)→01IMG_0001.jpg/02IMG_0002.jpg 均 ok 且零落盘。LLM 批量/分组编号高级 extras 与哈希/扩展类仍待补 |
-| 规则链基础（添加 / 选择 / 启停 / 上移下移 / 复制 / 删除 / 规则类型切换 / 属性） | 已有基础 | 原生 `Rule`；属性面板类型下拉已开放 11 种：replace / delete / remove_chars / regex / case / trim / collapse / zhconv / filename_clean / number（默认 1 起、补零 2、前缀）/ template（默认 `{n:02}_{name}`），已接 NativeVarSource；其余类型、编号 extras 完整面板与预设加载待补 |
+| 规则链基础（添加 / 选择 / 启停 / 上移下移 / 复制 / 删除 / 规则类型切换 / 属性） | 已有基础 | 原生 `Rule`；属性面板三个 TextInput（参数 A/B/C）已开放 19 种：此前 11 种 + insert / cut / hash / move / slug / translit / ext_fix / pad_numbers，均带可用默认参数并写回 a/b/c；native 实机启动无错误。编号/模板高级 extras、randomize/date/extension/llm 等与预设加载待补 |
 | 执行落盘 / 撤销 / 导出 CSV / 拖放 | 未开始 | 落盘/撤销/CSV 已在 core；需确认框、异步与拖放接线 |
 | 加载/保存预设、LLM 智能精简 | 未开始 | core presets/llm 已有 |
 

@@ -133,7 +133,11 @@ impl FileCatApp {
             cx.notify();
         })
         .detach();
-        for input in [&app.workspace.rule_a_input, &app.workspace.rule_b_input] {
+        for input in [
+            &app.workspace.rule_a_input,
+            &app.workspace.rule_b_input,
+            &app.workspace.rule_c_input,
+        ] {
             cx.observe(input, |this: &mut FileCatApp, _, cx| {
                 this.workspace.on_rule_edited(cx);
                 cx.notify();
