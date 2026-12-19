@@ -526,6 +526,19 @@ mod tests {
             numbered.iter().all(|p| p.status == "ok"),
             "numbered names should validate"
         );
+        let mut extra_num = rules::make_rule("number", "1", "2", "prefix");
+        extra_num.extras.insert("step".into(), json!("2"));
+        extra_num.extras.insert("scope".into(), json!("global"));
+        extra_num.extras.insert("reverse".into(), json!("1"));
+        let stepped = compute_plan(&scan.items, &[extra_num]);
+        let mut stepped_names: Vec<String> = stepped.iter().map(|p| p.new_name.clone()).collect();
+        stepped_names.sort();
+        assert_eq!(
+            stepped_names,
+            vec!["01IMG_0002.jpg".to_string(), "03IMG_0001.jpg".to_string()],
+            "number extras step=2, global scope, reverse=1 must take effect"
+        );
+        assert!(stepped.iter().all(|p| p.status == "ok"));
         let mut overrides = serde_json::Map::new();
         overrides.insert("width".into(), json!(4));
         overrides.insert("start".into(), json!(1));

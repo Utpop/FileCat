@@ -156,6 +156,9 @@ impl FileCatApp {
             &app.workspace.rule_a_input,
             &app.workspace.rule_b_input,
             &app.workspace.rule_c_input,
+            &app.workspace.rule_step_input,
+            &app.workspace.rule_scope_input,
+            &app.workspace.rule_reverse_input,
         ] {
             cx.observe(input, |this: &mut FileCatApp, _, cx| {
                 this.workspace.on_rule_edited(cx);

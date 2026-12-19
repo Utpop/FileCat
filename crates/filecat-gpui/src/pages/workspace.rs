@@ -134,6 +134,9 @@ pub struct WorkspacePage {
     pub rule_a_input: Entity<TextInput>,
     pub rule_b_input: Entity<TextInput>,
     pub rule_c_input: Entity<TextInput>,
+    pub rule_step_input: Entity<TextInput>,
+    pub rule_scope_input: Entity<TextInput>,
+    pub rule_reverse_input: Entity<TextInput>,
     pub presets_open: bool,
     pub plan_overrides: Map<String, Value>,
     pub preset_note: String,
@@ -166,6 +169,20 @@ impl WorkspacePage {
                 .new(|cx| TextInput::new(cx, "", "替换为（可留空）", 220.0, 30.0, 12.0)),
             rule_c_input: cx
                 .new(|cx| TextInput::new(cx, "", "参数 C（部分规则使用）", 220.0, 30.0, 12.0)),
+            rule_step_input: cx
+                .new(|cx| TextInput::new(cx, "1", "步长，默认 1", 140.0, 30.0, 12.0)),
+            rule_scope_input: cx.new(|cx| {
+                TextInput::new(
+                    cx,
+                    "global",
+                    "global/folder/kind/folder_kind",
+                    200.0,
+                    30.0,
+                    12.0,
+                )
+            }),
+            rule_reverse_input: cx
+                .new(|cx| TextInput::new(cx, "0", "倒序 1，否 0", 120.0, 30.0, 12.0)),
             presets_open: false,
             plan_overrides: Map::new(),
             preset_note: String::new(),
@@ -681,8 +698,34 @@ impl WorkspacePage {
                                 )))
                                 .child(self.rule_c_input.clone()),
                         )
+                        .when(matches!(rule.kind.as_str(), "number" | "renumber"), |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(12.0))
+                                    .child(div().w(px(84.0)).flex_none().child(text("步长", 12.0, T2, false)))
+                                    .child(self.rule_step_input.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(12.0))
+                                    .child(div().w(px(84.0)).flex_none().child(text("编号范围", 12.0, T2, false)))
+                                    .child(self.rule_scope_input.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(12.0))
+                                    .child(div().w(px(84.0)).flex_none().child(text("倒序", 12.0, T2, false)))
+                                    .child(self.rule_reverse_input.clone()),
+                            )
+                        })
                         .child(text(
-                            "点上方类型可切换已开放的 19 种规则；insert/cut/hash/move 的第三个参数在「参数 C」；改完点「预览变更」。",
+                            "点上方类型可切换已开放的 19 种规则；编号规则的步长/范围(global/folder/kind/folder_kind)/倒序(1或0)见下方扩展项；改完点「预览变更」。",
                             11.0,
                             T3,
                             false,
@@ -1178,10 +1221,31 @@ impl WorkspacePage {
         let a = self.rule_a_input.read(cx).text();
         let b = self.rule_b_input.read(cx).text();
         let c = self.rule_c_input.read(cx).text();
+        let step = self.rule_step_input.read(cx).text();
+        let scope = self.rule_scope_input.read(cx).text();
+        let reverse = self.rule_reverse_input.read(cx).text();
         if let Some(rule) = self.rules.get_mut(idx) {
-            if (rule.a != a || rule.b != b || rule.c != c)
-                && TEXT_RULE_KINDS.contains(&rule.kind.as_str())
-            {
+            let mut changed = rule.a != a || rule.b != b || rule.c != c;
+            if matches!(rule.kind.as_str(), "number" | "renumber") {
+                for (key, value) in [("step", &step), ("scope", &scope), ("reverse", &reverse)] {
+                    let old = rule
+                        .extras
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    if old != value.as_str() {
+                        if value.is_empty() {
+                            rule.extras.remove(key);
+                        } else {
+                            rule.extras
+                                .insert(key.to_string(), Value::String(value.to_string()));
+                        }
+                        changed = true;
+                    }
+                }
+            }
+            if changed && TEXT_RULE_KINDS.contains(&rule.kind.as_str()) {
                 rule.a = a;
                 rule.b = b;
                 rule.c = c;
@@ -1228,10 +1292,27 @@ impl WorkspacePage {
     }
 
     fn sync_rule_fields(&mut self, cx: &mut Context<FileCatApp>) {
-        let (a, b, c) = self
+        let (a, b, c, step, scope, reverse) = self
             .selected_rule
             .and_then(|i| self.rules.get(i))
-            .map(|r| (r.a.clone(), r.b.clone(), r.c.clone()))
+            .map(|r| {
+                let extra = |key: &str, default: &str| {
+                    r.extras
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .filter(|v| !v.is_empty())
+                        .unwrap_or(default)
+                        .to_string()
+                };
+                (
+                    r.a.clone(),
+                    r.b.clone(),
+                    r.c.clone(),
+                    extra("step", "1"),
+                    extra("scope", "global"),
+                    extra("reverse", "0"),
+                )
+            })
             .unwrap_or_default();
         self.rule_a_input
             .update(cx, |input, cx| input.set_text(a, cx));
@@ -1239,6 +1320,12 @@ impl WorkspacePage {
             .update(cx, |input, cx| input.set_text(b, cx));
         self.rule_c_input
             .update(cx, |input, cx| input.set_text(c, cx));
+        self.rule_step_input
+            .update(cx, |input, cx| input.set_text(step, cx));
+        self.rule_scope_input
+            .update(cx, |input, cx| input.set_text(scope, cx));
+        self.rule_reverse_input
+            .update(cx, |input, cx| input.set_text(reverse, cx));
     }
 
     pub fn remove_rule(&mut self, i: usize, cx: &mut Context<FileCatApp>) {
@@ -1259,7 +1346,11 @@ impl WorkspacePage {
         let Some(r) = self.rules.get(i) else {
             return;
         };
-        let copy = rules::make_rule(&r.kind, &r.a, &r.b, &r.c);
+        let mut copy = rules::make_rule(&r.kind, &r.a, &r.b, &r.c);
+        copy.extras = r.extras.clone();
+        copy.selector = r.selector.clone();
+        copy.occurrence = r.occurrence;
+        copy.charset = r.charset.clone();
         self.rules.insert(i + 1, copy);
         self.selected_rule = Some(i + 1);
         self.plan = None;
