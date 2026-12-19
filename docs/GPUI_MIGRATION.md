@@ -93,7 +93,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 | 原生生成计划 `namecat_extract_core::plan::build_plan` | 已完成 | `ExtractPage::scan` 直接调纯 Rust core，不再经 PyO3 |
 | 计划清单渲染 | 已完成（平铺基础态） | 用 5 文件嵌套夹具实机扫描验证：4 可执行 + 1 跳过（已在目标位置），底部「共 5 / 待处理 4 / 跳过 1」，按钮随计划启用；按目标目录的分组树/折叠待补 |
 | 模拟运行 `execute(dry_run=true)` | 已完成（后端） | 单元测试确认零改动；按钮已接线 |
-| 真实执行 / 停止 / 覆盖备份 / 撤销上次 / 撤销指定 | 已有基础，待补全 | core execute/undo_path 已接；需确认弹层、任务线程与刷新 |
+| 真实执行 / 停止 / 覆盖备份 / 撤销上次 / 撤销指定 | 已有基础 | `ExtractPage::apply_real` 严格复用已生成 plan 调 core execute(real)：覆盖危险策略需确认、写 rollback 日志、执行后消费计划/刷新条目与状态；UI「开始提取」已弹原生确认层（覆盖策略提示备份可撤销），确认后调原生执行。`undo_latest_native` 已接 core rollback::undo_latest 并清空旧清单（按钮确认层待接）。端到端单测在隔离目录真实移动两文件→写日志→undo_path 完整恢复并保留原内容。停止/进度回调/后台线程/覆盖交互待补 |
 | 筛选 / 折叠展开 / CSV / 进度条 / 可编辑文本框 | 未开始 | 过滤只需内存筛选；CSV core 已有 |
 
 ### 4.4 执行记录（history）
@@ -128,6 +128,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 - GPUI 实机规则链：`replace a→A` 作用于 5 文件扫描快照，`a.jpg → A.jpg` 标「待重命名」，其余 4 项标「名称未变（规则未改变名字）」；摘要「待重命名 1 / 名称未变 4」，截图 `dist/gpui/workspace-plan.png`；验证钩子 `FILECAT_GPUI_DEMO_RULE=1` 仅用于截图回归。
 - `cargo +nightly test -p filecat-gpui`：6 passed / 0 failed（Python 默认表单值一致、原生提取扫描+模拟运行零改动、重命名结果口径优先 exec、重命名 kinds 映射、重命名原生扫描零改动、重命名文本规则算名+真校验）。
 - `cargo +nightly test -p filecat-gpui` 追加 apply/undo 与 CSV 后为 **8 passed / 0 failed**。
+- 追加提取真实执行→日志→undo_path 后端测试后为 **9 passed / 0 failed**。
 - 实机截图存于忽略目录 `dist/gpui/`（workspace.png / extract-scan.png / history.png / llm.png），不入库。
 
 ## 6. 后续顺序建议

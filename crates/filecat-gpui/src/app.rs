@@ -60,6 +60,7 @@ pub struct FileCatApp {
     pub status_path: SharedString,
     pub pending_undo: Option<PendingUndo>,
     pub pending_apply: Option<PendingApply>,
+    pub pending_extract_apply: bool,
 }
 
 impl FileCatApp {
@@ -95,6 +96,7 @@ impl FileCatApp {
             },
             pending_undo: None,
             pending_apply: None,
+            pending_extract_apply: false,
         };
         match active {
             Page::History => {
@@ -522,6 +524,94 @@ impl FileCatApp {
     }
 
     fn confirm_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.pending_extract_apply {
+            let overwrite = self.extract.conflict_idx == 2;
+            let message = if overwrite {
+                "当前同名处理为「覆盖（危险）」：会替换目标位置同名文件，覆盖前先备份原目标，可在提取页「撤销上次」恢复。\n\n确定按当前提取计划真正移动文件吗？"
+            } else {
+                "将按当前提取计划真正移动文件；同名项按所选策略处理，执行前会写撤销日志，完成后可在提取页「撤销上次」恢复。\n\n确定开始提取吗？"
+            };
+            return div()
+                .id("extract-apply-overlay")
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000055))
+                .occlude()
+                .child(
+                    div()
+                        .w(px(540.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.0))
+                        .p(px(20.0))
+                        .rounded(px(8.0))
+                        .bg(rgb(WHITE))
+                        .border(px(1.0))
+                        .border_color(rgb(LINE))
+                        .shadow_lg()
+                        .child(text("开始提取", 16.0, T1, true))
+                        .child(
+                            div()
+                                .font_family(FONT)
+                                .text_size(px(13.0))
+                                .line_height(px(21.0))
+                                .text_color(rgb(T1))
+                                .child(message),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap(px(8.0))
+                                .child(
+                                    button(
+                                        "extract-apply-cancel",
+                                        "取消",
+                                        ButtonKind::Normal,
+                                        None,
+                                        false,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this: &mut FileCatApp,
+                                         _: &gpui::ClickEvent,
+                                         _window: &mut Window,
+                                         cx| {
+                                            this.pending_extract_apply = false;
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    button(
+                                        "extract-apply-confirm",
+                                        "开始提取",
+                                        ButtonKind::Primary,
+                                        None,
+                                        false,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this: &mut FileCatApp,
+                                         _: &gpui::ClickEvent,
+                                         _window: &mut Window,
+                                         cx| {
+                                            this.pending_extract_apply = false;
+                                            let confirmed = true;
+                                            match this.extract.apply_real(confirmed, cx) {
+                                                Ok(msg) | Err(msg) => this.status = msg.into(),
+                                            }
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                        ),
+                )
+                .into_any_element();
+        }
         if let Some(pending) = self.pending_apply.clone() {
             let message = format!(
                 "将按当前预览名称真正重命名 {count} 项。\n\n冲突、无效或已跳过的 {skipped} 项不会执行；不会覆盖已有目标，任一步失败会整批回滚。完成前请确认没有程序正在占用这些文件。",

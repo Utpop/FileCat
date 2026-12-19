@@ -9,6 +9,7 @@ use namecat_extract_core::model::{
     PlanItem, StopFlag,
 };
 use namecat_extract_core::plan;
+use namecat_extract_core::rollback;
 
 use crate::app::FileCatApp;
 use crate::input::TextInput;
@@ -185,6 +186,90 @@ impl ExtractPage {
             }
         }
         cx.notify();
+    }
+
+    /// 真正执行提取：严格复用已生成的 plan；危险覆盖策略必须由调用方确认。
+    pub fn apply_real(
+        &mut self,
+        overwrite_confirmed: bool,
+        cx: &mut Context<FileCatApp>,
+    ) -> Result<String, String> {
+        let (Some(mut opts), Some(plan)) = (self.options.clone(), self.plan.clone()) else {
+            return Err("还没有生成计划，无法执行".into());
+        };
+        if opts.conflict.is_dangerous() && !overwrite_confirmed {
+            return Err("覆盖策略会替换同名文件，需要先确认".into());
+        }
+        opts.overwrite_confirmed = overwrite_confirmed;
+        let stop = StopFlag::new();
+        match execute::execute(&opts, &plan, false, &stop, &NoProgress) {
+            Ok(result) => {
+                let msg = format!(
+                    "提取完成：成功 {} · 跳过 {} · 失败 {} · 清理空目录 {}",
+                    result.succeeded, result.skipped, result.failed, result.cleaned_dirs
+                );
+                self.items = result.items.clone();
+                self.stats_done = result.succeeded;
+                self.stats_skipped = result.skipped;
+                self.stats_error = result.failed;
+                self.stats_pending = 0;
+                self.progress_label = msg.clone();
+                self.status_text = msg.clone();
+                self.status_color = if result.failed > 0 { ERR } else { OK };
+                // 计划已被消费：引擎拒绝拿同一份计划重跑，界面同步清空待重新扫描。
+                self.plan = None;
+                self.options = None;
+                cx.notify();
+                Ok(msg)
+            }
+            Err(err) => {
+                let msg = format!("提取失败：{err}");
+                self.status_text = msg.clone();
+                self.status_color = ERR;
+                cx.notify();
+                Err(msg)
+            }
+        }
+    }
+
+    /// 撤销最新一份有效提取记录（core rollback::undo_latest），成功后清空旧清单待重扫。
+    #[allow(
+        dead_code,
+        reason = "提取页撤销确认弹层接线在下一阶段；核心服务已可调用"
+    )]
+    pub fn undo_latest_native(&mut self, cx: &mut Context<FileCatApp>) -> Result<String, String> {
+        match rollback::undo_latest(&crate::backend::data_root_string(), &NoProgress) {
+            Ok(r) => {
+                let mut msg = format!(
+                    "文件提取撤销完成：成功 {} · 跳过 {} · 失败 {} · 恢复目录 {}",
+                    r.succeeded, r.skipped, r.failed, r.restored_dirs
+                );
+                if !r.complete {
+                    msg.push_str("（日志与备份已保留，可再次撤销）");
+                }
+                self.plan = None;
+                self.options = None;
+                self.items.clear();
+                self.stats_total = 0;
+                self.stats_pending = 0;
+                self.stats_done = 0;
+                self.stats_skipped = 0;
+                self.stats_conflict = 0;
+                self.stats_error = 0;
+                self.progress_label = msg.clone();
+                self.status_text = msg.clone();
+                self.status_color = if r.complete { OK } else { WARN };
+                cx.notify();
+                Ok(msg)
+            }
+            Err(err) => {
+                let msg = format!("撤销失败：{err}");
+                self.status_text = msg.clone();
+                self.status_color = ERR;
+                cx.notify();
+                Err(msg)
+            }
+        }
     }
 
     fn seg(&self, cx: &mut Context<FileCatApp>, index: usize) -> AnyElement {
@@ -638,13 +723,23 @@ impl ExtractPage {
                 )),
             )
             .child(button("ex-stop", "停止", ButtonKind::Mid, Some("x"), true))
-            .child(button(
-                "ex-apply",
-                "开始提取",
-                ButtonKind::Cta,
-                Some("check"),
-                !has_plan,
-            ));
+            .child(
+                button(
+                    "ex-apply",
+                    "开始提取",
+                    ButtonKind::Cta,
+                    Some("check"),
+                    !has_plan,
+                )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        if this.extract.plan.is_some() {
+                            this.pending_extract_apply = true;
+                            cx.notify();
+                        }
+                    },
+                )),
+            );
         let footer = div()
             .flex_none()
             .flex()
@@ -772,6 +867,55 @@ mod tests {
             files.iter().all(|f| f.exists()),
             "dry run must not move any file"
         );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn native_real_execute_writes_log_and_undo_path_restores() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "filecat_gpui_exreal_{}_{}",
+            std::process::id(),
+            stamp
+        ));
+        let root = base.join("root");
+        fs::create_dir_all(root.join("sub1")).expect("create sub1");
+        fs::create_dir_all(root.join("sub2")).expect("create sub2");
+        fs::write(root.join("sub1").join("a.jpg"), b"aaa").expect("write a");
+        fs::write(root.join("sub2").join("b.jpg"), b"bbb").expect("write b");
+        let opts = ExtractOptions {
+            root: root.to_string_lossy().into_owned(),
+            program_root: base.join("program").to_string_lossy().into_owned(),
+            mode: ExtractMode::Flatten,
+            conflict: ConflictPolicy::Rename,
+            kind: ExtractKind::All,
+            max_depth: 0,
+            exclude_dirs: Vec::new(),
+            exclude_exts: Vec::new(),
+            clean_empty_dirs: true,
+            overwrite_confirmed: false,
+        };
+        let plan = plan::build_plan(&opts).expect("plan");
+        let stop = StopFlag::new();
+        let result =
+            execute::execute(&opts, &plan, false, &stop, &NoProgress).expect("real execute");
+        assert_eq!(result.succeeded, 2, "errors: {:?}", result.errors);
+        assert!(
+            root.join("a.jpg").is_file() && root.join("b.jpg").is_file(),
+            "files moved to root"
+        );
+        let log = result
+            .log_path
+            .expect("real execution must write rollback log");
+        assert!(log.is_file(), "log exists: {log:?}");
+        let undone = rollback::undo_path(&log, &NoProgress).expect("native undo");
+        assert!(undone.complete, "undo complete: {:?}", undone.errors);
+        assert!(root.join("sub1").join("a.jpg").is_file());
+        assert!(root.join("sub2").join("b.jpg").is_file());
+        assert!(!root.join("a.jpg").exists() && !root.join("b.jpg").exists());
         let _ = fs::remove_dir_all(&base);
     }
 }
