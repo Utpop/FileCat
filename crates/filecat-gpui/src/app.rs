@@ -749,8 +749,9 @@ impl FileCatApp {
                                          cx| {
                                             this.pending_extract_apply = false;
                                             let confirmed = true;
-                                            match this.extract.apply_real(confirmed, cx) {
-                                                Ok(msg) | Err(msg) => this.status = msg.into(),
+                                            match this.extract.start_real(confirmed, cx) {
+                                                Ok(()) => this.status = "正在后台执行提取…".into(),
+                                                Err(msg) => this.status = msg.into(),
                                             }
                                             cx.notify();
                                         },

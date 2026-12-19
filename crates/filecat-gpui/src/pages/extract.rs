@@ -1,12 +1,12 @@
 //! 文件提取页（纯 Rust GPUI）：直接调用 `namecat-extract-core` 生成计划与模拟执行。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Entity, SharedString, Window, div, px, rgb};
+use gpui::{AnyElement, Context, Entity, SharedString, Window, div, px, relative, rgb};
 
 use namecat_extract_core::execute;
 use namecat_extract_core::model::{
-    ConflictPolicy, ExtractKind, ExtractMode, ExtractOptions, ExtractPlan, FileStatus, NoProgress,
-    PlanItem, StopFlag,
+    ConflictPolicy, ExecResult, ExtractKind, ExtractMode, ExtractOptions, ExtractPlan, FileStatus,
+    NoProgress, PlanItem, Progress, StopFlag,
 };
 use namecat_extract_core::plan;
 use namecat_extract_core::rollback;
@@ -15,6 +15,27 @@ use crate::app::FileCatApp;
 use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+struct ProgressState {
+    current: AtomicUsize,
+    total: AtomicUsize,
+    message: Mutex<String>,
+    result: Mutex<Option<Result<ExecResult, String>>>,
+}
+
+struct UiProgress(Arc<ProgressState>);
+
+impl Progress for UiProgress {
+    fn on_progress(&self, current: usize, total: usize, message: &str) {
+        self.0.current.store(current, Ordering::SeqCst);
+        self.0.total.store(total, Ordering::SeqCst);
+        if let Ok(mut m) = self.0.message.lock() {
+            *m = message.to_string();
+        }
+    }
+}
 
 pub const MODES: [(&str, &str); 2] = [("flatten", "一次到底"), ("one_level", "逐级上移")];
 pub const POLICIES: [(&str, &str); 3] = [
@@ -60,6 +81,11 @@ pub struct ExtractPage {
     pub status_text: String,
     pub status_color: u32,
     pub progress_label: String,
+    pub running: bool,
+    pub progress_current: usize,
+    pub progress_total: usize,
+    pub progress_detail: String,
+    pub stop_flag: Option<Arc<StopFlag>>,
 }
 
 impl ExtractPage {
@@ -110,6 +136,11 @@ impl ExtractPage {
             status_text: "就绪".into(),
             status_color: T2,
             progress_label: "就绪".into(),
+            running: false,
+            progress_current: 0,
+            progress_total: 0,
+            progress_detail: String::new(),
+            stop_flag: None,
         }
     }
 
@@ -195,7 +226,129 @@ impl ExtractPage {
         cx.notify();
     }
 
-    /// 真正执行提取：严格复用已生成的 plan；危险覆盖策略必须由调用方确认。
+    /// 后台真正执行提取：严格复用已生成的 plan；每 80ms 轮询真实进度，可随时停止。
+    pub fn start_real(
+        &mut self,
+        overwrite_confirmed: bool,
+        cx: &mut Context<FileCatApp>,
+    ) -> Result<(), String> {
+        if self.running {
+            return Err("已有提取任务正在运行".into());
+        }
+        let (Some(mut opts), Some(plan)) = (self.options.clone(), self.plan.clone()) else {
+            return Err("还没有生成计划，无法执行".into());
+        };
+        if opts.conflict.is_dangerous() && !overwrite_confirmed {
+            return Err("覆盖策略会替换同名文件，需要先确认".into());
+        }
+        opts.overwrite_confirmed = overwrite_confirmed;
+        let stop = Arc::new(StopFlag::new());
+        self.stop_flag = Some(stop.clone());
+        self.running = true;
+        let total = plan.items.len();
+        self.progress_current = 0;
+        self.progress_total = total;
+        self.progress_detail = "正在准备后台任务…".into();
+        self.progress_label = format!("0 / {total} · 正在准备后台任务…");
+        self.status_text = "正在后台执行提取…".into();
+        self.status_color = INFO;
+        self.plan = None;
+        self.options = None;
+        let shared = Arc::new(ProgressState {
+            current: AtomicUsize::new(0),
+            total: AtomicUsize::new(total),
+            message: Mutex::new(String::new()),
+            result: Mutex::new(None),
+        });
+        let shared_thread = shared.clone();
+        let progress = UiProgress(shared.clone());
+        let stop_thread = stop.clone();
+        std::thread::spawn(move || {
+            let result = execute::execute(&opts, &plan, false, stop_thread.as_ref(), &progress)
+                .map_err(|err| err.to_string());
+            if let Ok(mut slot) = shared_thread.result.lock() {
+                *slot = Some(result);
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(80))
+                    .await;
+                let finished = shared.result.lock().ok().and_then(|mut g| g.take());
+                let cur = shared.current.load(Ordering::SeqCst);
+                let total = shared.total.load(Ordering::SeqCst);
+                let msg = shared.message.lock().map(|m| m.clone()).unwrap_or_default();
+                let keep_running = this
+                    .update(cx, |this, cx| {
+                        this.extract.progress_current = cur;
+                        this.extract.progress_total = total;
+                        if !msg.is_empty() {
+                            this.extract.progress_detail = msg.clone();
+                        }
+                        if let Some(result) = finished {
+                            this.extract.running = false;
+                            this.extract.stop_flag = None;
+                            match result {
+                                Ok(r) => {
+                                    let text = format!(
+                                        "提取{}：成功 {} · 跳过 {} · 失败 {} · 清理空目录 {}",
+                                        if r.stopped { "已停止" } else { "完成" },
+                                        r.succeeded,
+                                        r.skipped,
+                                        r.failed,
+                                        r.cleaned_dirs
+                                    );
+                                    this.extract.items = r.items.clone();
+                                    this.extract.stats_done = r.succeeded;
+                                    this.extract.stats_skipped = r.skipped;
+                                    this.extract.stats_error = r.failed;
+                                    this.extract.stats_pending = 0;
+                                    this.extract.progress_current = total;
+                                    this.extract.progress_label = text.clone();
+                                    this.extract.status_text = text.clone();
+                                    this.extract.status_color =
+                                        if r.failed > 0 || r.stopped { WARN } else { OK };
+                                    this.status = format!(
+                                        "{text}（撤销日志：{}）",
+                                        r.log_path.unwrap_or_default().display()
+                                    )
+                                    .into();
+                                }
+                                Err(err) => {
+                                    let text = format!("提取失败：{err}");
+                                    this.extract.progress_label = text.clone();
+                                    this.extract.status_text = text.clone();
+                                    this.extract.status_color = ERR;
+                                    this.status = text.into();
+                                }
+                            }
+                            cx.notify();
+                            false
+                        } else {
+                            if !msg.is_empty() {
+                                this.extract.progress_label = format!("{cur} / {total} · {msg}");
+                            }
+                            cx.notify();
+                            true
+                        }
+                    })
+                    .unwrap_or(false);
+                if !keep_running {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.notify();
+        Ok(())
+    }
+
+    /// 同步执行（测试/旧调用备用）：严格复用已生成的 plan；危险覆盖策略必须由调用方确认。
+    #[allow(
+        dead_code,
+        reason = "后台 start_real 已供 UI 使用；保留同步实现用于对照与测试"
+    )]
     pub fn apply_real(
         &mut self,
         overwrite_confirmed: bool,
@@ -626,7 +779,8 @@ impl ExtractPage {
 
     pub fn render(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
         let has_root = !self.root.trim().is_empty();
-        let has_plan = self.plan.is_some();
+        let running = self.running;
+        let has_plan = self.plan.is_some() && !running;
         let actions = [
             button(
                 "ex-open",
@@ -840,11 +994,31 @@ impl ExtractPage {
             .child(opt_row1)
             .child(opt_row2);
 
+        let pct = if self.progress_total > 0 {
+            (self.progress_current as f32 / self.progress_total as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let progress_row = div()
             .flex()
             .items_center()
             .gap(px(8.0))
-            .child(div().flex_1().h(px(6.0)).rounded(px(3.0)).bg(rgb(S2)))
+            .child(
+                div()
+                    .flex_1()
+                    .h(px(6.0))
+                    .rounded(px(3.0))
+                    .bg(rgb(S2))
+                    .child(div().h_full().w(relative(pct)).rounded(px(3.0)).bg(rgb(
+                        if self.running {
+                            BRAND
+                        } else if self.progress_total > 0 {
+                            OK
+                        } else {
+                            S2
+                        },
+                    ))),
+            )
             .child(text(self.progress_label.clone(), 11.0, T2, false));
         let footer_row = div()
             .flex()
@@ -863,7 +1037,7 @@ impl ExtractPage {
                     "模拟运行",
                     ButtonKind::Mid,
                     Some("play"),
-                    !has_plan,
+                    !has_plan || running,
                 )
                 .on_click(cx.listener(
                     |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
@@ -871,14 +1045,31 @@ impl ExtractPage {
                     },
                 )),
             )
-            .child(button("ex-stop", "停止", ButtonKind::Mid, Some("x"), true))
+            .child(
+                button("ex-stop", "停止", ButtonKind::Mid, Some("x"), !running).on_click(
+                    cx.listener(
+                        |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                            if let Some(stop) = this.extract.stop_flag.as_ref() {
+                                stop.stop();
+                                this.extract.progress_label = format!(
+                                    "{} / {} · 正在停止（当前文件完成后停下）…",
+                                    this.extract.progress_current, this.extract.progress_total
+                                );
+                                this.extract.status_text = "正在停止提取…".into();
+                                this.status = "正在停止提取…".into();
+                                cx.notify();
+                            }
+                        },
+                    ),
+                ),
+            )
             .child(
                 button(
                     "ex-apply",
                     "开始提取",
                     ButtonKind::Cta,
                     Some("check"),
-                    !has_plan,
+                    !has_plan || running,
                 )
                 .on_click(cx.listener(
                     |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
