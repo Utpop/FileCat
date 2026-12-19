@@ -25,12 +25,37 @@ pub fn kinds_for(only_idx: usize) -> Vec<String> {
     kinds.iter().map(|s| s.to_string()).collect()
 }
 
+#[allow(
+    dead_code,
+    reason = "原生扫描的简化入口，供单测与后续调用；UI 走 scan_root_selected"
+)]
 pub fn scan_root(
     root: &str,
     only_idx: usize,
     recursive: bool,
     include_hidden: bool,
     sort_idx: usize,
+) -> ScanResult {
+    scan_root_selected(
+        root,
+        only_idx,
+        recursive,
+        include_hidden,
+        sort_idx,
+        None,
+        false,
+    )
+}
+
+/// 同 scan_root，但可带拖放/勾选的「只要这些路径」集合（core ScanOptions.selected/strict_selected）。
+pub fn scan_root_selected(
+    root: &str,
+    only_idx: usize,
+    recursive: bool,
+    include_hidden: bool,
+    sort_idx: usize,
+    selected: Option<Vec<String>>,
+    strict_selected: bool,
 ) -> ScanResult {
     let modes = scan::sort_modes();
     let sort_mode = modes.get(sort_idx).map(|m| m.0).unwrap_or("path_asc");
@@ -40,6 +65,8 @@ pub fn scan_root(
         recursive,
         include_hidden,
         sort_mode: sort_mode.to_string(),
+        selected,
+        strict_selected,
         ..ScanOptions::default()
     };
     let mut progress = |_: &str| {};
@@ -435,6 +462,17 @@ mod tests {
         assert_eq!(images.total(), 1);
         let non_recursive = scan_root(&root, 0, false, false, 8);
         assert_eq!(non_recursive.total(), 1);
+        let only_b = scan_root_selected(
+            &root,
+            0,
+            true,
+            false,
+            8,
+            Some(vec![files[1].to_string_lossy().into_owned()]),
+            false,
+        );
+        assert_eq!(only_b.total(), 1, "selected path only");
+        assert_eq!(only_b.items[0].name, "b.txt");
         assert!(
             files.iter().all(|f| f.exists()),
             "scan must never rename or delete"

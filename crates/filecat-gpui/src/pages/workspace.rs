@@ -4,7 +4,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Entity, ExternalPaths, SharedString, Window, div, px, rgb, rgba};
 
 use crate::app::FileCatApp;
-use crate::backend::rename::{PlannedItem, compute_plan_with_options, scan_root};
+use crate::backend::rename::{PlannedItem, compute_plan_with_options, scan_root_selected};
 use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
@@ -21,6 +21,24 @@ pub const ONLY_LABELS: [&str; 5] = [
     "仅视频",
     "图片 + 视频",
 ];
+
+/// 多个绝对路径的公共祖先目录；跨盘符/无公共父级返回 None。
+fn common_ancestor(parts: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    let mut iter = parts.iter();
+    let mut prefix = iter.next()?.clone();
+    for path in iter {
+        while !path.starts_with(&prefix) {
+            if !prefix.pop() {
+                return None;
+            }
+        }
+    }
+    if prefix.as_os_str().is_empty() {
+        None
+    } else {
+        Some(prefix)
+    }
+}
 
 /// 原生属性面板已开放的规则（a/b/c 三个字段即可配置；编号/模板已接纯 Rust NameCtx）。
 pub const TEXT_RULE_KINDS: [&str; 19] = [
@@ -58,6 +76,8 @@ pub struct WorkspacePage {
     pub selected_rule: Option<usize>,
     pub plan: Option<Vec<PlannedItem>>,
     pub unchecked: std::collections::HashSet<usize>,
+    pub drop_selected: Option<Vec<String>>,
+    pub drop_strict: bool,
     pub rule_a_input: Entity<TextInput>,
     pub rule_b_input: Entity<TextInput>,
     pub rule_c_input: Entity<TextInput>,
@@ -84,6 +104,8 @@ impl WorkspacePage {
             selected_rule: None,
             plan: None,
             unchecked: std::collections::HashSet::new(),
+            drop_selected: None,
+            drop_strict: false,
             rule_a_input: cx.new(|cx| TextInput::new(cx, "", "要查找的文字", 220.0, 30.0, 12.0)),
             rule_b_input: cx
                 .new(|cx| TextInput::new(cx, "", "替换为（可留空）", 220.0, 30.0, 12.0)),
@@ -1061,6 +1083,13 @@ impl WorkspacePage {
     }
 
     pub fn scan(&mut self) {
+        self.drop_selected = None;
+        self.drop_strict = false;
+        self.scan_current();
+    }
+
+    /// 使用当前 root 与已设置的拖放路径集合扫描（不清空 drop_selected）。
+    pub fn scan_current(&mut self) {
         let root = self.root.trim().to_string();
         if root.is_empty() {
             self.scan_result = None;
@@ -1068,12 +1097,14 @@ impl WorkspacePage {
             self.unchecked.clear();
             return;
         }
-        let result = scan_root(
+        let result = scan_root_selected(
             &root,
             self.only_idx,
             self.recursive,
             self.include_hidden,
             self.sort_idx,
+            self.drop_selected.clone(),
+            self.drop_strict,
         );
         self.scanned = result.total();
         self.scan_result = Some(result);
@@ -1567,16 +1598,43 @@ impl WorkspacePage {
             .pb(px(MARGIN_B))
             .on_drop(cx.listener(
                 |this: &mut FileCatApp, paths: &ExternalPaths, _window: &mut Window, cx| {
-                    let Some(first) = paths.paths().first() else {
+                    let items: Vec<std::path::PathBuf> = paths
+                        .paths()
+                        .iter()
+                        .filter(|p| p.exists())
+                        .cloned()
+                        .collect();
+                    let Some(first) = items.first() else {
                         return;
                     };
-                    let dir = if first.is_dir() {
-                        first.clone()
+                    let (dir, selected, strict) = if items.len() == 1 && first.is_dir() {
+                        (first.clone(), None, false)
                     } else {
-                        first
-                            .parent()
-                            .map(|p| p.to_path_buf())
-                            .unwrap_or_else(|| first.clone())
+                        let mut parts: Vec<std::path::PathBuf> = Vec::new();
+                        for p in &items {
+                            if let Some(parent) = p.parent() {
+                                parts.push(parent.to_path_buf());
+                            }
+                            if p.is_dir() {
+                                parts.push(p.clone());
+                            }
+                        }
+                        let chosen = common_ancestor(&parts);
+                        (
+                            chosen.clone().unwrap_or_else(|| {
+                                first
+                                    .parent()
+                                    .map(|p| p.to_path_buf())
+                                    .unwrap_or_else(|| first.clone())
+                            }),
+                            Some(
+                                items
+                                    .iter()
+                                    .map(|p| p.to_string_lossy().into_owned())
+                                    .collect(),
+                            ),
+                            chosen.is_none(),
+                        )
                     };
                     let root = dir.to_string_lossy().into_owned();
                     this.workspace.root = root.clone();
@@ -1584,11 +1642,21 @@ impl WorkspacePage {
                     this.workspace.plan = None;
                     this.workspace.scanned = 0;
                     this.workspace.unchecked.clear();
+                    this.workspace.drop_selected = selected;
+                    this.workspace.drop_strict = strict;
                     this.workspace
                         .path_input
                         .update(cx, |input, cx| input.set_text(root.clone(), cx));
                     this.status_path = root.clone().into();
-                    this.status = format!("已拖入目录：{root}").into();
+                    this.workspace.scan_current();
+                    if !this.workspace.rules.is_empty() {
+                        this.workspace.recompute(cx);
+                    }
+                    this.status = if this.workspace.scan_result.is_some() {
+                        format!("已拖入并扫描 {} 项", this.workspace.scanned).into()
+                    } else {
+                        format!("已拖入路径：{root}").into()
+                    };
                     crate::backend::prefs::save_last_root(&root);
                     cx.notify();
                 },
