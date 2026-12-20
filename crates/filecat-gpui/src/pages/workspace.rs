@@ -218,6 +218,9 @@ pub struct WorkspacePage {
     pub rule_step_input: Entity<TextInput>,
     pub rule_scope_input: Entity<TextInput>,
     pub rule_reverse_input: Entity<TextInput>,
+    pub rule_selector_input: Entity<TextInput>,
+    pub rule_charset_input: Entity<TextInput>,
+    pub rule_occurrence_input: Entity<TextInput>,
     pub presets_open: bool,
     pub plan_overrides: Map<String, Value>,
     pub preset_note: String,
@@ -264,6 +267,20 @@ impl WorkspacePage {
             }),
             rule_reverse_input: cx
                 .new(|cx| TextInput::new(cx, "0", "倒序 1，否 0", 120.0, 30.0, 12.0)),
+            rule_selector_input: cx.new(|cx| {
+                TextInput::new(
+                    cx,
+                    "text",
+                    "text/after/before/from/until/range",
+                    220.0,
+                    30.0,
+                    12.0,
+                )
+            }),
+            rule_charset_input: cx
+                .new(|cx| TextInput::new(cx, "", "选择器字符 / 编号锚点", 180.0, 30.0, 12.0)),
+            rule_occurrence_input: cx
+                .new(|cx| TextInput::new(cx, "1", "第几次出现，默认 1", 120.0, 30.0, 12.0)),
             presets_open: false,
             plan_overrides: Map::new(),
             preset_note: String::new(),
@@ -458,15 +475,7 @@ impl WorkspacePage {
                                 let idx = this.workspace.rules.len();
                                 this.workspace.rules.push(default_rule("replace"));
                                 this.workspace.selected_rule = Some(idx);
-                                this.workspace
-                                    .rule_a_input
-                                    .update(cx, |input, cx| input.set_text("", cx));
-                                this.workspace
-                                    .rule_b_input
-                                    .update(cx, |input, cx| input.set_text("", cx));
-                                this.workspace
-                                    .rule_c_input
-                                    .update(cx, |input, cx| input.set_text("", cx));
+                                this.workspace.sync_rule_fields(cx);
                                 this.workspace.plan = None;
                                 cx.notify();
                             },
@@ -525,21 +534,7 @@ impl WorkspacePage {
                                       _window: &mut Window,
                                       cx| {
                                     this.workspace.selected_rule = Some(i);
-                                    let (a, b, c) = this
-                                        .workspace
-                                        .rules
-                                        .get(i)
-                                        .map(|r| (r.a.clone(), r.b.clone(), r.c.clone()))
-                                        .unwrap_or_default();
-                                    this.workspace
-                                        .rule_a_input
-                                        .update(cx, |input, cx| input.set_text(a, cx));
-                                    this.workspace
-                                        .rule_b_input
-                                        .update(cx, |input, cx| input.set_text(b, cx));
-                                    this.workspace
-                                        .rule_c_input
-                                        .update(cx, |input, cx| input.set_text(c, cx));
+                                    this.workspace.sync_rule_fields(cx);
                                     cx.notify();
                                 },
                             ))
@@ -669,7 +664,10 @@ impl WorkspacePage {
             .child(
                 if let Some(rule) = self.selected_rule.and_then(|i| self.rules.get(i)) {
                     div()
+                        .id("ws-rule-props")
                         .flex_1()
+                        .min_h(px(0.0))
+                        .overflow_y_scroll()
                         .flex()
                         .flex_col()
                         .gap(px(10.0))
@@ -687,12 +685,9 @@ impl WorkspacePage {
                                     let pos = TEXT_RULE_KINDS.iter().position(|k| *k == old.kind).unwrap_or(0);
                                     let next = TEXT_RULE_KINDS[(pos + 1) % TEXT_RULE_KINDS.len()];
                                     let fresh = default_rule(next);
-                                    let (a, b, c) = (fresh.a.clone(), fresh.b.clone(), fresh.c.clone());
                                     this.workspace.rules[i] = fresh;
                                     this.workspace.plan = None;
-                                    this.workspace.rule_a_input.update(cx, |input, cx| input.set_text(a, cx));
-                                    this.workspace.rule_b_input.update(cx, |input, cx| input.set_text(b, cx));
-                                    this.workspace.rule_c_input.update(cx, |input, cx| input.set_text(c, cx));
+                                    this.workspace.sync_rule_fields(cx);
                                     cx.notify();
                                 },
                             )),
@@ -803,8 +798,46 @@ impl WorkspacePage {
                                     .child(self.rule_reverse_input.clone()),
                             )
                         })
+                        .when(
+                            !matches!(rule.kind.as_str(), "extension" | "ext_fix" | "number" | "renumber"),
+                            |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(12.0))
+                                        .child(div().w(px(84.0)).flex_none().child(text("作用范围", 12.0, T2, false)))
+                                        .child(self.rule_selector_input.clone()),
+                                )
+                            },
+                        )
+                        .when(!matches!(rule.kind.as_str(), "extension" | "ext_fix" | "renumber"), |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(12.0))
+                                    .child(div().w(px(84.0)).flex_none().child(text(
+                                        if rule.kind == "number" { "锚点字符" } else { "选择器字符" },
+                                        12.0,
+                                        T2,
+                                        false,
+                                    )))
+                                    .child(self.rule_charset_input.clone()),
+                            )
+                        })
+                        .when(!matches!(rule.kind.as_str(), "extension" | "ext_fix"), |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(12.0))
+                                    .child(div().w(px(84.0)).flex_none().child(text("第几次", 12.0, T2, false)))
+                                    .child(self.rule_occurrence_input.clone()),
+                            )
+                        })
                         .child(text(
-                            "点上方类型可切换已开放的 23 种规则（未开放 LLM 精简）；编号规则的步长/范围(global/folder/kind/folder_kind)/倒序(1或0)见下方扩展项；改完点「预览变更」。",
+                            "已开放 23 种规则（未开放 LLM 精简）；作用范围 text/after/before/from/until/range，选择器字符/编号 before·after 锚点填「选择器字符/锚点字符」，第几次默认 1；改完点「预览变更」。",
                             11.0,
                             T3,
                             false,
@@ -1303,6 +1336,9 @@ impl WorkspacePage {
         let step = self.rule_step_input.read(cx).text();
         let scope = self.rule_scope_input.read(cx).text();
         let reverse = self.rule_reverse_input.read(cx).text();
+        let selector = self.rule_selector_input.read(cx).text();
+        let charset = self.rule_charset_input.read(cx).text();
+        let occurrence = self.rule_occurrence_input.read(cx).text();
         if let Some(rule) = self.rules.get_mut(idx) {
             let mut changed = rule.a != a || rule.b != b || rule.c != c;
             if matches!(rule.kind.as_str(), "number" | "renumber") {
@@ -1322,6 +1358,31 @@ impl WorkspacePage {
                         }
                         changed = true;
                     }
+                }
+            }
+            let kind = rule.kind.as_str();
+            if !matches!(kind, "extension" | "ext_fix" | "number" | "renumber") {
+                let wanted = selector.trim().to_lowercase();
+                if namecat_core::template::SELECTOR_KINDS.contains(&wanted.as_str())
+                    && rule.selector != wanted
+                {
+                    rule.selector = wanted;
+                    changed = true;
+                }
+            }
+            if !matches!(kind, "extension" | "ext_fix" | "renumber") && rule.charset != charset {
+                rule.charset = charset;
+                changed = true;
+            }
+            if !matches!(kind, "extension" | "ext_fix") {
+                let wanted = occurrence
+                    .trim()
+                    .parse::<i64>()
+                    .map(|v| if v <= 0 { 1 } else { v })
+                    .unwrap_or(rule.occurrence);
+                if rule.occurrence != wanted {
+                    rule.occurrence = wanted;
+                    changed = true;
                 }
             }
             if changed && TEXT_RULE_KINDS.contains(&rule.kind.as_str()) {
@@ -1371,7 +1432,7 @@ impl WorkspacePage {
     }
 
     fn sync_rule_fields(&mut self, cx: &mut Context<FileCatApp>) {
-        let (a, b, c, step, scope, reverse) = self
+        let (a, b, c, step, scope, reverse, selector, charset, occurrence) = self
             .selected_rule
             .and_then(|i| self.rules.get(i))
             .map(|r| {
@@ -1390,6 +1451,9 @@ impl WorkspacePage {
                     extra("step", "1"),
                     extra("scope", "global"),
                     extra("reverse", "0"),
+                    r.selector.clone(),
+                    r.charset.clone(),
+                    r.occurrence.max(1).to_string(),
                 )
             })
             .unwrap_or_default();
@@ -1405,6 +1469,12 @@ impl WorkspacePage {
             .update(cx, |input, cx| input.set_text(scope, cx));
         self.rule_reverse_input
             .update(cx, |input, cx| input.set_text(reverse, cx));
+        self.rule_selector_input
+            .update(cx, |input, cx| input.set_text(selector, cx));
+        self.rule_charset_input
+            .update(cx, |input, cx| input.set_text(charset, cx));
+        self.rule_occurrence_input
+            .update(cx, |input, cx| input.set_text(occurrence, cx));
     }
 
     pub fn remove_rule(&mut self, i: usize, cx: &mut Context<FileCatApp>) {

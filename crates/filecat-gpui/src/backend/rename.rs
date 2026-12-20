@@ -539,6 +539,18 @@ mod tests {
             "number extras step=2, global scope, reverse=1 must take effect"
         );
         assert!(stepped.iter().all(|p| p.status == "ok"));
+        let mut anchored = rules::make_rule("number", "1", "2", "before");
+        anchored.charset = "_".into();
+        let anchored_plan = compute_plan(&scan.items, &[anchored]);
+        let mut anchored_names: Vec<String> =
+            anchored_plan.iter().map(|p| p.new_name.clone()).collect();
+        anchored_names.sort();
+        assert_eq!(
+            anchored_names,
+            vec!["IMG01_0001.jpg".to_string(), "IMG02_0002.jpg".to_string()],
+            "number before-anchor charset must control insertion point"
+        );
+        assert!(anchored_plan.iter().all(|p| p.status == "ok"));
         let extension_plan = compute_plan(
             &scan.items,
             &[crate::pages::workspace::default_rule("extension")],

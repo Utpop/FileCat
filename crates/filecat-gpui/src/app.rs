@@ -162,6 +162,9 @@ impl FileCatApp {
             &app.workspace.rule_step_input,
             &app.workspace.rule_scope_input,
             &app.workspace.rule_reverse_input,
+            &app.workspace.rule_selector_input,
+            &app.workspace.rule_charset_input,
+            &app.workspace.rule_occurrence_input,
         ] {
             cx.observe(input, |this: &mut FileCatApp, _, cx| {
                 this.workspace.on_rule_edited(cx);
