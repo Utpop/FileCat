@@ -1336,6 +1336,28 @@ impl WorkspacePage {
                 },
             ),
         );
+        let cancel_llm = button(
+            "ws-llm-cancel",
+            if self.llm_running {
+                "取消 LLM…"
+            } else {
+                "取消 LLM"
+            },
+            ButtonKind::Normal,
+            None,
+            !self.llm_running,
+        )
+        .on_click(cx.listener(
+            |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                if this.workspace.llm_running {
+                    this.workspace.llm_generation = this.workspace.llm_generation.wrapping_add(1);
+                    this.workspace.llm_running = false;
+                    this.workspace.llm_error = Some("已取消等待 LLM 精简结果".into());
+                    this.status = "已取消等待 LLM 精简（后台请求将在超时后结束）".into();
+                    cx.notify();
+                }
+            },
+        ));
         let ok_count = count("ok").saturating_sub(unchecked_ok);
         let skipped = count("conflict") + count("error") + count("skip") + unchecked_ok;
         let can_csv = self.plan.as_ref().is_some_and(|p| !p.is_empty());
@@ -1353,6 +1375,7 @@ impl WorkspacePage {
             .child(chips)
             .child(div().flex_1())
             .child(preview)
+            .child(cancel_llm)
             .child(
                 button("ws-csv", "导出 CSV", ButtonKind::Normal, None, !can_csv).on_click(
                     cx.listener(
