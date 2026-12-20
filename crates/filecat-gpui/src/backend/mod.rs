@@ -1,6 +1,7 @@
 //! 纯 Rust 后端桥：直接调用 `namecat-core` / `namecat-extract-core`，不再经过 Python。
 
 pub mod history;
+pub mod llm_client;
 pub mod llm_transport;
 pub mod prefs;
 pub mod rename;

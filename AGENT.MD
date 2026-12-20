@@ -41,6 +41,7 @@ src/backend/prefs.rs  gui.json 读写（last_root），过滤敏感键
 src/backend/history.rs 读取/归并两类真实日志，结果口径/颜色/可撤销判定
 src/backend/rename.rs 原生重命名服务：scan_root、compute_plan、apply_plan、export_csv
 src/backend/llm_transport.rs UreqTransport：ureq 3 实现 core http::Transport
+src/backend/llm_client.rs 原生 LLM 批量精简服务：core payload/extract/parse + UreqTransport
 src/pages/workspace.rs 文件重命名页
 src/pages/extract.rs   文件提取页
 src/pages/history.rs   执行记录页
@@ -51,14 +52,14 @@ src/pages/llm.rs       供应商配置页
 
 ```powershell
 cargo +nightly build -p filecat-gpui     # 开发构建 → target/debug/FileCat.exe
-cargo +nightly test  -p filecat-gpui     # 当前 14 个原生单测/后端集成测试
+cargo +nightly test  -p filecat-gpui     # 当前 16 个原生单测/后端集成测试
 cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ```
 
 - 根 `rust-toolchain.toml` 已固定 nightly；`cargo +stable fmt --package filecat-gpui` 可用于格式化（nightly 未装 rustfmt）。
-- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **14 passed / 0 failed**（覆盖规则默认值/skip_ext/扩展名/编号/随机/日期/锚点/keep_sep、请求头解析格式化往返、粘贴多行转分号、CSV、提取与重命名真实落盘撤销、ureq 本机回环、拖放去重）。
+- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **16 passed / 0 failed**（新增原生 LLM 精简客户端：本机 mock OpenAI chat 服务验证请求路径/Bearer/响应解析与缺 Key 不联网；其余覆盖规则默认值/高级属性/skip_ext/keep_sep、请求头解析+粘贴规整、CSV、提取与重命名真实落盘撤销、ureq、拖放去重）。
 - 单测覆盖：重命名 kinds 映射、原生扫描零改动、文本规则算名+真校验、number 编号、真实落盘→撤销日志→core undo 还原、CSV BOM/CRLF/表头/转义；提取默认值、原生扫描/dry-run 零改动、真实执行→日志→undo_path 恢复；历史结果口径优先 exec；ureq Transport 本机 HTTP 请求/响应。
-- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.81MB，最新 SHA-256 D43FF36B61CEA681E8B972CDCC186F22628CB4EFE9CBCD83C5AEAE448D0F2B50；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约44MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
+- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.81MB，最新 SHA-256 0E24F143398829E76673AE4CD6CC09817C320E2C71D41AFB34A595B777864582；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约44MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
 - 截图回归钩子（仅验证用环境变量，正常启动不设置）：`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`、`FILECAT_GPUI_START_ROOT=<目录>`、`FILECAT_GPUI_AUTOSCAN=1`（workspace 启动扫描）、`FILECAT_GPUI_DEMO_RULE=1`（workspace 演示 replace a→A）。提取页以 `extract` 启动且给根时会立即生成计划。
 - 验证口径：后端逻辑有单测才可说“已验证”；UI 只启动冒烟的要明确写“点击链路未自动实测”。不要编造未运行的测试结果。
 
@@ -107,7 +108,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 1. 重命名规则余量：独立预设管理页（加载、保存当前、删除、导入导出、重命名已完成）、LLM 智能精简、执行前更丰富确认摘要细节（selector/charset/occurrence、skip_ext/keep_sep 与编号锚点已接）。
 2. 提取：覆盖危险交互完整化、指定某条日志撤销、导出/后台执行/停止的实际点击自动化验证（后台执行+进度/耗时/速率+协作停止、分组折叠、筛选、CSV 已接）。
 3. 历史：行展开详情面板、日志记录缺失/坏日志提示细节、虚拟滚动。
-4. LLM：真实可中断网络请求/细粒度超时、测试详情对齐 Python、模型列表保存流程细节、整理要求与自定义请求头真正多行编辑、完整消息文案。
+4. LLM：后端 suggest_names 服务已具备（未接工作台 LLM 规则/计划注入）；真实可中断网络请求/细粒度超时、测试详情对齐 Python、模型列表保存流程细节、整理要求与自定义请求头可见多行编辑、完整消息文案。
 5. 外壳：独立预设管理页、更多全局快捷键等（导入/导出/删除/保存/加载/重命名、路径选择拖放已接，exe 图标/版本资源已嵌入）。
 6. 最终交付：纯 Rust GitHub Release 发布与最终验收（优化 exe/图标版本资源/打包脚本/本地 zip 已就绪）；移除或明确隔离旧 Python 运行期资产。
 
