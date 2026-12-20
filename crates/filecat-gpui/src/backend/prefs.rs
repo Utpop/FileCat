@@ -46,8 +46,12 @@ pub fn last_root() -> String {
 }
 
 pub fn save_last_root(root: &str) {
+    save_value("last_root", json!(root));
+}
+
+fn save_value(key: &str, value: Value) {
     let mut map = load();
-    map.insert("last_root".into(), json!(root));
+    map.insert(key.into(), value);
     let path = prefs_path();
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -55,4 +59,29 @@ pub fn save_last_root(root: &str) {
     if let Ok(text) = serde_json::to_string_pretty(&Value::Object(map)) {
         let _ = fs::write(path, text);
     }
+}
+
+/// 被隐藏的内置预设名（Python PresetDialog 同一 `gui.json.deleted_builtin` 口径）。
+pub fn hidden_builtin_presets() -> Vec<String> {
+    load()
+        .get("deleted_builtin")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn set_hidden_builtin_presets(names: &[String]) {
+    let mut names: Vec<String> = names.to_vec();
+    names.sort();
+    names.dedup();
+    save_value("deleted_builtin", json!(names));
+}
+
+pub fn restore_builtin_presets() {
+    set_hidden_builtin_presets(&[]);
 }

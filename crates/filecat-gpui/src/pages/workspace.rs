@@ -2005,8 +2005,10 @@ impl WorkspacePage {
                 )
                 .into_any_element()
         } else if self.presets_open {
+            let hidden_builtin = crate::backend::prefs::hidden_builtin_presets();
             let mut entries: Vec<(Preset, Option<String>)> = presets::builtin()
                 .into_iter()
+                .filter(|(name, _)| !hidden_builtin.iter().any(|h| h == name))
                 .map(|(_, p)| (p, None))
                 .collect();
             let dir = crate::backend::data_root().join("presets");
@@ -2044,6 +2046,35 @@ impl WorkspacePage {
                                 .flex()
                                 .items_center()
                                 .child(div().flex_1().child(text("加载预设", 16.0, T1, true)))
+                                .child(
+                                    button(
+                                        "ws-preset-restore-builtin",
+                                        "恢复内置",
+                                        ButtonKind::Sm,
+                                        None,
+                                        hidden_builtin.is_empty(),
+                                    )
+                                    .on_click(cx.listener(
+                                        |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                            crate::backend::prefs::restore_builtin_presets();
+                                            this.status = "已恢复全部内置预设".into();
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(div().w(px(6.0)))
+                                .child(
+                                    button("ws-preset-open-dir", "打开目录", ButtonKind::Sm, Some("open"), false)
+                                        .on_click(cx.listener(
+                                            |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, _cx| {
+                                                let dir = crate::backend::data_root().join("presets");
+                                                let _ = std::fs::create_dir_all(&dir);
+                                                let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                                                this.status = "已打开预设目录".into();
+                                            },
+                                        )),
+                                )
+                                .child(div().w(px(6.0)))
                                 .child({
                                     let dir_for_import = dir_text.clone();
                                     button("ws-preset-import", "导入…", ButtonKind::Sm, Some("plus"), false).on_click(
@@ -2211,7 +2242,28 @@ impl WorkspacePage {
                                                 .child(icon("trash", T3, 14.0)),
                                         )
                                     } else {
-                                        row
+                                        let hidden_name = name_for_rename.clone();
+                                        row.child(
+                                            div()
+                                                .id(SharedString::from(format!("ws-preset-del-{i}")))
+                                                .cursor_pointer()
+                                                .hover(|s| s.opacity(0.6))
+                                                .on_click(cx.listener(
+                                                    move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                                        cx.stop_propagation();
+                                                        let mut hidden =
+                                                            crate::backend::prefs::hidden_builtin_presets();
+                                                        if !hidden.iter().any(|h| h == &hidden_name) {
+                                                            hidden.push(hidden_name.clone());
+                                                        }
+                                                        crate::backend::prefs::set_hidden_builtin_presets(&hidden);
+                                                        this.status =
+                                                            format!("已隐藏内置预设「{}」，可用「恢复内置」找回", hidden_name).into();
+                                                        cx.notify();
+                                                    },
+                                                ))
+                                                .child(icon("trash", T3, 14.0)),
+                                        )
                                     }
                                 })),
                         ),
