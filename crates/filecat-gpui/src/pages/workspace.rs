@@ -24,6 +24,13 @@ pub const ONLY_LABELS: [&str; 5] = [
     "图片 + 视频",
 ];
 
+#[derive(Clone, Debug)]
+pub struct PendingPresetDelete {
+    pub name: String,
+    pub builtin: bool,
+    pub path: String,
+}
+
 /// 多个绝对路径的公共祖先目录；跨盘符/无公共父级返回 None。
 fn common_ancestor(parts: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
     let mut iter = parts.iter();
@@ -310,6 +317,7 @@ pub struct WorkspacePage {
     pub rename_preset_input: Entity<TextInput>,
     pub rename_preset_note_input: Entity<TextInput>,
     pub rename_preset_builtin: bool,
+    pub pending_preset_delete: Option<PendingPresetDelete>,
 }
 
 impl WorkspacePage {
@@ -385,6 +393,7 @@ impl WorkspacePage {
             rename_preset_note_input: cx
                 .new(|cx| TextInput::new(cx, "", "预设说明（可留空）", 320.0, 32.0, 13.0)),
             rename_preset_builtin: false,
+            pending_preset_delete: None,
         }
     }
 
@@ -2111,7 +2120,7 @@ impl WorkspacePage {
                 .occlude()
                 .child(
                     div()
-                        .w(px(480.0))
+                        .w(px(720.0))
                         .flex()
                         .flex_col()
                         .gap(px(12.0))
@@ -2210,9 +2219,11 @@ impl WorkspacePage {
                                 .flex_col()
                                 .gap(px(6.0))
                                 .children(entries.into_iter().enumerate().map(|(i, (p, custom_path))| {
+                                    let rule_count = p.rules.len();
                                     let name = p.name.clone();
                                     let name_for_click = name.clone();
                                     let name_for_rename = name.clone();
+                                    let name_for_delete = name.clone();
                                     let note = p.note.clone();
                                     let note_for_rename = note.clone();
                                     let deletable = custom_path.is_some();
@@ -2233,7 +2244,7 @@ impl WorkspacePage {
                                                   _: &gpui::ClickEvent,
                                                   _window: &mut Window,
                                                   cx| {
-                                                let count = p.rules.len();
+                                                let count = rule_count;
                                                 this.workspace.apply_preset(p.clone(), cx);
                                                 this.status = format!(
                                                     "已加载预设「{}」（{count} 条规则）",
@@ -2250,6 +2261,16 @@ impl WorkspacePage {
                                                 .flex()
                                                 .flex_col()
                                                 .gap(px(2.0))
+                                                .child(text(
+                                                    format!(
+                                                        "{} · {} 条规则",
+                                                        if deletable { "自定义" } else { "内置" },
+                                                        rule_count
+                                                    ),
+                                                    11.0,
+                                                    T2,
+                                                    false,
+                                                ))
                                                 .child(text(name, 13.0, T1, false))
                                                 .child(text(
                                                     if note.is_empty() { "（无说明）".to_string() } else { note },
@@ -2314,12 +2335,13 @@ impl WorkspacePage {
                                                 .on_click(cx.listener(
                                                     move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                                                         cx.stop_propagation();
-                                                        let ok = presets::delete(&path, &dir_for_delete);
-                                                        this.status = if ok {
-                                                            "已删除自定义预设".into()
-                                                        } else {
-                                                            "删除预设失败".into()
-                                                        };
+                                                        this.workspace.pending_preset_delete =
+                                                            Some(PendingPresetDelete {
+                                                                name: name_for_delete.clone(),
+                                                                builtin: false,
+                                                                path: path.clone(),
+                                                            });
+                                                        let _ = &dir_for_delete;
                                                         cx.notify();
                                                     },
                                                 ))
@@ -2356,14 +2378,12 @@ impl WorkspacePage {
                                                 .on_click(cx.listener(
                                                     move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                                                         cx.stop_propagation();
-                                                        let mut hidden =
-                                                            crate::backend::prefs::hidden_builtin_presets();
-                                                        if !hidden.iter().any(|h| h == &hidden_name) {
-                                                            hidden.push(hidden_name.clone());
-                                                        }
-                                                        crate::backend::prefs::set_hidden_builtin_presets(&hidden);
-                                                        this.status =
-                                                            format!("已隐藏内置预设「{}」，可用「恢复内置」找回", hidden_name).into();
+                                                        this.workspace.pending_preset_delete =
+                                                            Some(PendingPresetDelete {
+                                                                name: hidden_name.clone(),
+                                                                builtin: true,
+                                                                path: String::new(),
+                                                            });
                                                         cx.notify();
                                                     },
                                                 ))
@@ -2373,6 +2393,83 @@ impl WorkspacePage {
                                 })),
                         ),
                 )
+                .when(self.pending_preset_delete.is_some(), |d| {
+                    let pending = self.pending_preset_delete.clone().unwrap();
+                    let message = if pending.builtin {
+                        format!(
+                            "隐藏内置预设「{}」？\n\n只写入 gui.json.deleted_builtin，不删除文件；可在标题栏「恢复内置」找回。",
+                            pending.name
+                        )
+                    } else {
+                        format!(
+                            "删除自定义预设「{}」？\n\n对应预设 JSON 文件会从本机目录移除，无法通过恢复内置找回。",
+                            pending.name
+                        )
+                    };
+                    let dir_for_confirm = dir_text.clone();
+                    d.child(
+                        div()
+                            .id("ws-preset-delete-confirm")
+                            .absolute()
+                            .top(px(0.0))
+                            .left(px(0.0))
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(rgba(0x00000066))
+                            .occlude()
+                            .child(
+                                div()
+                                    .w(px(460.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(12.0))
+                                    .p(px(20.0))
+                                    .rounded(px(8.0))
+                                    .bg(rgb(WHITE))
+                                    .border(px(1.0))
+                                    .border_color(rgb(LINE))
+                                    .shadow_lg()
+                                    .child(text(if pending.builtin { "隐藏内置预设" } else { "删除自定义预设" }, 16.0, T1, true))
+                                    .child(text(message, 12.0, T2, false))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .justify_end()
+                                            .gap(px(8.0))
+                                            .child(button("ws-preset-del-cancel", "取消", ButtonKind::Normal, None, false).on_click(
+                                                cx.listener(|this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                                    this.workspace.pending_preset_delete = None;
+                                                    cx.notify();
+                                                }),
+                                            ))
+                                            .child(button("ws-preset-del-confirm", if pending.builtin { "隐藏" } else { "删除" }, ButtonKind::Primary, None, false).on_click(
+                                                cx.listener(move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                                    let p = pending.clone();
+                                                    if p.builtin {
+                                                        let mut hidden = crate::backend::prefs::hidden_builtin_presets();
+                                                        if !hidden.iter().any(|h| h == &p.name) {
+                                                            hidden.push(p.name.clone());
+                                                        }
+                                                        crate::backend::prefs::set_hidden_builtin_presets(&hidden);
+                                                        this.status = format!("已隐藏内置预设「{}」，可用「恢复内置」找回", p.name).into();
+                                                    } else {
+                                                        let ok = presets::delete(&p.path, &dir_for_confirm);
+                                                        this.status = if ok {
+                                                            format!("已删除自定义预设「{}」", p.name).into()
+                                                        } else {
+                                                            "删除预设失败".into()
+                                                        };
+                                                    }
+                                                    this.workspace.pending_preset_delete = None;
+                                                    cx.notify();
+                                                }),
+                                            )),
+                                    ),
+                            ),
+                    )
+                })
                 .into_any_element()
         } else {
             div().into_any_element()
