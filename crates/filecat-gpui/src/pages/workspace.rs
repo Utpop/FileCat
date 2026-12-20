@@ -24,6 +24,33 @@ pub const ONLY_LABELS: [&str; 5] = [
     "图片 + 视频",
 ];
 
+/// 参数 A 输入框的空值提示；仅影响展示，不参与算名。
+pub fn rule_a_placeholder(kind: &str) -> &'static str {
+    match kind {
+        "llm" => "留空使用默认整理要求",
+        "regex" => "正则表达式，如 \\d+",
+        "remove_chars" => "要删除的字符集合，如 -_. ",
+        "trim" => "要剥掉的字符，留空为空白",
+        "template" => "{n} {name} {date:yyyy} …",
+        "delete" => "要删除的文字",
+        "replace" => "要查找的文字",
+        "insert" => "prefix/suffix/before/after",
+        "cut" => "keep / remove",
+        "case" => "upper/lower/title/…",
+        "hash" => "md5/sha256/md5_8…",
+        "move" => "起始位置（1 起）",
+        "slug" => "替换字符，默认 _",
+        "randomize" => "随机串长度",
+        "date_insert" => "yyyy-mm-dd",
+        "zhconv" => "s2t 或 t2s",
+        "extension" => "如 .txt",
+        "collapse" => "要合并的字符，如空格",
+        "translit" => "（无需参数）",
+        "pad_numbers" => "补零宽度",
+        _ => "输入参数…",
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct PendingPresetDelete {
     pub name: String,
@@ -257,6 +284,22 @@ mod tests {
         );
         llm.enabled = false;
         assert!(llm_chain_signature(&[llm]).is_none());
+    }
+
+    #[test]
+    fn placeholders_follow_rule_kind_and_llm_does_not_say_find_text() {
+        assert_eq!(rule_a_placeholder("llm"), "留空使用默认整理要求");
+        assert_eq!(rule_a_placeholder("replace"), "要查找的文字");
+        assert_eq!(rule_a_placeholder("regex"), "正则表达式，如 \\d+");
+        assert_ne!(rule_a_placeholder("llm"), rule_a_placeholder("replace"));
+        assert_eq!(rule_a_placeholder("unknown"), "输入参数…");
+        for kind in rules::RULE_KINDS {
+            assert!(
+                !rule_a_placeholder(kind.id).is_empty(),
+                "kind {} should have a hint",
+                kind.id
+            );
+        }
     }
 }
 
@@ -1718,34 +1761,12 @@ impl WorkspacePage {
             .unwrap_or_default();
         self.rule_a_input
             .update(cx, |input, cx| input.set_text(a, cx));
-        let a_hint = match self
-            .selected_rule
-            .and_then(|i| self.rules.get(i))
-            .map(|rule| rule.kind.as_str())
-            .unwrap_or_default()
-        {
-            "llm" => "留空使用默认整理要求",
-            "regex" => "正则表达式，如 \\d+",
-            "remove_chars" => "要删除的字符集合，如 -_. ",
-            "trim" => "要剥掉的字符，留空为空白",
-            "template" => "{n} {name} {date:yyyy} …",
-            "delete" => "要删除的文字",
-            "replace" => "要查找的文字",
-            "insert" => "prefix/suffix/before/after",
-            "cut" => "keep / remove",
-            "case" => "upper/lower/title/…",
-            "hash" => "md5/sha256/md5_8…",
-            "move" => "起始位置（1 起）",
-            "slug" => "替换字符，默认 _",
-            "randomize" => "随机串长度",
-            "date_insert" => "yyyy-mm-dd",
-            "zhconv" => "s2t 或 t2s",
-            "extension" => "如 .txt",
-            "collapse" => "要合并的字符，如空格",
-            "translit" => "（无需参数）",
-            "pad_numbers" => "补零宽度",
-            _ => "输入参数…",
-        };
+        let a_hint = rule_a_placeholder(
+            self.selected_rule
+                .and_then(|i| self.rules.get(i))
+                .map(|rule| rule.kind.as_str())
+                .unwrap_or_default(),
+        );
         self.rule_a_input
             .update(cx, |input, cx| input.set_placeholder(a_hint, cx));
         self.rule_b_input
