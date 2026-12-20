@@ -4,7 +4,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Entity, ExternalPaths, SharedString, Window, div, px, rgb, rgba};
 
 use crate::app::FileCatApp;
-use crate::backend::rename::{PlannedItem, compute_plan_with_llm, scan_root_selected};
+use crate::backend::rename::{PlannedItem, compute_plan_with_llm_rules, scan_root_selected};
 use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
@@ -97,22 +97,29 @@ pub fn default_rule(kind: &str) -> Rule {
 
 /// 启用的 LLM 规则参数签名；变化后旧建议必须作废。
 pub fn llm_chain_signature(chain: &[Rule]) -> Option<String> {
-    let rule = chain.iter().find(|r| r.kind == "llm" && r.enabled)?;
-    let pick = |key: &str, default: &str| {
-        rule.extras
-            .get(key)
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())
-            .unwrap_or(default)
-            .to_string()
-    };
-    Some(format!(
-        "{}|{}|{}|{}",
-        rule.id,
-        pick("instruction", ""),
-        pick("lang", "zh"),
-        pick("max_len", "24")
-    ))
+    let mut parts = Vec::new();
+    for rule in chain.iter().filter(|r| r.kind == "llm" && r.enabled) {
+        let pick = |key: &str, default: &str| {
+            rule.extras
+                .get(key)
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())
+                .unwrap_or(default)
+                .to_string()
+        };
+        parts.push(format!(
+            "{}|{}|{}|{}",
+            rule.id,
+            pick("instruction", ""),
+            pick("lang", "zh"),
+            pick("max_len", "24")
+        ));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(";;"))
+    }
 }
 
 #[cfg(test)]
@@ -273,6 +280,7 @@ pub struct WorkspacePage {
     pub plan_overrides: Map<String, Value>,
     pub preset_note: String,
     pub llm_mapping: Option<std::collections::HashMap<String, String>>,
+    pub llm_by_rule: std::collections::HashMap<String, std::collections::HashMap<String, String>>,
     pub llm_signature: Option<String>,
     pub llm_error: Option<String>,
     pub llm_running: bool,
@@ -338,6 +346,7 @@ impl WorkspacePage {
             plan_overrides: Map::new(),
             preset_note: String::new(),
             llm_mapping: None,
+            llm_by_rule: std::collections::HashMap::new(),
             llm_signature: None,
             llm_error: None,
             llm_running: false,
@@ -1686,6 +1695,7 @@ impl WorkspacePage {
         let sig = llm_chain_signature(&self.rules);
         if sig.is_none() {
             self.llm_mapping = None;
+            self.llm_by_rule.clear();
             self.llm_signature = None;
             self.llm_error = None;
             if self.llm_running {
@@ -1694,6 +1704,7 @@ impl WorkspacePage {
             }
         } else if self.llm_signature != sig {
             self.llm_mapping = None;
+            self.llm_by_rule.clear();
             self.llm_signature = sig;
             self.llm_error = None;
             if self.llm_running {
@@ -1701,11 +1712,16 @@ impl WorkspacePage {
                 self.llm_running = false;
             }
         }
-        self.plan = Some(compute_plan_with_llm(
+        let llm_by_rule = if self.llm_by_rule.is_empty() {
+            None
+        } else {
+            Some(&self.llm_by_rule)
+        };
+        self.plan = Some(compute_plan_with_llm_rules(
             &scan_items,
             &self.rules,
             &self.plan_overrides,
-            self.llm_mapping.as_ref(),
+            llm_by_rule,
         ));
     }
 

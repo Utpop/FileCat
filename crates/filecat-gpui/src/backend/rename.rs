@@ -88,6 +88,7 @@ pub struct PlannedItem {
 struct NativeVarSource {
     ctx: RefCell<NameCtx>,
     llm: Option<Arc<HashMap<String, String>>>,
+    llm_by_rule: Option<Arc<HashMap<String, HashMap<String, String>>>>,
 }
 
 impl VarSource for NativeVarSource {
@@ -129,6 +130,19 @@ impl VarSource for NativeVarSource {
             namecat_core::text::split_ext(&ctx.name).0
         };
         map.get(&stem).cloned()
+    }
+    fn extra_dict_get(&self, dict_key: &str, key: &str) -> Option<String> {
+        if dict_key != "llm_by_rule" {
+            return None;
+        }
+        let table = self.llm_by_rule.as_ref()?;
+        let ctx = self.ctx.borrow();
+        let stem = if ctx.is_dir {
+            ctx.name.clone()
+        } else {
+            namecat_core::text::split_ext(&ctx.name).0
+        };
+        table.get(key)?.get(&stem).cloned()
     }
 }
 
@@ -203,6 +217,32 @@ pub fn compute_plan_with_llm(
     llm: Option<&HashMap<String, String>>,
 ) -> Vec<PlannedItem> {
     let llm = llm.map(|m| Arc::new(m.clone()));
+    compute_plan_core(items, chain, plan_overrides, llm, None)
+}
+
+/// 多条 LLM 规则各自建议表：`rule_id → (原主干 → 新主干)`。
+pub fn compute_plan_with_llm_rules(
+    items: &[ScanItem],
+    chain: &[Rule],
+    plan_overrides: &serde_json::Map<String, Value>,
+    llm_by_rule: Option<&HashMap<String, HashMap<String, String>>>,
+) -> Vec<PlannedItem> {
+    compute_plan_core(
+        items,
+        chain,
+        plan_overrides,
+        None,
+        llm_by_rule.map(|m| Arc::new(m.clone())),
+    )
+}
+
+fn compute_plan_core(
+    items: &[ScanItem],
+    chain: &[Rule],
+    plan_overrides: &serde_json::Map<String, Value>,
+    llm: Option<Arc<HashMap<String, String>>>,
+    llm_by_rule: Option<Arc<HashMap<String, HashMap<String, String>>>>,
+) -> Vec<PlannedItem> {
     let mut popts = plan::with_number_rule(&PlanOptions::default(), chain);
     if let Some(v) = plan_overrides.get("start").and_then(Value::as_i64) {
         popts.start = v;
@@ -254,6 +294,7 @@ pub fn compute_plan_with_llm(
             let source = NativeVarSource {
                 ctx: RefCell::new(ctx),
                 llm: llm.clone(),
+                llm_by_rule: llm_by_rule.clone(),
             };
             let new_name = if chain.is_empty() {
                 it.name.clone()
@@ -690,7 +731,7 @@ mod tests {
             vec!["会议纪要.jpg".to_string(), "海边日落.jpg".to_string()]
         );
         assert!(llm_plan.iter().all(|p| p.status == "ok"));
-        let no_llm = compute_plan(&scan.items, &[llm_rule]);
+        let no_llm = compute_plan(&scan.items, &[llm_rule.clone()]);
         assert_eq!(
             no_llm
                 .iter()
@@ -698,6 +739,45 @@ mod tests {
                 .collect::<Vec<_>>(),
             names.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
             "llm rule without injected suggestions keeps original text"
+        );
+        let second_rule = rules::make_rule("llm", "更短的名字", "zh", "8");
+        let per_rule: HashMap<String, HashMap<String, String>> = HashMap::from([
+            (llm_rule.id.clone(), llm_map),
+            (
+                second_rule.id.clone(),
+                HashMap::from([
+                    ("IMG_0001".to_string(), "甲".to_string()),
+                    ("IMG_0002".to_string(), "乙".to_string()),
+                ]),
+            ),
+        ]);
+        let per_rule_plan = compute_plan_with_llm_rules(
+            &scan.items,
+            &[second_rule.clone()],
+            &serde_json::Map::new(),
+            Some(&per_rule),
+        );
+        let mut per_rule_names: Vec<String> =
+            per_rule_plan.iter().map(|p| p.new_name.clone()).collect();
+        per_rule_names.sort();
+        assert_eq!(
+            per_rule_names,
+            vec!["乙.jpg".to_string(), "甲.jpg".to_string()]
+        );
+        let first_rule_again = compute_plan_with_llm_rules(
+            &scan.items,
+            &[llm_rule],
+            &serde_json::Map::new(),
+            Some(&per_rule),
+        );
+        let mut first_again_names: Vec<String> = first_rule_again
+            .iter()
+            .map(|p| p.new_name.clone())
+            .collect();
+        first_again_names.sort();
+        assert_eq!(
+            first_again_names,
+            vec!["会议纪要.jpg".to_string(), "海边日落.jpg".to_string()]
         );
         let mut overrides = serde_json::Map::new();
         overrides.insert("width".into(), json!(4));

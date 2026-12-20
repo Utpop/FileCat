@@ -222,46 +222,54 @@ impl FileCatApp {
         };
         if self.workspace.llm_running
             || (self.workspace.llm_signature.as_deref() == Some(signature.as_str())
-                && self.workspace.llm_mapping.is_some())
+                && (self.workspace.llm_mapping.is_some() || !self.workspace.llm_by_rule.is_empty()))
         {
             return;
         }
         let Some(scan) = self.workspace.scan_result.as_ref() else {
             return;
         };
-        let Some(rule) = self
+        let rules: Vec<_> = self
             .workspace
             .rules
             .iter()
-            .find(|r| r.kind == "llm" && r.enabled)
+            .filter(|r| r.kind == "llm" && r.enabled)
             .cloned()
-        else {
+            .collect();
+        if rules.is_empty() {
             return;
-        };
-        let extra = |key: &str| {
-            rule.extras
-                .get(key)
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_string()
-        };
-        let mut instruction = extra("instruction");
-        if instruction.trim().is_empty() {
-            let path = crate::backend::data_root()
-                .join(namecat_core::llm::INSTRUCTION_NAME)
-                .to_string_lossy()
-                .into_owned();
-            instruction = namecat_core::llm::read_instruction(&path);
         }
-        let lang = {
-            let v = extra("lang");
-            if v.trim().is_empty() {
-                "zh".to_string()
-            } else {
-                v
-            }
-        };
-        let max_len = extra("max_len").trim().parse::<i64>().unwrap_or(24).max(1);
+        let default_instruction = namecat_core::llm::read_instruction(
+            &crate::backend::data_root()
+                .join(namecat_core::llm::INSTRUCTION_NAME)
+                .to_string_lossy(),
+        );
+        let requests: Vec<(String, String, String, i64)> = rules
+            .iter()
+            .map(|rule| {
+                let extra = |key: &str| {
+                    rule.extras
+                        .get(key)
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("")
+                        .to_string()
+                };
+                let mut instruction = extra("instruction");
+                if instruction.trim().is_empty() {
+                    instruction = default_instruction.clone();
+                }
+                let lang = {
+                    let v = extra("lang");
+                    if v.trim().is_empty() {
+                        "zh".to_string()
+                    } else {
+                        v
+                    }
+                };
+                let max_len = extra("max_len").trim().parse::<i64>().unwrap_or(24).max(1);
+                (rule.id.clone(), instruction, lang, max_len)
+            })
+            .collect();
         let mut names: Vec<String> = Vec::new();
         for it in &scan.items {
             let name = if it.is_dir {
@@ -290,19 +298,29 @@ impl FileCatApp {
         let generation = self.workspace.llm_generation;
         self.workspace.llm_running = true;
         self.workspace.llm_error = None;
-        self.status = format!("正在后台请求 LLM 精简（{} 个名称）…", names.len()).into();
+        self.status = format!(
+            "正在后台请求 LLM 精简（{} 条规则 / {} 个名称）…",
+            requests.len(),
+            names.len()
+        )
+        .into();
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let report = cx
+            let reports = cx
                 .background_executor()
                 .spawn(async move {
-                    crate::backend::llm_client::suggest_names_with_options(
-                        &cfg,
-                        &names,
-                        &instruction,
-                        &lang,
-                        max_len,
-                    )
+                    let mut out = Vec::new();
+                    for (id, instruction, lang, max_len) in requests {
+                        let report = crate::backend::llm_client::suggest_names_with_options(
+                            &cfg,
+                            &names,
+                            &instruction,
+                            &lang,
+                            max_len,
+                        );
+                        out.push((id, report));
+                    }
+                    out
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -310,31 +328,40 @@ impl FileCatApp {
                     return;
                 }
                 this.workspace.llm_running = false;
-                if !report.available {
+                if reports.first().is_some_and(|(_, report)| !report.available) {
                     this.workspace.llm_mapping = None;
+                    this.workspace.llm_by_rule.clear();
                     this.workspace.llm_signature = None;
-                    this.workspace.llm_error = Some(report.reason.clone());
-                    this.status = format!("LLM 精简不可用：{}", report.reason).into();
+                    let reason = reports
+                        .first()
+                        .map(|(_, report)| report.reason.clone())
+                        .unwrap_or_default();
+                    this.workspace.llm_error = Some(reason.clone());
+                    this.status = format!("LLM 精简不可用：{reason}").into();
                     cx.notify();
                     return;
                 }
-                this.workspace.llm_mapping = Some(report.mapping.clone());
+                let mut by_rule = std::collections::HashMap::new();
+                let mut used = 0usize;
+                let mut errors = Vec::new();
+                for (id, report) in reports {
+                    used += report.used;
+                    errors.extend(report.errors);
+                    by_rule.insert(id, report.mapping);
+                }
+                this.workspace.llm_mapping = None;
+                this.workspace.llm_by_rule = by_rule;
                 this.workspace.llm_signature = Some(signature.clone());
-                this.workspace.llm_error = if report.errors.is_empty() {
+                this.workspace.llm_error = if errors.is_empty() {
                     None
                 } else {
-                    Some(report.errors.join("；"))
+                    Some(errors.join("；"))
                 };
                 this.workspace.recompute(cx);
-                this.status = if report.errors.is_empty() {
-                    format!("LLM 精简完成：采用 {} 项建议，已重新校验预览", report.used).into()
+                this.status = if errors.is_empty() {
+                    format!("LLM 精简完成：采用 {used} 项建议，已重新校验预览").into()
                 } else {
-                    format!(
-                        "LLM 精简部分完成：采用 {} 项，{} 批失败",
-                        report.used,
-                        report.errors.len()
-                    )
-                    .into()
+                    format!("LLM 精简部分完成：采用 {used} 项，{} 批失败", errors.len()).into()
                 };
                 cx.notify();
             });
