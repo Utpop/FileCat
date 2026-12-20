@@ -609,7 +609,24 @@ impl FileCatApp {
         } else {
             model.clone()
         };
-        let (dot, model_text, detail) = if self.llm.probing {
+        let workspace_llm_error = if self.active == Page::Workspace {
+            self.workspace
+                .llm_error
+                .as_ref()
+                .filter(|err| !err.starts_with("已取消"))
+                .cloned()
+        } else {
+            None
+        };
+        let (dot, model_text, detail) = if self.workspace.llm_running {
+            (
+                BRAND,
+                "LLM 精简中…".to_string(),
+                "后台批量请求，可在摘要条取消等待".to_string(),
+            )
+        } else if let Some(err) = workspace_llm_error {
+            (ERR, display_model, err)
+        } else if self.llm.probing {
             (
                 BRAND,
                 "正在测试连接…".to_string(),

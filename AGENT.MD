@@ -59,7 +59,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 - 根 `rust-toolchain.toml` 已固定 nightly；`cargo +stable fmt --package filecat-gpui` 可用于格式化（nightly 未装 rustfmt）。
 - 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **16 passed / 0 failed**（LLM 客户端 mock 服务路径/Bearer/解析/缺 Key 不联网、LLM 映射注入 compute_plan_with_llm 校验、LLM 默认/skip_ext/失效签名；另覆盖规则默认值/高级属性/skip_ext/keep_sep、请求头解析+粘贴规整、CSV、提取与重命名真实落盘撤销、ureq、拖放去重）。
 - 单测覆盖：重命名 kinds 映射、原生扫描零改动、文本规则算名+真校验、number 编号、真实落盘→撤销日志→core undo 还原、CSV BOM/CRLF/表头/转义；提取默认值、原生扫描/dry-run 零改动、真实执行→日志→undo_path 恢复；历史结果口径优先 exec；ureq Transport 本机 HTTP 请求/响应。
-- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.88MB，最新 SHA-256 6F3ACFC267CD74DA314AFD3D73E17686C5D552D01A00A96AEB37B5B678D09F12；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
+- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.88MB，最新 SHA-256 365808E0FBB03E45F60A1283B194AE3FC7882A263A23882A1FD1809A79B6ABC2；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
 - 截图回归钩子（仅验证用环境变量，正常启动不设置）：`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`、`FILECAT_GPUI_START_ROOT=<目录>`、`FILECAT_GPUI_AUTOSCAN=1`（workspace 启动扫描）、`FILECAT_GPUI_DEMO_RULE=1`（workspace 演示 replace a→A）。提取页以 `extract` 启动且给根时会立即生成计划。
 - 验证口径：后端逻辑有单测才可说“已验证”；UI 只启动冒烟的要明确写“点击链路未自动实测”。不要编造未运行的测试结果。
 
@@ -67,7 +67,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 ### 外壳与控制
 
-- 顶栏、四项侧栏导航、状态栏、左下 LLM 气泡（优先显示真实后台测连/拉取状态，未测过才显示本机配置态；配置编辑清除过期结论）、帮助按钮已接原生帮助弹层（列数据/日志/预设/LLM要求文件路径与项目主页，知道了关闭）。
+- 顶栏、四项侧栏导航、状态栏、左下 LLM 气泡（最高优先工作台 LLM 精简运行/错误状态；其次供应商页后台测连/拉取；未测过才显示本机配置态；配置/规则编辑清除过期结论）、帮助按钮已接原生帮助弹层（列数据/日志/预设/LLM要求文件路径与项目主页，知道了关闭）。
 - 已确认弹层：重命名执行确认、执行记录撤销确认、提取覆盖策略的危险操作确认（仅 conflict=overwrite；rename/skip 直接后台执行，对齐 Python）、提取撤销上次确认。确认层为 GPUI 绝对定位遮罩。
 - 内置 TextInput：焦点/光标/选区、鼠标定位、Ctrl+A/C/V/X、退格/删除/Home/End、IME 标记；固定宽度有框皮肤，宽度参数 <=0 时 flex_1（默认无框供外层画框，`flexible_framed()` 保留自身有框皮肤）；`masked()` 只显示与字节等长的 `*`，真实值留内存。
 - 快捷键：TextInput 自身编辑绑定 + 根视图 on_key_down 的 Ctrl+1..4 切页、工作台 F5 重扫/重算、Ctrl+Enter 有待执行 ok 时弹重命名确认；实际按键链路未自动化实测，其它页专属快捷键未做。拖放：工作台/提取页 on_drop(ExternalPaths)；工作台对齐 Python add_paths（按 normcase 口径去重；≤64 逐项验存在并过滤，>64 首尾各8个采样验存在但保留全部；单个目录→根全扫；多路径/单文件→父目录与所选目录的公共祖先为根，原始路径交 core ScanOptions.selected；跨盘无公共祖先时 strict_selected=true、根取首项父目录），拖入立即原生扫描/按规则重算并写 last_root；提取页运行中拒绝、空闲清旧结果并提示扫描。真实系统多文件拖放 UI 未自动化实测，core selected 过滤/路径去重有单测。加载预设/保存为预设/帮助弹层已实现。
@@ -103,6 +103,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 - 「保存配置」：core `provider::save_config` 写 `llm_provider.json`，密钥输入非空时经 core `secrets`(DPAPI) 单独保存，留空 None 不动；成功后清输入/标脏/回状态。**未在真实用户配置上点击保存测试**。
 - 「打开配置目录」资源管理器打开数据根；整理要求重新加载/恢复默认/保存要求已接 core；新增「在记事本中编辑…」按钮，经 core `llm::ensure_instruction_file` 确保文件存在后启动 notepad 打开真实要求文件，保存后点重新加载回填。这只是外部编辑通道，应用内仍是只读展示、不是 Python 等价的多行编辑域；真实点击未自动化实测。
 - 「测试连接」调 core `provider::test_connection` + `backend::llm_transport::UreqTransport`（ureq3 纯 Rust），在 `cx.spawn` + `background_executor().spawn` 后台线程执行；运行中防重复点击，徽章与左下气泡显示测试中…/已连接(绿点)/连接失败(红点)/未就绪，完成回主线程写状态栏与 last_test；「获取模型列表」同样后台调用 core `provider::list_models`，完成后替换 cfg.models、空模型选首个、标脏并提示保存。两行各有「取消」按钮，取消或任意配置输入编辑会递增 probe_generation/fetch_generation 并清忙态，迟到结果被丢弃；底层 ureq 请求仍运行至超时，非真实网络中断。真实点击取消未自动化实测。
+- 工作台 LLM 精简在左下气泡中也可见：`workspace.llm_running` 时优先显示蓝点「LLM 精简中…」与可取消提示；工作台精简错误（排除用户已取消）红点显示原因；供应商页自身测连/拉取状态在其后。
 
 ## 5. 当前未完成清单（按优先级）
 
