@@ -1,6 +1,6 @@
 # AGENT.MD — FileCat 最新维护指南
 
-> 最后核对：2026-12-19，分支 `R_GPUI`（基于 `main` 的 `b5e0855` / v3.0.14）。本文件只记录当前仍成立的事实；历史审计、已修复缺陷与旧版路径已移除。迁移进度唯一明细见 [`docs/GPUI_MIGRATION.md`](docs/GPUI_MIGRATION.md)。
+> 最后核对：2026-12-20，分支 `R_GPUI`（基于 `main` 的 `b5e0855` / v3.0.14）。本文件只记录当前仍成立的事实；历史审计、已修复缺陷与旧版路径已移除。迁移进度唯一明细见 [`docs/GPUI_MIGRATION.md`](docs/GPUI_MIGRATION.md)。
 
 ## 1. 当前目标与版本
 
