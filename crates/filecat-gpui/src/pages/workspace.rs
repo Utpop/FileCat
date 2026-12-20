@@ -397,6 +397,8 @@ pub struct WorkspacePage {
     pub llm_running: bool,
     pub llm_has_result: bool,
     pub llm_generation: u64,
+    /// 与后台精简线程共享的协作取消标记；新请求换新标记，旧线程只看自己的旧标记。
+    pub llm_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub save_preset_open: bool,
     pub preset_name_input: Entity<TextInput>,
     pub rename_preset_path: Option<String>,
@@ -471,6 +473,7 @@ impl WorkspacePage {
             llm_running: false,
             llm_has_result: false,
             llm_generation: 0,
+            llm_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             save_preset_open: false,
             preset_name_input: cx
                 .new(|cx| TextInput::new(cx, "我的预设", "预设名称", 320.0, 32.0, 13.0)),
@@ -1493,6 +1496,9 @@ impl WorkspacePage {
         .on_click(cx.listener(
             |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                 if this.workspace.llm_running {
+                    this.workspace
+                        .llm_cancel
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
                     this.workspace.llm_generation = this.workspace.llm_generation.wrapping_add(1);
                     this.workspace.llm_running = false;
                     this.workspace.llm_has_result = false;
@@ -1853,6 +1859,8 @@ impl WorkspacePage {
             self.llm_signature = None;
             self.llm_error = None;
             if self.llm_running {
+                self.llm_cancel
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
                 self.llm_generation = self.llm_generation.wrapping_add(1);
                 self.llm_running = false;
             }
@@ -1864,6 +1872,8 @@ impl WorkspacePage {
             self.llm_signature = sig;
             self.llm_error = None;
             if self.llm_running {
+                self.llm_cancel
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
                 self.llm_generation = self.llm_generation.wrapping_add(1);
                 self.llm_running = false;
             }

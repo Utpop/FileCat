@@ -6,6 +6,7 @@
 )]
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use namecat_core::http::Transport;
 use namecat_core::llm::{self, Config};
@@ -21,6 +22,18 @@ pub struct SuggestReport {
     pub errors: Vec<String>,
     pub available: bool,
     pub reason: String,
+    /// 用户取消或上下文已变化：后台在当前阻塞请求结束后停止批次与重试。
+    pub cancelled: bool,
+}
+
+fn is_cancelled(token: Option<&AtomicBool>) -> bool {
+    token.is_some_and(|token| token.load(Ordering::Relaxed))
+}
+
+enum ChatOutcome {
+    Reply(String),
+    Failed(String),
+    Cancelled,
 }
 
 /// 一次补全。JSON 模式仅在后续重试启用；网络错误原文折进 Err 不 panic。
@@ -44,20 +57,37 @@ fn chat(cfg: &Config, system: &str, user: &str, json_mode: bool) -> Result<Strin
     llm::extract(&data, &cfg.protocol).map_err(|err| err.to_string())
 }
 
-fn chat_with_retry(cfg: &Config, system: &str, user: &str, retries: i64) -> Result<String, String> {
+fn chat_with_retry(
+    cfg: &Config,
+    system: &str,
+    user: &str,
+    retries: i64,
+    cancel: Option<&AtomicBool>,
+) -> ChatOutcome {
     let mut last = String::new();
     for attempt in 0..retries.max(1) {
+        if is_cancelled(cancel) {
+            return ChatOutcome::Cancelled;
+        }
         let result = if attempt == 0 {
             chat(cfg, system, user, false)
         } else {
-            chat(cfg, system, user, true).or_else(|_| chat(cfg, system, user, false))
+            match chat(cfg, system, user, true) {
+                Ok(text) => Ok(text),
+                Err(_) if is_cancelled(cancel) => return ChatOutcome::Cancelled,
+                Err(_) => chat(cfg, system, user, false),
+            }
         };
         match result {
-            Ok(text) => return Ok(text),
+            Ok(text) => return ChatOutcome::Reply(text),
             Err(err) => last = err,
         }
     }
-    Err(last)
+    if is_cancelled(cancel) {
+        ChatOutcome::Cancelled
+    } else {
+        ChatOutcome::Failed(last)
+    }
 }
 
 /// 按配置批量请求模型并返回「原主干→新主干」。网络/解析失败降级为 errors，不中断其他批次。
@@ -80,6 +110,20 @@ pub fn suggest_names_with_options(
     lang: &str,
     max_len: i64,
     style: &str,
+) -> SuggestReport {
+    suggest_names_with_options_cancel(cfg, names, instruction, lang, max_len, style, None)
+}
+
+/// 同 [`suggest_names_with_options`]，额外接受协作取消标记。
+/// 正在进行的 ureq 请求不可中断，但在它返回后不再发起下一次重试或下一批请求。
+pub fn suggest_names_with_options_cancel(
+    cfg: &Config,
+    names: &[String],
+    instruction: &str,
+    lang: &str,
+    max_len: i64,
+    style: &str,
+    cancel: Option<&AtomicBool>,
 ) -> SuggestReport {
     let mut report = SuggestReport::default();
     let problem = cfg.problem();
@@ -111,6 +155,10 @@ pub fn suggest_names_with_options(
     };
     let mut start = 0usize;
     while start < seen.len() {
+        if is_cancelled(cancel) {
+            report.cancelled = true;
+            break;
+        }
         let end = (start + batch).min(seen.len());
         let chunk = &seen[start..end];
         let user = llm::build_prompt(
@@ -133,8 +181,8 @@ pub fn suggest_names_with_options(
             },
             false,
         );
-        match chat_with_retry(cfg, llm::SYSTEM_PROMPT, &user, retries) {
-            Ok(raw) => match llm::parse_suggestions(&raw, chunk.len()) {
+        match chat_with_retry(cfg, llm::SYSTEM_PROMPT, &user, retries, cancel) {
+            ChatOutcome::Reply(raw) => match llm::parse_suggestions(&raw, chunk.len()) {
                 Some(pairs) => {
                     for (idx, value) in pairs {
                         if idx >= 1 && idx as usize <= chunk.len() {
@@ -163,9 +211,13 @@ pub fn suggest_names_with_options(
                     .errors
                     .push(format!("模型回复无法解析（{} 项）", chunk.len())),
             },
-            Err(err) => report
+            ChatOutcome::Failed(err) => report
                 .errors
                 .push(format!("{} 项请求失败：{err}", chunk.len())),
+            ChatOutcome::Cancelled => {
+                report.cancelled = true;
+                break;
+            }
         }
         start = end;
     }
@@ -259,5 +311,66 @@ mod tests {
         assert!(!report.available);
         assert!(!report.reason.is_empty());
         assert!(report.mapping.is_empty());
+    }
+
+    #[test]
+    fn cancellation_stops_retry_and_next_batch_after_inflight_request() {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicUsize;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind local");
+        let addr = listener.local_addr().expect("addr");
+        let token = Arc::new(AtomicBool::new(false));
+        let server_token = token.clone();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let server_attempts = attempts.clone();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            server_attempts.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf);
+            // 模拟「请求已经发出、用户此时点取消」，随后当前请求以 500 失败。
+            server_token.store(true, Ordering::SeqCst);
+            let body = r#"{"error":{"message":"mock failed"}}"#;
+            let resp = format!(
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+        });
+        let mut cfg = Config::default();
+        cfg.provider = "openai".into();
+        cfg.protocol = "openai_chat".into();
+        cfg.base_url = format!("http://{addr}");
+        cfg.model = "mock-model".into();
+        cfg.api_key = "test-key".into();
+        cfg.timeout = 5;
+        cfg.batch = 1;
+        cfg.max_retries = 3;
+        let names = vec!["a".to_string(), "b".to_string()];
+        let report = suggest_names_with_options_cancel(
+            &cfg,
+            &names,
+            "",
+            llm::DEFAULT_LANG,
+            llm::DEFAULT_MAX_LEN,
+            llm::DEFAULT_STYLE,
+            Some(token.as_ref()),
+        );
+        server.join().expect("server");
+        assert!(report.cancelled, "report should be marked cancelled");
+        assert!(report.mapping.is_empty());
+        assert!(
+            report.errors.is_empty(),
+            "cancelled retry should not be appended as a user-visible failure: {:?}",
+            report.errors
+        );
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            1,
+            "must not retry or start next batch after cancellation flag is set"
+        );
     }
 }

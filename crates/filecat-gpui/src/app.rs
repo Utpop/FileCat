@@ -357,6 +357,8 @@ impl FileCatApp {
         let cfg = namecat_core::provider::effective_config(&config_path, &secret_path);
         self.workspace.llm_generation = self.workspace.llm_generation.wrapping_add(1);
         let generation = self.workspace.llm_generation;
+        let cancel_token = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.workspace.llm_cancel = cancel_token.clone();
         self.workspace.llm_running = true;
         self.workspace.llm_error = None;
         self.status = format!(
@@ -395,16 +397,20 @@ impl FileCatApp {
                         } else {
                             spec.instruction
                         };
-                        let report = crate::backend::llm_client::suggest_names_with_options(
+                        let report = crate::backend::llm_client::suggest_names_with_options_cancel(
                             &cfg,
                             &spec.segments,
                             &instruction,
                             &spec.lang,
                             spec.max_len,
                             &spec.style,
+                            Some(cancel_token.as_ref()),
                         );
                         if !report.available {
                             unavailable = Some(report.reason);
+                            break;
+                        }
+                        if report.cancelled {
                             break;
                         }
                         for (item_idx, seg) in &spec.item_segments {
