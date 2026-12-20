@@ -82,7 +82,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 纯 Rust 扫描服务 `backend/rename.rs::scan_root` | 已完成 | 直接调用 `namecat_core::scan::scan`；5 文件嵌套夹具实机扫出 5 项（图片/文件/视频类型、相对文件夹、排序按路径） |
 | 扫描后预览表 + 行勾选 + 摘要总数 | 已完成 | 8 列自绘行；勾选框可点击切换 checked（unchecked HashSet），「全选」清空排除集，「全不选」选中全部；重新扫描清空选择；摘要与执行确认按勾选修正：待重命名只计已勾选 ok，未勾选的 ok 项计入已跳过且真实执行时克隆计划改标 skip/「未勾选，已跳过」不落盘；Ctrl+Enter 同样排除未勾选项。点击链路未自动化实测 |
 | 规则应用 → 计划算名 → 校验结果 → 摘要 | 已有基础（文本规则） | 「预览变更」/带规则扫描调用原生 `compute_plan`；预览表显示真实新名称、状态色、说明，摘要显示待重命名/名称未变等真实计数。编号/模板上下文/LLM 批量与执行/CSV 待补 |
-| 执行落盘 + 撤销日志 + 确认弹层 + CSV | 已有基础 | `apply_plan` 只取 ok 项 → core `rename::execute` → `logs::save_log`；端到端单测真实改两项/写日志/`logs::undo` 还原。UI：「执行重命名」按已勾选 ok 数启用（未勾选 ok 改标 skip 不落盘），确认层显示待改/跳过数；确认调用原生执行、更新状态栏、成功后重扫并清空旧计划/选择。「导出 CSV」按计划启用，rfd 保存框 → 原生 `export_csv`。失败回滚由 core 逻辑/单测保证，UI 点击链路与保存框仍待自动化实测 |
+| 执行落盘 + 撤销日志 + 确认弹层 + CSV | 已有基础 | `apply_plan` 只取 ok 项 → core `rename::execute` → `logs::save_log`；端到端单测真实改两项/写日志/undo 还原。**实机窗口消息驱动验证**：在隔离临时夹具+临时日志目录，真实点击输入 a→z、预览得 `a.jpg→z.jpg` 待重命名（其余4项未变），点击执行弹确认层，确认后状态栏「重命名完成：成功 1 项，已写入撤销日志」，重扫显示 `album\z.jpg` 且原 a.jpg 消失，临时日志目录生成 rename_*.json（workspace-real-compute/execute-confirm/ui-executed.png）。「导出 CSV」rfd 保存框/导出点击仍未自动化实测；失败回滚由 core 逻辑/单测保证 |
 | 纯 Rust 算名/校验服务 `backend/rename.rs::compute_plan` | 已有基础 | `apply_chain` + `validate_items(RealFs)`；`NativeVarSource` + `plan::assign_numbers` 支持编号/模板变量；单测覆盖 number 基础/步长倒序、before 锚点 charset `_` 输出 IMG01_0001/IMG02_0002 均 ok 零落盘。LLM 批量仍待补 |
 | 规则链基础（添加 / 选择 / 启停 / 上移下移 / 复制 / 删除 / 规则类型切换 / 属性 / 加载预设 / LLM 精简） | 已有基础 | 原生 `Rule` A/B/C 开放全部 24 种；LLM 额外显示 `rule_style_input` 读写 extras.style（默认 natural），default_rule(llm) 写 instruction/lang/max_len/style。LLM 解析对齐 Python `llm_resolve`：`build_llm_call` 前缀规则 + split_ext + selector/charset/occurrence 逐条目片段，instruction/lang/style/max_len 后台顺序请求，`llm_item_by_rule[item][rule_id]` 注入 `compute_plan_with_item_llm` 原生校验。`llm_context_signature` 覆盖 LLM 参数 + 完整规则链 to_dict + plan_overrides + 扫描条目；任一变化清建议/作废旧代。`llm_has_result` 区分「请求成功但建议为空」与未解析，成功空结果不反复重试；缺 Key/取消/签名变化重置为 false。限制：请求顺序/不可中断；真实 LLM UI 链路未自动化实测 |
 | 执行落盘 / 撤销 / 导出 CSV / 拖放 | 已有基础 | 落盘/撤销日志/CSV/确认层已接；工作台与提取页注册 GPUI `on_drop(ExternalPaths)`。工作台对齐 Python add_paths：normcase 口径去重；≤64 逐项验存在并过滤、>64 首尾各8样本验存在但保留全部；单个目录作根全扫；多路径或单文件取父目录与目录本身的公共祖先作根，原始路径交 core `scan_root_selected` 的 `ScanOptions.selected`（跨盘/无公共祖先 strict_selected=true，根取首项父目录）；拖入后立即原生扫描并按规则重算、写 last_root/状态栏。提取页运行中拒绝换目录，空闲清旧计划/结果并提示扫描。单测覆盖 selected 只扫指定文件与去重/小集合存在性过滤；真实系统拖放 UI 未自动化实测 |
@@ -109,7 +109,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 结果口径与颜色（成功/失败/已撤销/部分撤销） | 已完成 | 单测覆盖 exec 优先与 summary 回落 |
 | 全部目录 / 选择目录 / 用工作台目录 / 刷新 | 已完成 | 过滤两类日志；Llm 页签不参与过滤 |
 | 撤销（确认弹层 + 原生 `logs::undo` / `rollback::undo_path` + 刷新） | 已完成（后端与弹层） | 待真实样例目录回归验证撤销写盘 |
-| 行展开查看日志详情 / 缺省禁用按钮态 / 尾省略号微调 | 已有基础 | 行展开详情已接（箭头 right/down、撤销 stop_propagation、至多300条、刷新重读明细，单测 rename pairs/坏JSON/提取 entries）。结果列宽度改为混合宽度估算 `estimate_history_text_width`（中文12/ASCII字母数字7/空白3.3/标点4）+RES_PAD，夹40..200并 ceil，单测「成功 12776」=79；仍为估算而非真实字体度量，像素级对拍/虚拟滚动待补 |
+| 行展开查看日志详情 / 缺省禁用按钮态 / 尾省略号微调 | 已有基础 | 行展开详情与真实撤销已实机验证（隔离临时日志）：加载工作台执行生成的1条重命名成功记录；点击行展开显示 `album\a.jpg→album\z.jpg`、「已重命名」；点击撤销弹确认显示类型/目录/日志/时间/可还原1项；点确定后状态栏「重命名撤销完成」，夹具恢复 `album\a.jpg`、z.jpg消失，历史记录归零、日志被消费（history-ui-log-loaded/expanded/undo-confirm/undone.png）。结果列宽为混合宽度估算而非真实字体度量；真实提取日志 UI 展开/撤销、长明细滚动、虚拟滚动与像素对拍待补 |
 
 ### 4.5 供应商配置（llm）
 
