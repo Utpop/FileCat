@@ -181,6 +181,10 @@ impl FileCatApp {
             &app.llm.api_key_input,
         ] {
             cx.observe(input, |this: &mut FileCatApp, _, cx| {
+                if this.llm.suppress_dirty_once {
+                    this.llm.suppress_dirty_once = false;
+                    return;
+                }
                 this.llm.dirty = true;
                 this.llm.last_test = None;
                 if this.llm.probing || this.llm.fetching {

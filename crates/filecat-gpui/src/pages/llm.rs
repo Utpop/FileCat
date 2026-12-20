@@ -106,6 +106,7 @@ pub struct LlmPage {
     pub config_saved: bool,
     pub notice_visible: bool,
     pub dirty: bool,
+    pub suppress_dirty_once: bool,
     pub name_input: Entity<TextInput>,
     pub base_url_input: Entity<TextInput>,
     pub models_url_input: Entity<TextInput>,
@@ -182,6 +183,7 @@ impl LlmPage {
             config_saved,
             notice_visible: true,
             dirty: false,
+            suppress_dirty_once: false,
             name_input,
             base_url_input,
             models_url_input,
@@ -666,6 +668,8 @@ impl LlmPage {
                         } else {
                             this.llm.config_saved = true;
                             this.llm.secret_saved = !this.llm.cfg.api_key.is_empty();
+                            // 清空密钥输入框是程序性回填，不应被输入观察者误判为用户新编辑。
+                            this.llm.suppress_dirty_once = true;
                             this.llm
                                 .api_key_input
                                 .update(cx, |input, cx| input.set_text("", cx));
