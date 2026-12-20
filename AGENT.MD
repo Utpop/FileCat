@@ -86,7 +86,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 - 已完成：布局/空态/选项/分段选择/底部进度条+胶囊+按钮对齐；选项切换（类型/搬运/深度/同名/清空空目录）；排除目录/扩展名真实 TextInput 接 `ExtractOptions::parse_list`（编辑后清空旧计划待重扫）；清单筛选为弹性有框 TextInput，按名称/路径/状态/说明实时内存过滤（不改计划/磁盘）。
 - 原生 `ExtractPage::scan`：core `plan::build_plan` 真实生成计划并填充按目标父目录分组的清单（列宽/状态色/大小）；夹具验证 5 文件 → 4 可执行+1 跳过。组头显示折叠箭头/目录/项数，点击切换 collapsed_groups；「全部折叠/全部展开」按状态启用并批量切换；文本筛选在分组前作用于可见行。
-- `dry_run`：core `execute(dry_run=true)` 零改动。`start_real(overwrite_confirmed)`：std::thread 后台执行 core execute(real)（catch_unwind 兜底；危险覆盖需确认、写 rollback 日志），UiProgress + 80ms 轮询刷新进度条/百分比/耗时/速率与计数；完成/失败含耗时与平均速率；运行中禁用重复执行/模拟/扫描入口并启用「停止」（StopFlag 文件间协作取消）；执行后消费旧计划。开始提取仅 overwrite 弹原生「确认危险操作」层（Python danger note + backups 路径，确认后 confirmed=true），rename/skip 直接 start_real(false)；「撤销上次」确认层已接，`undo_latest_native` core rollback::undo_latest，打开目录/撤销日志用资源管理器；apply_real 保留备用。真实 UI 运行/停止/确认点击未自动化实测；指定某条日志撤销待补。
+- `dry_run`：core `execute(dry_run=true)` 零改动。`start_real(overwrite_confirmed)`：std::thread 后台执行 core execute(real)（catch_unwind 兜底；危险覆盖需确认、写 rollback 日志），UiProgress + 80ms 轮询刷新进度条/百分比/耗时/速率与计数；完成/失败含耗时与平均速率；运行中禁用重复执行/模拟/扫描入口并启用「停止」（StopFlag 文件间协作取消）；执行后消费旧计划。开始提取仅 overwrite 弹原生「确认危险操作」层，rename/skip 直接 start_real(false)。**真实窗口消息驱动验证（隔离临时夹具 + 临时 NAMECAT_LOG_DIR）**：打开提取页自动扫描 5 文件，清单显示可执行4（a.jpg/notes.txt/b.jpg/clip.mp4）+跳过1（cover.jpg 已在目标），摘要共5/待处理4/跳过1/完成0/失败0，按钮初始状态正确（extract-ui-loaded.png）；真实点击「开始提取」（自动改名，无多余确认）后台执行，完成后进度条绿色满、「提取完成：成功4·跳过1·失败0·清理空目录3·耗时0.1s·平均61.8项/s」，状态栏含真实 rollback 日志全路径，行状态 a/b/clip/notes=完成、cover=跳过，夹具变成根目录5文件且3个空子目录清除，临时日志目录生成 Extract\Rollback_Log\rollback_*.json 2539字节（extract-ui-executed.png）。重新打开点「撤销上次」弹确认层说明读取最新可撤销记录/冲突跳过备份（extract-ui-undo-confirm.png），真实点确认后状态栏「文件提取撤销完成：成功4·跳过0·失败0·恢复目录3」，夹具恢复 album/a.jpg、album/notes.txt、album/raw/b.jpg、video/clip.mp4 与 album、album\raw、video 目录及根 cover.jpg，日志仍在但缩为747字节（extract-ui-undone.png）。真实 Stop 协作停止/危险覆盖确认/CSV 保存框/提取页指定某条日志撤销未由本轮点击覆盖；历史页可逐条撤销提取日志。
 - CSV：「导出 CSV」有结果时启用，rfd 保存框 → core `csv::export_to_path`。
 
 ### 执行记录（history）
@@ -108,7 +108,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ## 5. 当前未完成清单（按优先级）
 
 1. 重命名：24 种规则（含 LLM 原生后台批量精简/逐条目注入/取消等待）、属性与数值覆盖已接；余量为连续多行文本域细节、执行前确认摘要像素级对拍、更多真实输入/快捷键自动化。
-2. 提取：指定某条日志撤销、导出/后台执行/停止/覆盖确认的实际点击自动化验证（后台执行+进度/耗时/速率+协作停止、overwrite-only 确认、分组折叠、筛选、CSV 已接）。
+2. 提取：真实 UI 后台执行/完成进度/撤销上次已实机验证；余量为运行中停止/overwrite 危险确认/CSV 保存框/提取页指定某条日志的实际点击或画面验证（core 协作停止、overwrite-only 逻辑、分组折叠/筛选/CSV 已接）。
 3. 历史：行展开与坏日志已接（真实点击/滚动待测）；结果列宽度像素级微调、完整虚拟滚动。
 4. LLM：后台建议解析/计划注入、style 编辑、整理要求/请求头逐行可见编辑已接；真实网络 UI 验证、可中断请求/细粒度超时、多规则并行、测试详情对齐 Python、连续多行文本域体验细节、完整消息文案。
 5. 外壳：预设管理余项（独立大窗/表头列完全对齐；确认框/坏文件行/汇总/隐藏恢复/名称说明编辑/内置另存/导入导出已接）、更多全局快捷键等（路径拖放与 exe 图标/版本资源已嵌入）。
