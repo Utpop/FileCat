@@ -368,6 +368,42 @@ impl LlmPage {
                             .child(self.instruction_path.clone()),
                     )
                     .child(
+                        button(
+                            "llm-edit-req-external",
+                            "在记事本中编辑…",
+                            ButtonKind::Sm,
+                            None,
+                            false,
+                        )
+                        .on_click(cx.listener(
+                            |this: &mut FileCatApp,
+                             _: &gpui::ClickEvent,
+                             _window: &mut Window,
+                             cx| {
+                                let path = this.llm.instruction_path.clone();
+                                match llm::ensure_instruction_file(&path) {
+                                    Ok(_) => match std::process::Command::new("notepad")
+                                        .arg(&path)
+                                        .spawn()
+                                    {
+                                        Ok(_) => {
+                                            this.status =
+                                                "已在记事本打开整理要求；保存后点「重新加载」"
+                                                    .into();
+                                        }
+                                        Err(err) => {
+                                            this.status = format!("无法启动记事本：{err}").into()
+                                        }
+                                    },
+                                    Err(err) => {
+                                        this.status = format!("准备整理要求文件失败：{err}").into()
+                                    }
+                                }
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
                         button("llm-reload-req", "重新加载", ButtonKind::Sm, None, false).on_click(
                             cx.listener(
                                 |this: &mut FileCatApp,
