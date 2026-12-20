@@ -52,14 +52,14 @@ src/pages/llm.rs       供应商配置页
 
 ```powershell
 cargo +nightly build -p filecat-gpui     # 开发构建 → target/debug/FileCat.exe
-cargo +nightly test  -p filecat-gpui     # 当前 21 个原生单测/后端集成测试
+cargo +nightly test  -p filecat-gpui     # 当前 22 个原生单测/后端集成测试
 cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ```
 
 - 根 `rust-toolchain.toml` 已固定 nightly；`cargo +stable fmt --package filecat-gpui` 可用于格式化（nightly 未装 rustfmt）。
-- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **21 passed / 0 failed**（新增 TextInput 水平滚动跟随光标/夹取/回收单测；另覆盖历史两类明细、结果列字宽估算、整理要求拼接、请求头逐行解析、LLM mock/映射/签名、规则高级属性、CSV、真实落盘撤销、ureq、拖放去重）。
+- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **22 passed / 0 failed**（新增已撤销提取记录的空明细文案单测；另覆盖 TextInput 水平滚动、历史两类明细、结果列字宽估算、整理要求拼接、请求头逐行解析、LLM mock/映射/签名、规则高级属性、CSV、真实落盘撤销、ureq、拖放去重）。
 - 单测覆盖：重命名 kinds 映射、原生扫描零改动、文本规则算名+真校验、number 编号、真实落盘→撤销日志→core undo 还原、CSV BOM/CRLF/表头/转义；提取默认值、原生扫描/dry-run 零改动、真实执行→日志→undo_path 恢复；历史结果口径优先 exec；ureq Transport 本机 HTTP 请求/响应。
-- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.94MB，最新 SHA-256 7C8E997414A8372EF357786EEC781BB8C092112C9FD9F8389B4A0493CCBAC5FB；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
+- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.95MB，最新 SHA-256 0DC285B16FA05836C126BB5CCF1F8646A60A766D215D3F63D734D9B4623DB628；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
 - 截图回归钩子（仅验证用环境变量，正常启动不设置）：`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`、`FILECAT_GPUI_START_ROOT=<目录>`、`FILECAT_GPUI_AUTOSCAN=1`（workspace 启动扫描）、`FILECAT_GPUI_DEMO_RULE=1`（workspace 演示 replace a→A）。提取页以 `extract` 启动且给根时会立即生成计划。
 - 验证口径：后端逻辑有单测才可说“已验证”；UI 只启动冒烟的要明确写“点击链路未自动实测”。不要编造未运行的测试结果。
 
@@ -93,7 +93,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 - 已完成：真实读取 `%APPDATA%\FileCat\Name_backup` 与 `Extract\Rollback_Log`（或 `NAMECAT_LOG_DIR` 覆盖；NAMECAT_LOG_DIR 直接作为重命名目录与提取 program_root）。本机实测 34 条=重命名22+提取12，按时间倒序。
 - 8 列布局与 Python 一致：时间150/类型84居中/目标目录1fr/数量96/结果按文字定宽/日志200/操作90右内边距44；日志列用 Fixed/Preferred 策略防重叠。结果口径颜色同 Python（exec 优先，其次 summary；提取 result/state）。
-- 交互：刷新、全部目录、rfd 选目录、用工作台目录；撤销确认后调用 core undo 并 reload；reload 保留仍存在的展开行并从最新日志重读明细。点击行/箭头展开 load_details 明细；空/坏/缺失提示，>300 条仅前300并提示原日志。结果列宽用 estimate_history_text_width 近似 QFontMetrics.horizontalAdvance 权重 +16 clamp40..200 ceil，仍非真实字体度量，像素对拍/完整虚拟滚动待补。**真实窗口消息驱动验证（隔离临时日志）**：载入工作台 UI 刚生成日志显示1条重命名/成功（history-ui-log-loaded.png）；点击行展开显示 `album\a.jpg → album\z.jpg` 与「已重命名」（history-ui-expanded.png）；点击撤销弹确认层显示类型/根目录/日志名/时间/可还原1项与冲突跳过说明（history-ui-undo-confirm.png）；点击确定后状态栏「重命名撤销完成」，临时夹具恢复 `album\a.jpg`、`z.jpg` 消失，历史变为0条且 core 消费/移除该日志（history-ui-undone.png）。真实提取日志的 UI 展开/撤销点击仍待实测。
+- 交互：刷新、全部目录、rfd 选目录、用工作台目录；撤销确认后调用 core undo 并 reload；reload 保留仍存在的展开行并从最新日志重读明细。点击行/箭头展开 load_details 明细；空/坏/缺失提示，>300 条仅前300并提示原日志。结果列宽用 estimate_history_text_width 近似 QFontMetrics.horizontalAdvance 权重 +16 clamp40..200 ceil，仍非真实字体度量，像素对拍/完整虚拟滚动待补。**真实窗口消息驱动验证（隔离临时日志）**：① 重命名：载入工作台 UI 刚生成日志显示1条重命名/成功，点击行展开 `album\a.jpg → album\z.jpg`「已重命名」；撤销确认层显示类型/目标目录/日志/时间/可还原1项；确认后状态栏「重命名撤销完成」，夹具恢复 a.jpg、z.jpg消失，历史0条且日志被消费（history-ui-log-loaded/expanded/undo-confirm/undone.png）。② 提取：用工作台提取页 UI 真实执行生成的下一次日志，历史页显示「文件提取/成功/4项」；点击行展开4条 source→target、状态「完成·已完成」（history-extract-expanded.png）；点击撤销弹确认显示类型文件提取/目标目录/日志名/时间/可还原4项与冲突跳过说明（history-extract-undo-confirm.png）；确认后状态栏「文件提取撤销完成：成功4·跳过0·失败0·恢复目录3」，临时夹具3目录与原4文件全部恢复、日志清空 entries 缩为752字节/state=undone；历史行变数量0/结果已撤销/操作—（history-extract-undone.png）。实测发现已撤销提取日志空 entries 被旧消息误称可能损坏，已修为 empty_detail_message(true,"已撤销")→「该提取记录已撤销：原目录与文件已恢复，日志中的执行明细已清空，不再可撤销。」并重拍确认；单测覆盖。
 
 ### 供应商配置（llm）
 

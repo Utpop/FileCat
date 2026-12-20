@@ -109,7 +109,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 结果口径与颜色（成功/失败/已撤销/部分撤销） | 已完成 | 单测覆盖 exec 优先与 summary 回落 |
 | 全部目录 / 选择目录 / 用工作台目录 / 刷新 | 已完成 | 过滤两类日志；Llm 页签不参与过滤 |
 | 撤销（确认弹层 + 原生 `logs::undo` / `rollback::undo_path` + 刷新） | 已完成（后端与弹层） | 待真实样例目录回归验证撤销写盘 |
-| 行展开查看日志详情 / 缺省禁用按钮态 / 尾省略号微调 | 已有基础 | 行展开详情与真实撤销已实机验证（隔离临时日志）：加载工作台执行生成的1条重命名成功记录；点击行展开显示 `album\a.jpg→album\z.jpg`、「已重命名」；点击撤销弹确认显示类型/目录/日志/时间/可还原1项；点确定后状态栏「重命名撤销完成」，夹具恢复 `album\a.jpg`、z.jpg消失，历史记录归零、日志被消费（history-ui-log-loaded/expanded/undo-confirm/undone.png）。结果列宽为混合宽度估算而非真实字体度量；真实提取日志 UI 展开/撤销、长明细滚动、虚拟滚动与像素对拍待补 |
+| 行展开查看日志详情 / 缺省禁用按钮态 / 尾省略号微调 | 已有基础 | 行展开与撤销已实机验证（隔离临时日志）：重命名记录展开 `album\a.jpg→album\z.jpg`「已重命名」→撤销确认→「重命名撤销完成」，夹具恢复且日志被消费（history-ui-*.png）。提取记录展开4项 source→target/完成·已完成（history-extract-expanded.png）→撤销确认可还原4项（history-extract-undo-confirm.png）→确认后「文件提取撤销完成：成功4·跳过0·失败0·恢复目录3」，夹具原始3目录/4文件恢复，日志 entries 清空/state=undone、行显示0项/已撤销/操作—（history-extract-undone.png）；空明细文案区分已撤销与坏日志并单测。结果列宽仍是估算；长明细滚动、虚拟滚动与像素对拍待补 |
 
 ### 4.5 供应商配置（llm）
 

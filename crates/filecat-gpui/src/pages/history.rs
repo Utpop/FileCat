@@ -53,6 +53,17 @@ mod tests {
         assert_eq!(capped, RES_MAX);
         assert!(estimate_history_text_width("abc") > estimate_history_text_width("中"));
     }
+
+    #[test]
+    fn undone_extract_empty_detail_is_not_described_as_corrupt() {
+        let undone = empty_detail_message(true, "已撤销");
+        assert!(undone.contains("已撤销") && undone.contains("已恢复"));
+        assert!(!undone.contains("损坏"));
+        let broken = empty_detail_message(false, "已撤销");
+        assert!(broken.contains("损坏"));
+        let extract_broken = empty_detail_message(true, "成功");
+        assert!(extract_broken.contains("损坏"));
+    }
 }
 
 pub fn history_result_width<'a>(texts: impl Iterator<Item = &'a str>) -> f32 {
@@ -60,6 +71,14 @@ pub fn history_result_width<'a>(texts: impl Iterator<Item = &'a str>) -> f32 {
         .map(estimate_history_text_width)
         .fold(0.0_f32, f32::max);
     (width + RES_PAD).clamp(RES_MIN, RES_MAX).ceil()
+}
+
+pub fn empty_detail_message(is_extract: bool, result_text: &str) -> &'static str {
+    if is_extract && result_text == "已撤销" {
+        "该提取记录已撤销：原目录与文件已恢复，日志中的执行明细已清空，不再可撤销。"
+    } else {
+        "这条日志没有可展示的文件明细（可能已损坏、缺失或不含数据）"
+    }
 }
 
 pub struct HistoryPage {
@@ -362,6 +381,7 @@ impl HistoryPage {
             return main;
         }
         let details = self.details.get(&row.path);
+        let empty_detail = empty_detail_message(is_extract, &row.result_text);
         let panel = div()
             .id(SharedString::from(format!("hist-detail-{index}")))
             .w_full()
@@ -375,12 +395,7 @@ impl HistoryPage {
             .border_b(px(1.0))
             .border_color(rgb(LINE))
             .when(details.is_none_or(|v| v.is_empty()), |d| {
-                d.child(text(
-                    "这条日志没有可展示的文件明细（可能已损坏、缺失或不含 pairs/entries）",
-                    12.0,
-                    T2,
-                    false,
-                ))
+                d.child(text(empty_detail, 12.0, T2, false))
             })
             .children(
                 details
