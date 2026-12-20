@@ -308,6 +308,8 @@ pub struct WorkspacePage {
     pub preset_name_input: Entity<TextInput>,
     pub rename_preset_path: Option<String>,
     pub rename_preset_input: Entity<TextInput>,
+    pub rename_preset_note_input: Entity<TextInput>,
+    pub rename_preset_builtin: bool,
 }
 
 impl WorkspacePage {
@@ -380,6 +382,9 @@ impl WorkspacePage {
             rename_preset_path: None,
             rename_preset_input: cx
                 .new(|cx| TextInput::new(cx, "", "新的预设名称", 320.0, 32.0, 13.0)),
+            rename_preset_note_input: cx
+                .new(|cx| TextInput::new(cx, "", "预设说明（可留空）", 320.0, 32.0, 13.0)),
+            rename_preset_builtin: false,
         }
     }
 
@@ -1927,7 +1932,9 @@ impl WorkspacePage {
                 .into_any_element()
         } else if let Some(old_path) = self.rename_preset_path.clone() {
             let name_input = self.rename_preset_input.clone();
+            let note_input = self.rename_preset_note_input.clone();
             let old_for_confirm = old_path.clone();
+            let is_builtin = self.rename_preset_builtin;
             let dir_text = crate::backend::data_root()
                 .join("presets")
                 .to_string_lossy()
@@ -1945,7 +1952,7 @@ impl WorkspacePage {
                 .occlude()
                 .child(
                     div()
-                        .w(px(440.0))
+                        .w(px(480.0))
                         .flex()
                         .flex_col()
                         .gap(px(12.0))
@@ -1955,52 +1962,125 @@ impl WorkspacePage {
                         .border(px(1.0))
                         .border_color(rgb(LINE))
                         .shadow_lg()
-                        .child(text("重命名预设", 16.0, T1, true))
-                        .child(text("只修改自定义预设的名称；同名文件会被新名称覆盖。", 12.0, T2, false))
+                        .child(text("编辑预设", 16.0, T1, true))
+                        .child(text(
+                            if is_builtin {
+                                "内置预设会另存为自定义预设，内置数据不改动；规则链仍在工作台编辑。"
+                            } else {
+                                "修改预设名称与说明并保存到原预设文件；规则链仍在工作台编辑。"
+                            },
+                            12.0,
+                            T2,
+                            false,
+                        ))
                         .child(name_input)
+                        .child(note_input)
                         .child(
                             div()
                                 .flex()
                                 .justify_end()
                                 .gap(px(8.0))
-                                .child(button("ws-rename-preset-cancel", "取消", ButtonKind::Normal, None, false).on_click(
-                                    cx.listener(|this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                                        this.workspace.rename_preset_path = None;
-                                        cx.notify();
-                                    }),
-                                ))
-                                .child(button("ws-rename-preset-confirm", "保存名称", ButtonKind::Primary, None, false).on_click(
-                                    cx.listener(move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                                        let name = this.workspace.rename_preset_input.read(cx).text().trim().to_string();
-                                        if name.is_empty() {
-                                            this.status = "预设名称不能为空".into();
+                                .child(
+                                    button(
+                                        "ws-rename-preset-cancel",
+                                        "取消",
+                                        ButtonKind::Normal,
+                                        None,
+                                        false,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this: &mut FileCatApp,
+                                         _: &gpui::ClickEvent,
+                                         _window: &mut Window,
+                                         cx| {
+                                            this.workspace.rename_preset_path = None;
+                                            this.workspace.rename_preset_builtin = false;
                                             cx.notify();
-                                            return;
-                                        }
-                                        match presets::load(&old_for_confirm) {
-                                            Ok(mut preset) => {
-                                                preset.name = name.clone();
-                                                let dst = presets::preset_path(&dir_text, &name);
-                                                match presets::save(&preset, &dst, &dir_text) {
-                                                    Ok(saved) => {
-                                                        let removed = old_for_confirm == saved
-                                                            || presets::delete(&old_for_confirm, &dir_text);
-                                                        this.workspace.rename_preset_path = None;
-                                                        this.workspace.preset_note = preset.note.clone();
-                                                        this.status = if removed {
-                                                            format!("已重命名预设「{name}」：{saved}").into()
-                                                        } else {
-                                                            format!("已保存新名称「{name}」，但移除旧预设文件失败").into()
-                                                        };
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    button(
+                                        "ws-rename-preset-confirm",
+                                        "保存",
+                                        ButtonKind::Primary,
+                                        None,
+                                        false,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this: &mut FileCatApp,
+                                              _: &gpui::ClickEvent,
+                                              _window: &mut Window,
+                                              cx| {
+                                            let name = this
+                                                .workspace
+                                                .rename_preset_input
+                                                .read(cx)
+                                                .text()
+                                                .trim()
+                                                .to_string();
+                                            let note = this
+                                                .workspace
+                                                .rename_preset_note_input
+                                                .read(cx)
+                                                .text()
+                                                .trim()
+                                                .to_string();
+                                            if name.is_empty() {
+                                                this.status = "预设名称不能为空".into();
+                                                cx.notify();
+                                                return;
+                                            }
+                                            let loaded = if is_builtin {
+                                                presets::builtin()
+                                                    .into_iter()
+                                                    .find(|(key, _)| *key == old_for_confirm)
+                                                    .map(|(_, preset)| preset)
+                                                    .ok_or_else(|| {
+                                                        "找不到对应的内置预设".to_string()
+                                                    })
+                                            } else {
+                                                presets::load(&old_for_confirm)
+                                                    .map_err(|err| err.to_string())
+                                            };
+                                            match loaded {
+                                                Ok(mut preset) => {
+                                                    preset.name = name.clone();
+                                                    preset.note = note.clone();
+                                                    let dst = if is_builtin {
+                                                        String::new()
+                                                    } else {
+                                                        old_for_confirm.clone()
+                                                    };
+                                                    match presets::save(&preset, &dst, &dir_text) {
+                                                        Ok(saved) => {
+                                                            this.workspace.rename_preset_path =
+                                                                None;
+                                                            this.workspace.rename_preset_builtin =
+                                                                false;
+                                                            this.workspace.preset_note =
+                                                                preset.note.clone();
+                                                            this.status = format!(
+                                                                "已保存预设「{name}」：{saved}"
+                                                            )
+                                                            .into();
+                                                        }
+                                                        Err(err) => {
+                                                            this.status =
+                                                                format!("保存预设失败：{err}")
+                                                                    .into()
+                                                        }
                                                     }
-                                                    Err(err) => this.status = format!("重命名预设失败：{err}").into(),
+                                                }
+                                                Err(err) => {
+                                                    this.status =
+                                                        format!("读取预设失败：{err}").into()
                                                 }
                                             }
-                                            Err(err) => this.status = format!("读取旧预设失败：{err}").into(),
-                                        }
-                                        cx.notify();
-                                    }),
-                                )),
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
                         ),
                 )
                 .into_any_element()
@@ -2134,6 +2214,7 @@ impl WorkspacePage {
                                     let name_for_click = name.clone();
                                     let name_for_rename = name.clone();
                                     let note = p.note.clone();
+                                    let note_for_rename = note.clone();
                                     let deletable = custom_path.is_some();
                                     let row = div()
                                         .id(SharedString::from(format!("ws-preset-{i}")))
@@ -2188,9 +2269,12 @@ impl WorkspacePage {
                                                 .hover(|s| s.opacity(0.6))
                                                 .on_click(cx.listener(move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                                                     cx.stop_propagation();
+                                                    this.workspace.rename_preset_builtin = false;
                                                     this.workspace.rename_preset_path = Some(path_for_rename.clone());
                                                     let name = name_for_rename.clone();
+                                                    let note = note_for_rename.clone();
                                                     this.workspace.rename_preset_input.update(cx, |input, cx| input.set_text(name, cx));
+                                                    this.workspace.rename_preset_note_input.update(cx, |input, cx| input.set_text(note, cx));
                                                     cx.notify();
                                                 }))
                                                 .child(icon("pencil", T3, 14.0)),
@@ -2243,6 +2327,27 @@ impl WorkspacePage {
                                         )
                                     } else {
                                         let hidden_name = name_for_rename.clone();
+                                        let edit_name = name_for_rename.clone();
+                                        let edit_note = note_for_rename.clone();
+                                        let row = row.child(
+                                            div()
+                                                .id(SharedString::from(format!("ws-preset-ren-{i}")))
+                                                .cursor_pointer()
+                                                .hover(|s| s.opacity(0.6))
+                                                .on_click(cx.listener(
+                                                    move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                                        cx.stop_propagation();
+                                                        this.workspace.rename_preset_builtin = true;
+                                                        this.workspace.rename_preset_path = Some(edit_name.clone());
+                                                        let name = edit_name.clone();
+                                                        let note = edit_note.clone();
+                                                        this.workspace.rename_preset_input.update(cx, |input, cx| input.set_text(name, cx));
+                                                        this.workspace.rename_preset_note_input.update(cx, |input, cx| input.set_text(note, cx));
+                                                        cx.notify();
+                                                    },
+                                                ))
+                                                .child(icon("pencil", T3, 14.0)),
+                                        );
                                         row.child(
                                             div()
                                                 .id(SharedString::from(format!("ws-preset-del-{i}")))
