@@ -222,68 +222,32 @@ impl FileCatApp {
         };
         if self.workspace.llm_running
             || (self.workspace.llm_signature.as_deref() == Some(signature.as_str())
-                && (self.workspace.llm_mapping.is_some() || !self.workspace.llm_by_rule.is_empty()))
+                && (self.workspace.llm_mapping.is_some()
+                    || !self.workspace.llm_by_rule.is_empty()
+                    || !self.workspace.llm_item_by_rule.is_empty()))
         {
             return;
         }
         let Some(scan) = self.workspace.scan_result.as_ref() else {
             return;
         };
-        let rules: Vec<_> = self
-            .workspace
-            .rules
+        let chain = self.workspace.rules.clone();
+        let indices: Vec<usize> = chain
             .iter()
-            .filter(|r| r.kind == "llm" && r.enabled)
-            .cloned()
+            .enumerate()
+            .filter(|(_, r)| r.kind == "llm" && r.enabled)
+            .map(|(i, _)| i)
             .collect();
-        if rules.is_empty() {
+        if indices.is_empty() {
             return;
         }
+        let items = scan.items.clone();
+        let overrides = self.workspace.plan_overrides.clone();
         let default_instruction = namecat_core::llm::read_instruction(
             &crate::backend::data_root()
                 .join(namecat_core::llm::INSTRUCTION_NAME)
                 .to_string_lossy(),
         );
-        let requests: Vec<(String, String, String, i64)> = rules
-            .iter()
-            .map(|rule| {
-                let extra = |key: &str| {
-                    rule.extras
-                        .get(key)
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("")
-                        .to_string()
-                };
-                let mut instruction = extra("instruction");
-                if instruction.trim().is_empty() {
-                    instruction = default_instruction.clone();
-                }
-                let lang = {
-                    let v = extra("lang");
-                    if v.trim().is_empty() {
-                        "zh".to_string()
-                    } else {
-                        v
-                    }
-                };
-                let max_len = extra("max_len").trim().parse::<i64>().unwrap_or(24).max(1);
-                (rule.id.clone(), instruction, lang, max_len)
-            })
-            .collect();
-        let mut names: Vec<String> = Vec::new();
-        for it in &scan.items {
-            let name = if it.is_dir {
-                it.name.clone()
-            } else {
-                namecat_core::text::split_ext(&it.name).0
-            };
-            if !name.is_empty() && !names.contains(&name) {
-                names.push(name);
-            }
-        }
-        if names.is_empty() {
-            return;
-        }
         let root = crate::backend::data_root();
         let config_path = root
             .join(namecat_core::provider::CONFIG_NAME)
@@ -299,28 +263,65 @@ impl FileCatApp {
         self.workspace.llm_running = true;
         self.workspace.llm_error = None;
         self.status = format!(
-            "正在后台请求 LLM 精简（{} 条规则 / {} 个名称）…",
-            requests.len(),
-            names.len()
+            "正在后台请求 LLM 精简（{} 条规则 / {} 个条目）…",
+            indices.len(),
+            items.len()
         )
         .into();
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let reports = cx
+            let (suggestions, used, errors, unavailable) = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut out = Vec::new();
-                    for (id, instruction, lang, max_len) in requests {
+                    let mut suggestions: std::collections::HashMap<
+                        usize,
+                        std::collections::HashMap<String, String>,
+                    > = std::collections::HashMap::new();
+                    let mut used = 0usize;
+                    let mut errors = Vec::new();
+                    let mut unavailable = None;
+                    for idx in indices {
+                        let Some(spec) = crate::backend::rename::build_llm_call(
+                            &items,
+                            &chain,
+                            idx,
+                            &overrides,
+                            Some(&suggestions),
+                        ) else {
+                            continue;
+                        };
+                        if spec.segments.is_empty() {
+                            continue;
+                        }
+                        let instruction = if spec.instruction.trim().is_empty() {
+                            default_instruction.clone()
+                        } else {
+                            spec.instruction
+                        };
                         let report = crate::backend::llm_client::suggest_names_with_options(
                             &cfg,
-                            &names,
+                            &spec.segments,
                             &instruction,
-                            &lang,
-                            max_len,
+                            &spec.lang,
+                            spec.max_len,
+                            &spec.style,
                         );
-                        out.push((id, report));
+                        if !report.available {
+                            unavailable = Some(report.reason);
+                            break;
+                        }
+                        for (item_idx, seg) in &spec.item_segments {
+                            if let Some(got) = report.mapping.get(seg) {
+                                suggestions
+                                    .entry(*item_idx)
+                                    .or_default()
+                                    .insert(spec.rule_id.clone(), got.clone());
+                                used += 1;
+                            }
+                        }
+                        errors.extend(report.errors);
                     }
-                    out
+                    (suggestions, used, errors, unavailable)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -328,29 +329,19 @@ impl FileCatApp {
                     return;
                 }
                 this.workspace.llm_running = false;
-                if reports.first().is_some_and(|(_, report)| !report.available) {
+                if let Some(reason) = unavailable {
                     this.workspace.llm_mapping = None;
                     this.workspace.llm_by_rule.clear();
+                    this.workspace.llm_item_by_rule.clear();
                     this.workspace.llm_signature = None;
-                    let reason = reports
-                        .first()
-                        .map(|(_, report)| report.reason.clone())
-                        .unwrap_or_default();
                     this.workspace.llm_error = Some(reason.clone());
                     this.status = format!("LLM 精简不可用：{reason}").into();
                     cx.notify();
                     return;
                 }
-                let mut by_rule = std::collections::HashMap::new();
-                let mut used = 0usize;
-                let mut errors = Vec::new();
-                for (id, report) in reports {
-                    used += report.used;
-                    errors.extend(report.errors);
-                    by_rule.insert(id, report.mapping);
-                }
                 this.workspace.llm_mapping = None;
-                this.workspace.llm_by_rule = by_rule;
+                this.workspace.llm_by_rule.clear();
+                this.workspace.llm_item_by_rule = suggestions;
                 this.workspace.llm_signature = Some(signature.clone());
                 this.workspace.llm_error = if errors.is_empty() {
                     None

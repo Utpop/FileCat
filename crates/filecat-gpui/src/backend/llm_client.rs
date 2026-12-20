@@ -68,16 +68,18 @@ pub fn suggest_names(cfg: &Config, names: &[String], instruction: &str) -> Sugge
         instruction,
         llm::DEFAULT_LANG,
         llm::DEFAULT_MAX_LEN,
+        llm::DEFAULT_STYLE,
     )
 }
 
-/// 与 `suggest_names` 相同，但允许规则指定输出语言与名字最大长度。
+/// 与 `suggest_names` 相同，但允许规则指定输出语言、名字最大长度与风格。
 pub fn suggest_names_with_options(
     cfg: &Config,
     names: &[String],
     instruction: &str,
     lang: &str,
     max_len: i64,
+    style: &str,
 ) -> SuggestReport {
     let mut report = SuggestReport::default();
     let problem = cfg.problem();
@@ -124,7 +126,11 @@ pub fn suggest_names_with_options(
             } else {
                 llm::DEFAULT_MAX_LEN
             },
-            llm::DEFAULT_STYLE,
+            if style.trim().is_empty() {
+                llm::DEFAULT_STYLE
+            } else {
+                style.trim()
+            },
             false,
         );
         match chat_with_retry(cfg, llm::SYSTEM_PROMPT, &user, retries) {
@@ -140,7 +146,11 @@ pub fn suggest_names_with_options(
                                 } else {
                                     llm::DEFAULT_MAX_LEN
                                 },
-                                llm::DEFAULT_STYLE,
+                                if style.trim().is_empty() {
+                                    llm::DEFAULT_STYLE
+                                } else {
+                                    style.trim()
+                                },
                             );
                             if !clean.is_empty() && clean != *src {
                                 report.mapping.insert(src.clone(), clean);

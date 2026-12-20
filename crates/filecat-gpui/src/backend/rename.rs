@@ -89,6 +89,8 @@ struct NativeVarSource {
     ctx: RefCell<NameCtx>,
     llm: Option<Arc<HashMap<String, String>>>,
     llm_by_rule: Option<Arc<HashMap<String, HashMap<String, String>>>>,
+    llm_item_by_rule: Option<Arc<HashMap<usize, HashMap<String, String>>>>,
+    item_index: usize,
 }
 
 impl VarSource for NativeVarSource {
@@ -134,6 +136,11 @@ impl VarSource for NativeVarSource {
     fn extra_dict_get(&self, dict_key: &str, key: &str) -> Option<String> {
         if dict_key != "llm_by_rule" {
             return None;
+        }
+        if let Some(table) = self.llm_item_by_rule.as_ref() {
+            if let Some(value) = table.get(&self.item_index).and_then(|m| m.get(key)) {
+                return Some(value.clone());
+            }
         }
         let table = self.llm_by_rule.as_ref()?;
         let ctx = self.ctx.borrow();
@@ -217,7 +224,7 @@ pub fn compute_plan_with_llm(
     llm: Option<&HashMap<String, String>>,
 ) -> Vec<PlannedItem> {
     let llm = llm.map(|m| Arc::new(m.clone()));
-    compute_plan_core(items, chain, plan_overrides, llm, None)
+    compute_plan_core(items, chain, plan_overrides, llm, None, None)
 }
 
 /// 多条 LLM 规则各自建议表：`rule_id → (原主干 → 新主干)`。
@@ -233,6 +240,24 @@ pub fn compute_plan_with_llm_rules(
         plan_overrides,
         None,
         llm_by_rule.map(|m| Arc::new(m.clone())),
+        None,
+    )
+}
+
+/// 每条规则按「该条目在规则执行位置的文本片段」查模型建议，对齐 Python llm_resolve。
+pub fn compute_plan_with_item_llm(
+    items: &[ScanItem],
+    chain: &[Rule],
+    plan_overrides: &serde_json::Map<String, Value>,
+    llm_item_by_rule: Option<&HashMap<usize, HashMap<String, String>>>,
+) -> Vec<PlannedItem> {
+    compute_plan_core(
+        items,
+        chain,
+        plan_overrides,
+        None,
+        None,
+        llm_item_by_rule.map(|m| Arc::new(m.clone())),
     )
 }
 
@@ -242,6 +267,7 @@ fn compute_plan_core(
     plan_overrides: &serde_json::Map<String, Value>,
     llm: Option<Arc<HashMap<String, String>>>,
     llm_by_rule: Option<Arc<HashMap<String, HashMap<String, String>>>>,
+    llm_item_by_rule: Option<Arc<HashMap<usize, HashMap<String, String>>>>,
 ) -> Vec<PlannedItem> {
     let mut popts = plan::with_number_rule(&PlanOptions::default(), chain);
     if let Some(v) = plan_overrides.get("start").and_then(Value::as_i64) {
@@ -295,6 +321,8 @@ fn compute_plan_core(
                 ctx: RefCell::new(ctx),
                 llm: llm.clone(),
                 llm_by_rule: llm_by_rule.clone(),
+                llm_item_by_rule: llm_item_by_rule.clone(),
+                item_index: i,
             };
             let new_name = if chain.is_empty() {
                 it.name.clone()
@@ -334,6 +362,137 @@ fn compute_plan_core(
             note: row.note.borrow().clone(),
         })
         .collect()
+}
+
+#[derive(Clone, Debug)]
+pub struct LlmCallSpec {
+    pub rule_id: String,
+    pub instruction: String,
+    pub lang: String,
+    pub style: String,
+    pub max_len: i64,
+    pub segments: Vec<String>,
+    pub item_segments: Vec<(usize, String)>,
+}
+
+/// 为链中第 `rule_index` 条启用 LLM 规则准备请求片段：先应用前缀规则，
+/// 再按 split_ext 与 selector/charset/occurrence 取片段（对齐 Python llm_resolve）。
+/// `suggestions` 包含此前已解析规则按条目的结果，供前缀里的 LLM 规则使用。
+pub fn build_llm_call(
+    items: &[ScanItem],
+    chain: &[Rule],
+    rule_index: usize,
+    plan_overrides: &serde_json::Map<String, Value>,
+    suggestions: Option<&HashMap<usize, HashMap<String, String>>>,
+) -> Option<LlmCallSpec> {
+    let rule = chain.get(rule_index)?;
+    if rule.kind != "llm" || !rule.enabled {
+        return None;
+    }
+    let mut popts = plan::with_number_rule(&PlanOptions::default(), chain);
+    if let Some(v) = plan_overrides.get("start").and_then(Value::as_i64) {
+        popts.start = v;
+    }
+    if let Some(v) = plan_overrides.get("step").and_then(Value::as_i64) {
+        popts.step = v;
+    }
+    if let Some(v) = plan_overrides.get("width").and_then(Value::as_i64) {
+        popts.width = v;
+    }
+    if let Some(v) = plan_overrides.get("scope").and_then(Value::as_str) {
+        popts.scope = v.to_string();
+    }
+    if let Some(v) = plan_overrides.get("reverse").and_then(Value::as_bool) {
+        popts.reverse = v;
+    }
+    if popts.step == 0 {
+        popts.step = 1;
+    }
+    let number_inputs: Vec<NumberInput> = items
+        .iter()
+        .map(|it| NumberInput {
+            path: it.path.clone(),
+            kind: it.kind.clone(),
+            is_dir: it.is_dir,
+        })
+        .collect();
+    let assigned = plan::assign_numbers(&number_inputs, &popts);
+    let item_table = suggestions.map(|m| Arc::new(m.clone()));
+    let total = items.len() as i64;
+    let prefix = &chain[..rule_index];
+    let mut segments = Vec::new();
+    let mut item_segments = Vec::new();
+    for (i, it) in items.iter().enumerate() {
+        let index = i as i64 + 1;
+        let (num, width) = match assigned.get(i).and_then(|n| *n) {
+            Some(n) => (n.num, n.width),
+            None => (index, 0),
+        };
+        let ctx = NameCtx::new(
+            &it.path,
+            &it.name,
+            it.is_dir,
+            index,
+            total,
+            Some(NumArg::Int(num)),
+            width,
+        )
+        .with_meta(it.meta.clone());
+        let source = NativeVarSource {
+            ctx: RefCell::new(ctx),
+            llm: None,
+            llm_by_rule: None,
+            llm_item_by_rule: item_table.clone(),
+            item_index: i,
+        };
+        let mut name = if prefix.is_empty() {
+            it.name.clone()
+        } else {
+            rules::apply_chain(
+                prefix,
+                &it.name,
+                num,
+                width,
+                Some(&source as &dyn VarSource),
+                popts.split_ext,
+            )
+        };
+        if !it.is_dir && popts.split_ext {
+            name = namecat_core::text::split_ext(&name).0;
+        }
+        let seg =
+            namecat_core::template::select(&name, &rule.selector, &rule.charset, rule.occurrence);
+        if !seg.is_empty() {
+            if !segments.iter().any(|s| s == &seg) {
+                segments.push(seg.clone());
+            }
+            item_segments.push((i, seg));
+        }
+    }
+    let extra = |key: &str, default: &str| {
+        rule.extras
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .unwrap_or(default)
+            .to_string()
+    };
+    Some(LlmCallSpec {
+        rule_id: rule.id.clone(),
+        instruction: extra("instruction", ""),
+        lang: extra("lang", namecat_core::llm::DEFAULT_LANG),
+        style: extra("style", namecat_core::llm::DEFAULT_STYLE),
+        max_len: rule
+            .extras
+            .get("max_len")
+            .and_then(Value::as_str)
+            .and_then(|v| v.parse::<i64>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(namecat_core::llm::DEFAULT_MAX_LEN),
+        segments,
+        item_segments,
+    })
 }
 
 /// 一次原生执行的结果摘要。
@@ -778,6 +937,44 @@ mod tests {
         assert_eq!(
             first_again_names,
             vec!["会议纪要.jpg".to_string(), "海边日落.jpg".to_string()]
+        );
+        let prefix_rule = rules::make_rule("replace", "IMG_", "X_", "");
+        let item_rule = rules::make_rule("llm", "精简", "zh", "16");
+        let chain_for_call = [prefix_rule, item_rule.clone()];
+        let spec = build_llm_call(
+            &scan.items,
+            &chain_for_call,
+            1,
+            &serde_json::Map::new(),
+            None,
+        )
+        .expect("llm call spec");
+        assert_eq!(
+            spec.segments,
+            vec!["X_0001".to_string(), "X_0002".to_string()]
+        );
+        assert_eq!(spec.style, namecat_core::llm::DEFAULT_STYLE);
+        let item_suggestions: HashMap<usize, HashMap<String, String>> = HashMap::from([
+            (
+                0,
+                HashMap::from([(spec.rule_id.clone(), "新的甲".to_string())]),
+            ),
+            (
+                1,
+                HashMap::from([(spec.rule_id.clone(), "新的乙".to_string())]),
+            ),
+        ]);
+        let item_plan = compute_plan_with_item_llm(
+            &scan.items,
+            &chain_for_call,
+            &serde_json::Map::new(),
+            Some(&item_suggestions),
+        );
+        let mut item_names: Vec<String> = item_plan.iter().map(|p| p.new_name.clone()).collect();
+        item_names.sort();
+        assert_eq!(
+            item_names,
+            vec!["新的乙.jpg".to_string(), "新的甲.jpg".to_string()]
         );
         let mut overrides = serde_json::Map::new();
         overrides.insert("width".into(), json!(4));

@@ -4,7 +4,9 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Entity, ExternalPaths, SharedString, Window, div, px, rgb, rgba};
 
 use crate::app::FileCatApp;
-use crate::backend::rename::{PlannedItem, compute_plan_with_llm_rules, scan_root_selected};
+use crate::backend::rename::{
+    PlannedItem, compute_plan_with_item_llm, compute_plan_with_llm_rules, scan_root_selected,
+};
 use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
@@ -281,6 +283,8 @@ pub struct WorkspacePage {
     pub preset_note: String,
     pub llm_mapping: Option<std::collections::HashMap<String, String>>,
     pub llm_by_rule: std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+    pub llm_item_by_rule:
+        std::collections::HashMap<usize, std::collections::HashMap<String, String>>,
     pub llm_signature: Option<String>,
     pub llm_error: Option<String>,
     pub llm_running: bool,
@@ -347,6 +351,7 @@ impl WorkspacePage {
             preset_note: String::new(),
             llm_mapping: None,
             llm_by_rule: std::collections::HashMap::new(),
+            llm_item_by_rule: std::collections::HashMap::new(),
             llm_signature: None,
             llm_error: None,
             llm_running: false,
@@ -1696,6 +1701,7 @@ impl WorkspacePage {
         if sig.is_none() {
             self.llm_mapping = None;
             self.llm_by_rule.clear();
+            self.llm_item_by_rule.clear();
             self.llm_signature = None;
             self.llm_error = None;
             if self.llm_running {
@@ -1705,6 +1711,7 @@ impl WorkspacePage {
         } else if self.llm_signature != sig {
             self.llm_mapping = None;
             self.llm_by_rule.clear();
+            self.llm_item_by_rule.clear();
             self.llm_signature = sig;
             self.llm_error = None;
             if self.llm_running {
@@ -1712,17 +1719,26 @@ impl WorkspacePage {
                 self.llm_running = false;
             }
         }
-        let llm_by_rule = if self.llm_by_rule.is_empty() {
-            None
+        self.plan = if !self.llm_item_by_rule.is_empty() {
+            Some(compute_plan_with_item_llm(
+                &scan_items,
+                &self.rules,
+                &self.plan_overrides,
+                Some(&self.llm_item_by_rule),
+            ))
         } else {
-            Some(&self.llm_by_rule)
+            let llm_by_rule = if self.llm_by_rule.is_empty() {
+                None
+            } else {
+                Some(&self.llm_by_rule)
+            };
+            Some(compute_plan_with_llm_rules(
+                &scan_items,
+                &self.rules,
+                &self.plan_overrides,
+                llm_by_rule,
+            ))
         };
-        self.plan = Some(compute_plan_with_llm_rules(
-            &scan_items,
-            &self.rules,
-            &self.plan_overrides,
-            llm_by_rule,
-        ));
     }
 
     pub fn apply_preset(&mut self, preset: Preset, cx: &mut Context<FileCatApp>) {
