@@ -58,6 +58,8 @@ pub struct LlmPage {
     pub last_test: Option<(bool, String)>,
     pub probing: bool,
     pub fetching: bool,
+    pub probe_generation: u64,
+    pub fetch_generation: u64,
 }
 
 impl LlmPage {
@@ -140,6 +142,8 @@ impl LlmPage {
             last_test: None,
             probing: false,
             fetching: false,
+            probe_generation: 0,
+            fetch_generation: 0,
         }
     }
 
@@ -683,48 +687,90 @@ impl LlmPage {
             Self::row(
                 "测试连接",
                 "真发一个请求，验证地址、密钥与模型是否可用",
-                button(
-                    "llm-test",
-                    "测试连接",
-                    ButtonKind::Normal,
-                    Some("check"),
-                    false,
-                )
-                .on_click(cx.listener(
-                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                        this.llm.sync_from_inputs(cx);
-                        let entered = this.llm.api_key_input.read(cx).text().trim().to_string();
-                        if !entered.is_empty() {
-                            this.llm.cfg.api_key = entered;
-                        }
-                        let cfg = this.llm.cfg.clone();
-                        if this.llm.probing {
-                            return;
-                        }
-                        this.llm.probing = true;
-                        this.status = "正在后台测试连接…".into();
-                        cx.notify();
-                        cx.spawn(async move |this, cx| {
-                            let result = cx
-                                .background_executor()
-                                .spawn(async move {
-                                    provider::test_connection(
-                                        &cfg,
-                                        &crate::backend::llm_transport::UreqTransport,
-                                    )
-                                })
-                                .await;
-                            let _ = this.update(cx, |this, cx| {
-                                this.llm.probing = false;
-                                this.llm.last_test = Some((result.ok, result.message.clone()));
-                                this.status = format!("测试连接：{}", result.message).into();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        button(
+                            "llm-test",
+                            "测试连接",
+                            ButtonKind::Normal,
+                            Some("check"),
+                            false,
+                        )
+                        .on_click(cx.listener(
+                            |this: &mut FileCatApp,
+                             _: &gpui::ClickEvent,
+                             _window: &mut Window,
+                             cx| {
+                                this.llm.sync_from_inputs(cx);
+                                let entered =
+                                    this.llm.api_key_input.read(cx).text().trim().to_string();
+                                if !entered.is_empty() {
+                                    this.llm.cfg.api_key = entered;
+                                }
+                                let cfg = this.llm.cfg.clone();
+                                if this.llm.probing {
+                                    return;
+                                }
+                                this.llm.probe_generation =
+                                    this.llm.probe_generation.wrapping_add(1);
+                                let generation = this.llm.probe_generation;
+                                this.llm.probing = true;
+                                this.status = "正在后台测试连接…".into();
                                 cx.notify();
-                            });
-                        })
-                        .detach();
-                    },
-                ))
-                .into_any_element(),
+                                cx.spawn(async move |this, cx| {
+                                    let result = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            provider::test_connection(
+                                                &cfg,
+                                                &crate::backend::llm_transport::UreqTransport,
+                                            )
+                                        })
+                                        .await;
+                                    let _ = this.update(cx, |this, cx| {
+                                        if this.llm.probe_generation != generation {
+                                            return;
+                                        }
+                                        this.llm.probing = false;
+                                        this.llm.last_test =
+                                            Some((result.ok, result.message.clone()));
+                                        this.status =
+                                            format!("测试连接：{}", result.message).into();
+                                        cx.notify();
+                                    });
+                                })
+                                .detach();
+                            },
+                        )),
+                    )
+                    .child(
+                        button(
+                            "llm-cancel-test",
+                            "取消",
+                            ButtonKind::Sm,
+                            None,
+                            !self.probing,
+                        )
+                        .on_click(cx.listener(
+                            |this: &mut FileCatApp,
+                             _: &gpui::ClickEvent,
+                             _window: &mut Window,
+                             cx| {
+                                if this.llm.probing {
+                                    this.llm.probe_generation =
+                                        this.llm.probe_generation.wrapping_add(1);
+                                    this.llm.probing = false;
+                                    this.status =
+                                        "已取消等待测试结果（后台请求会在超时后自行结束）".into();
+                                    cx.notify();
+                                }
+                            },
+                        )),
+                    )
+                    .into_any_element(),
             ),
         ]);
         let model_title = if self.cfg.model.is_empty() {
@@ -803,62 +849,103 @@ impl LlmPage {
             Self::row(
                 "获取并保存模型列表",
                 "从接口拉一份模型清单存到本地",
-                button(
-                    "llm-fetch",
-                    "获取模型列表",
-                    ButtonKind::Mid,
-                    Some("refresh"),
-                    false,
-                )
-                .on_click(cx.listener(
-                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                        this.llm.sync_from_inputs(cx);
-                        let entered = this.llm.api_key_input.read(cx).text().trim().to_string();
-                        if !entered.is_empty() {
-                            this.llm.cfg.api_key = entered;
-                        }
-                        let cfg = this.llm.cfg.clone();
-                        if this.llm.fetching {
-                            return;
-                        }
-                        this.llm.fetching = true;
-                        this.status = "正在后台获取模型列表…".into();
-                        cx.notify();
-                        cx.spawn(async move |this, cx| {
-                            let (models, err) = cx
-                                .background_executor()
-                                .spawn(async move {
-                                    provider::list_models(
-                                        &cfg,
-                                        &crate::backend::llm_transport::UreqTransport,
-                                    )
-                                })
-                                .await;
-                            let _ = this.update(cx, |this, cx| {
-                                this.llm.fetching = false;
-                                if err.is_empty() {
-                                    let count = models.len();
-                                    this.llm.cfg.models = models;
-                                    if this.llm.cfg.model.trim().is_empty() {
-                                        if let Some(first) = this.llm.cfg.models.first() {
-                                            this.llm.cfg.model = first.clone();
-                                        }
-                                    }
-                                    this.llm.dirty = true;
-                                    this.llm.last_test = None;
-                                    this.status =
-                                        format!("已获取 {count} 个模型（点「保存配置」落盘）")
-                                            .into();
-                                } else {
-                                    this.status = format!("获取模型列表失败：{err}").into();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        button(
+                            "llm-fetch",
+                            "获取模型列表",
+                            ButtonKind::Mid,
+                            Some("refresh"),
+                            false,
+                        )
+                        .on_click(cx.listener(
+                            |this: &mut FileCatApp,
+                             _: &gpui::ClickEvent,
+                             _window: &mut Window,
+                             cx| {
+                                this.llm.sync_from_inputs(cx);
+                                let entered =
+                                    this.llm.api_key_input.read(cx).text().trim().to_string();
+                                if !entered.is_empty() {
+                                    this.llm.cfg.api_key = entered;
                                 }
+                                let cfg = this.llm.cfg.clone();
+                                if this.llm.fetching {
+                                    return;
+                                }
+                                this.llm.fetch_generation =
+                                    this.llm.fetch_generation.wrapping_add(1);
+                                let generation = this.llm.fetch_generation;
+                                this.llm.fetching = true;
+                                this.status = "正在后台获取模型列表…".into();
                                 cx.notify();
-                            });
-                        })
-                        .detach();
-                    },
-                ))
-                .into_any_element(),
+                                cx.spawn(async move |this, cx| {
+                                    let (models, err) = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            provider::list_models(
+                                                &cfg,
+                                                &crate::backend::llm_transport::UreqTransport,
+                                            )
+                                        })
+                                        .await;
+                                    let _ = this.update(cx, |this, cx| {
+                                        if this.llm.fetch_generation != generation {
+                                            return;
+                                        }
+                                        this.llm.fetching = false;
+                                        if err.is_empty() {
+                                            let count = models.len();
+                                            this.llm.cfg.models = models;
+                                            if this.llm.cfg.model.trim().is_empty() {
+                                                if let Some(first) = this.llm.cfg.models.first() {
+                                                    this.llm.cfg.model = first.clone();
+                                                }
+                                            }
+                                            this.llm.dirty = true;
+                                            this.llm.last_test = None;
+                                            this.status = format!(
+                                                "已获取 {count} 个模型（点「保存配置」落盘）"
+                                            )
+                                            .into();
+                                        } else {
+                                            this.status = format!("获取模型列表失败：{err}").into();
+                                        }
+                                        cx.notify();
+                                    });
+                                })
+                                .detach();
+                            },
+                        )),
+                    )
+                    .child(
+                        button(
+                            "llm-cancel-fetch",
+                            "取消",
+                            ButtonKind::Sm,
+                            None,
+                            !self.fetching,
+                        )
+                        .on_click(cx.listener(
+                            |this: &mut FileCatApp,
+                             _: &gpui::ClickEvent,
+                             _window: &mut Window,
+                             cx| {
+                                if this.llm.fetching {
+                                    this.llm.fetch_generation =
+                                        this.llm.fetch_generation.wrapping_add(1);
+                                    this.llm.fetching = false;
+                                    this.status =
+                                        "已取消等待模型列表（后台请求会在超时后自行结束）".into();
+                                    cx.notify();
+                                }
+                            },
+                        )),
+                    )
+                    .into_any_element(),
             ),
         ]);
         let advanced_card = Self::card([

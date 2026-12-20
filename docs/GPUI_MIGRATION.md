@@ -117,7 +117,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 读取真实 `llm_provider.json` / 环境变量兜底 / 不显示密钥 | 已完成 | 直接调 `provider::effective_provider_config` |
 | 整理要求读取/重新加载/恢复默认/保存 / 行数 | 已有基础 | `llm_instruction.txt` 真实内容自动换行；「重新加载」重读文件；「恢复默认」core 写默认；「保存要求」写回当前内存内容；新增「在记事本中编辑…」：core ensure_instruction_file 后启动 notepad 打开真实文件，保存后点「重新加载」即可回填，作为等待原生多行编辑域期间的外部编辑通道（非 Python 等价交互，未自动化实测） |
 | 可编辑输入框（名称 / 基础 URL / 模型列表 URL / 手动模型名） | 已完成（输入与生效预览） | 通用 TextInput 支持焦点、光标、选区、Ctrl+A/C/V/X、退格/删除/Home/End 与 IME 标记；改动点亮「有未保存的修改」，右侧生效明细实时跟随名称/URL |
-| 表单交互 / 保存配置 / 测连 / 拉模型 | 已有基础 | API Key masked 输入；保存配置 core save_config + DPAPI，留空沿用。协议/预设/模型选择与手动添加已接 core。自定义请求头为可编辑单行 TextInput（`Key: Value`，多条 `;`，随保存/测连/拉模型生效）。UreqTransport 后台测连/拉模型、徽章与气泡、过期状态清除已接；请求取消、整理要求/请求头的真正多行编辑仍待补（整理要求暂可外部记事本编辑后重载） |
+| 表单交互 / 保存配置 / 测连 / 拉模型 / 取消等待 | 已有基础 | API Key masked 输入；保存配置 core save_config + DPAPI，留空沿用。协议/预设/模型选择与手动添加已接 core。自定义请求头为可编辑单行 TextInput（`Key: Value`，多条 `;`）。UreqTransport 后台测连/拉模型、徽章与气泡、过期状态清除已接；新增 probe_generation/fetch_generation：测试与拉模型行提供「取消」，取消或编辑配置时递增代号并清除忙态，迟到的后台结果因代号不匹配被丢弃。底层 ureq 阻塞请求仍会运行到超时（仅取消 UI 等待，非真实网络中断），后续可换可中断客户端；整理要求/请求头多行编辑仍待补 |
 | 打开配置目录 | 已完成 | 页头按钮在资源管理器打开 `%APPDATA%\\FileCat` 并写状态栏 |
 
 ## 5. 实机验证记录（2026-12-19）

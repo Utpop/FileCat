@@ -183,6 +183,12 @@ impl FileCatApp {
             cx.observe(input, |this: &mut FileCatApp, _, cx| {
                 this.llm.dirty = true;
                 this.llm.last_test = None;
+                if this.llm.probing || this.llm.fetching {
+                    this.llm.probe_generation = this.llm.probe_generation.wrapping_add(1);
+                    this.llm.fetch_generation = this.llm.fetch_generation.wrapping_add(1);
+                    this.llm.probing = false;
+                    this.llm.fetching = false;
+                }
                 cx.notify();
             })
             .detach();
