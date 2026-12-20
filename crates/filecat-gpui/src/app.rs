@@ -837,12 +837,7 @@ impl FileCatApp {
                 .into_any_element();
         }
         if self.pending_extract_apply {
-            let overwrite = self.extract.conflict_idx == 2;
-            let message = if overwrite {
-                "当前同名处理为「覆盖（危险）」：会替换目标位置同名文件，覆盖前先备份原目标，可在提取页「撤销上次」恢复。\n\n确定按当前提取计划真正移动文件吗？"
-            } else {
-                "将按当前提取计划真正移动文件；同名项按所选策略处理，执行前会写撤销日志，完成后可在提取页「撤销上次」恢复。\n\n确定开始提取吗？"
-            };
+            let message = "覆盖会替换目标位置的同名文件；执行前会先备份原目标，可在「撤销上次」恢复。\n\n覆盖前会把原目标文件备份到 Extract/Rollback_Log/backups，可通过「撤销上次」恢复。\n\n确定继续吗？";
             return div()
                 .id("extract-apply-overlay")
                 .absolute()
@@ -866,7 +861,7 @@ impl FileCatApp {
                         .border(px(1.0))
                         .border_color(rgb(LINE))
                         .shadow_lg()
-                        .child(text("开始提取", 16.0, T1, true))
+                        .child(text("确认危险操作", 16.0, T1, true))
                         .child(
                             div()
                                 .font_family(FONT)

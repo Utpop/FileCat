@@ -59,7 +59,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 - 根 `rust-toolchain.toml` 已固定 nightly；`cargo +stable fmt --package filecat-gpui` 可用于格式化（nightly 未装 rustfmt）。
 - 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **16 passed / 0 failed**（LLM 客户端 mock 服务路径/Bearer/解析/缺 Key 不联网、LLM 映射注入 compute_plan_with_llm 校验、LLM 默认/skip_ext/失效签名；另覆盖规则默认值/高级属性/skip_ext/keep_sep、请求头解析+粘贴规整、CSV、提取与重命名真实落盘撤销、ureq、拖放去重）。
 - 单测覆盖：重命名 kinds 映射、原生扫描零改动、文本规则算名+真校验、number 编号、真实落盘→撤销日志→core undo 还原、CSV BOM/CRLF/表头/转义；提取默认值、原生扫描/dry-run 零改动、真实执行→日志→undo_path 恢复；历史结果口径优先 exec；ureq Transport 本机 HTTP 请求/响应。
-- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.88MB，最新 SHA-256 9565B9819DD675258AD99D98B181410065EDD1893E851BFDCB1E51D358DBF1D8；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约44MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
+- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.88MB，最新 SHA-256 6F3ACFC267CD74DA314AFD3D73E17686C5D552D01A00A96AEB37B5B678D09F12；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
 - 截图回归钩子（仅验证用环境变量，正常启动不设置）：`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`、`FILECAT_GPUI_START_ROOT=<目录>`、`FILECAT_GPUI_AUTOSCAN=1`（workspace 启动扫描）、`FILECAT_GPUI_DEMO_RULE=1`（workspace 演示 replace a→A）。提取页以 `extract` 启动且给根时会立即生成计划。
 - 验证口径：后端逻辑有单测才可说“已验证”；UI 只启动冒烟的要明确写“点击链路未自动实测”。不要编造未运行的测试结果。
 
@@ -68,7 +68,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ### 外壳与控制
 
 - 顶栏、四项侧栏导航、状态栏、左下 LLM 气泡（优先显示真实后台测连/拉取状态，未测过才显示本机配置态；配置编辑清除过期结论）、帮助按钮已接原生帮助弹层（列数据/日志/预设/LLM要求文件路径与项目主页，知道了关闭）。
-- 已确认弹层：重命名执行确认、执行记录撤销确认、提取真实执行确认（含危险覆盖提示）、提取撤销上次确认。确认层为 GPUI 绝对定位遮罩。
+- 已确认弹层：重命名执行确认、执行记录撤销确认、提取覆盖策略的危险操作确认（仅 conflict=overwrite；rename/skip 直接后台执行，对齐 Python）、提取撤销上次确认。确认层为 GPUI 绝对定位遮罩。
 - 内置 TextInput：焦点/光标/选区、鼠标定位、Ctrl+A/C/V/X、退格/删除/Home/End、IME 标记；固定宽度有框皮肤，宽度参数 <=0 时 flex_1（默认无框供外层画框，`flexible_framed()` 保留自身有框皮肤）；`masked()` 只显示与字节等长的 `*`，真实值留内存。
 - 快捷键：TextInput 自身编辑绑定 + 根视图 on_key_down 的 Ctrl+1..4 切页、工作台 F5 重扫/重算、Ctrl+Enter 有待执行 ok 时弹重命名确认；实际按键链路未自动化实测，其它页专属快捷键未做。拖放：工作台/提取页 on_drop(ExternalPaths)；工作台对齐 Python add_paths（按 normcase 口径去重；≤64 逐项验存在并过滤，>64 首尾各8个采样验存在但保留全部；单个目录→根全扫；多路径/单文件→父目录与所选目录的公共祖先为根，原始路径交 core ScanOptions.selected；跨盘无公共祖先时 strict_selected=true、根取首项父目录），拖入立即原生扫描/按规则重算并写 last_root；提取页运行中拒绝、空闲清旧结果并提示扫描。真实系统多文件拖放 UI 未自动化实测，core selected 过滤/路径去重有单测。加载预设/保存为预设/帮助弹层已实现。
 
@@ -86,7 +86,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 - 已完成：布局/空态/选项/分段选择/底部进度条+胶囊+按钮对齐；选项切换（类型/搬运/深度/同名/清空空目录）；排除目录/扩展名真实 TextInput 接 `ExtractOptions::parse_list`（编辑后清空旧计划待重扫）；清单筛选为弹性有框 TextInput，按名称/路径/状态/说明实时内存过滤（不改计划/磁盘）。
 - 原生 `ExtractPage::scan`：core `plan::build_plan` 真实生成计划并填充按目标父目录分组的清单（列宽/状态色/大小）；夹具验证 5 文件 → 4 可执行+1 跳过。组头显示折叠箭头/目录/项数，点击切换 collapsed_groups；「全部折叠/全部展开」按状态启用并批量切换；文本筛选在分组前作用于可见行。
-- `dry_run`：core `execute(dry_run=true)` 零改动。`start_real(overwrite_confirmed)`：std::thread 后台执行 core execute(real)（catch_unwind 兜底线程异常写回错误；危险覆盖需确认、写 rollback 日志），UiProgress 实现 core Progress 写共享进度，GPUI 每80ms轮询回主线程刷新进度条/「cur / total · pct% · elapsed s · rate 项/s · message」/计数；完成或失败统计含耗时与平均速率（run_started Instant）；运行中禁用重复执行/模拟/扫描入口并启用「停止」（StopFlag 文件间协作取消，stopped 标「提取已停止」并给撤销日志路径），执行后消费旧计划。「开始提取」「撤销上次」确认层已接；`undo_latest_native` core rollback::undo_latest；打开目录/撤销日志用资源管理器。同步 `apply_real` 保留备用。真实 UI 运行/停止点击链路未自动化实测；指定某条日志撤销待补。
+- `dry_run`：core `execute(dry_run=true)` 零改动。`start_real(overwrite_confirmed)`：std::thread 后台执行 core execute(real)（catch_unwind 兜底；危险覆盖需确认、写 rollback 日志），UiProgress + 80ms 轮询刷新进度条/百分比/耗时/速率与计数；完成/失败含耗时与平均速率；运行中禁用重复执行/模拟/扫描入口并启用「停止」（StopFlag 文件间协作取消）；执行后消费旧计划。开始提取仅 overwrite 弹原生「确认危险操作」层（Python danger note + backups 路径，确认后 confirmed=true），rename/skip 直接 start_real(false)；「撤销上次」确认层已接，`undo_latest_native` core rollback::undo_latest，打开目录/撤销日志用资源管理器；apply_real 保留备用。真实 UI 运行/停止/确认点击未自动化实测；指定某条日志撤销待补。
 - CSV：「导出 CSV」有结果时启用，rfd 保存框 → core `csv::export_to_path`。
 
 ### 执行记录（history）
@@ -107,7 +107,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ## 5. 当前未完成清单（按优先级）
 
 1. 重命名规则余量：独立预设管理页（加载、保存当前、删除、导入导出、重命名已完成）、LLM 智能精简、执行前更丰富确认摘要细节（selector/charset/occurrence、skip_ext/keep_sep 与编号锚点已接）。
-2. 提取：覆盖危险交互完整化、指定某条日志撤销、导出/后台执行/停止的实际点击自动化验证（后台执行+进度/耗时/速率+协作停止、分组折叠、筛选、CSV 已接）。
+2. 提取：指定某条日志撤销、导出/后台执行/停止/覆盖确认的实际点击自动化验证（后台执行+进度/耗时/速率+协作停止、overwrite-only 确认、分组折叠、筛选、CSV 已接）。
 3. 历史：行展开详情面板、日志记录缺失/坏日志提示细节、虚拟滚动。
 4. LLM：后台建议按条目/规则解析、style 属性编辑、计划注入已接；真实网络 UI 验证、可中断请求/细粒度超时、多规则并行、测试详情对齐 Python、整理要求与请求头可见多行编辑、完整消息文案。
 5. 外壳：独立预设管理页、更多全局快捷键等（导入/导出/删除/保存/加载/重命名、路径选择拖放已接，exe 图标/版本资源已嵌入）。

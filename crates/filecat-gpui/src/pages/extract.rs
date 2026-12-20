@@ -1099,7 +1099,14 @@ impl ExtractPage {
                 .on_click(cx.listener(
                     |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                         if this.extract.plan.is_some() {
-                            this.pending_extract_apply = true;
+                            if this.extract.conflict_idx == 2 {
+                                this.pending_extract_apply = true;
+                            } else {
+                                match this.extract.start_real(false, cx) {
+                                    Ok(()) => this.status = "正在后台执行提取…".into(),
+                                    Err(msg) => this.status = msg.into(),
+                                }
+                            }
                             cx.notify();
                         }
                     },
