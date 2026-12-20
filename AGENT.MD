@@ -52,14 +52,14 @@ src/pages/llm.rs       供应商配置页
 
 ```powershell
 cargo +nightly build -p filecat-gpui     # 开发构建 → target/debug/FileCat.exe
-cargo +nightly test  -p filecat-gpui     # 当前 18 个原生单测/后端集成测试
+cargo +nightly test  -p filecat-gpui     # 当前 19 个原生单测/后端集成测试
 cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ```
 
 - 根 `rust-toolchain.toml` 已固定 nightly；`cargo +stable fmt --package filecat-gpui` 可用于格式化（nightly 未装 rustfmt）。
-- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **18 passed / 0 failed**（新增历史 rename pairs 详情/损坏 JSON 回退单测；并覆盖整理要求按行拼接、请求头逐行解析、LLM mock 客户端/映射/默认签名、规则高级属性与 skip_ext/keep_sep、CSV、真实落盘撤销、ureq、拖放去重）。
+- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **19 passed / 0 failed**（历史明细单测覆盖 rename pairs/损坏回退与提取 RollbackLog entries 状态备注；并覆盖整理要求按行拼接、请求头逐行解析、LLM mock/映射/默认签名、规则高级属性与 skip_ext/keep_sep、CSV、真实落盘撤销、ureq、拖放去重）。
 - 单测覆盖：重命名 kinds 映射、原生扫描零改动、文本规则算名+真校验、number 编号、真实落盘→撤销日志→core undo 还原、CSV BOM/CRLF/表头/转义；提取默认值、原生扫描/dry-run 零改动、真实执行→日志→undo_path 恢复；历史结果口径优先 exec；ureq Transport 本机 HTTP 请求/响应。
-- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.94MB，最新 SHA-256 5B3259D306DF5F7BCA45BCF2D3D3C14FB9F070ADF3E2F8E4A2721ED2A433B472；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
+- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.94MB，最新 SHA-256 39E665BBC4603FD90203F4B48247386A47BE4DAA69A1CE6424CEE10D01A249E7；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
 - 截图回归钩子（仅验证用环境变量，正常启动不设置）：`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`、`FILECAT_GPUI_START_ROOT=<目录>`、`FILECAT_GPUI_AUTOSCAN=1`（workspace 启动扫描）、`FILECAT_GPUI_DEMO_RULE=1`（workspace 演示 replace a→A）。提取页以 `extract` 启动且给根时会立即生成计划。
 - 验证口径：后端逻辑有单测才可说“已验证”；UI 只启动冒烟的要明确写“点击链路未自动实测”。不要编造未运行的测试结果。
 
@@ -93,7 +93,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 
 - 已完成：真实读取 `%APPDATA%\FileCat\Name_backup` 与 `Extract\Rollback_Log`（或 `NAMECAT_LOG_DIR` 覆盖；NAMECAT_LOG_DIR 直接作为重命名目录与提取 program_root）。本机实测 34 条=重命名22+提取12，按时间倒序。
 - 8 列布局与 Python 一致：时间150/类型84居中/目标目录1fr/数量96/结果按文字定宽/日志200/操作90右内边距44；日志列用 Fixed/Preferred 策略防重叠。结果口径颜色同 Python（exec 优先，其次 summary；提取 result/state）。
-- 交互：刷新、全部目录、rfd 选目录、用工作台目录；行可撤销按钮 stop_propagation 后弹确认层→core `logs::undo` 或 `rollback::undo_path`→刷新；无撤销项显示「—」。点击行切换展开/折叠（箭头 right/down）：HistoryPage.expanded/details 缓存，backend::history::load_details 重命名读 log_pairs、提取读 RollbackLog.entries，`hist-detail-*` 逐项显示 from→to/状态/备注；空/坏/缺失显示提示，>300 条仅列前300并提示打开原日志。真实点击/长明细滚动未自动化实测；结果列宽度像素级微调、完整虚拟滚动待补。
+- 交互：刷新、全部目录、rfd 选目录、用工作台目录；撤销确认后调用 core undo 并 reload；reload 保留仍存在的展开行并从最新日志重读明细（防撤销后显示旧状态）。点击行/箭头展开：load_details 重命名读 log_pairs、提取读 RollbackLog.entries，`hist-detail-*` 逐项显示 from→to/状态/备注；空/坏/缺失显示提示，>300 条仅前300并提示打开原日志。真实点击/长明细滚动未自动化实测；结果列宽度像素级微调、完整虚拟滚动待补。
 
 ### 供应商配置（llm）
 

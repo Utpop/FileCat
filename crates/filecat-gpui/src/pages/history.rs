@@ -51,6 +51,15 @@ impl HistoryPage {
 
     pub fn reload(&mut self) {
         self.rows = load_rows(&self.root);
+        // 刷新/撤销后保留仍存在的展开行，但明细必须从最新日志重新读取，避免显示旧状态。
+        self.expanded
+            .retain(|path| self.rows.iter().any(|row| &row.path == path));
+        self.details.retain(|path, _| self.expanded.contains(path));
+        for path in &self.expanded {
+            if let Some(row) = self.rows.iter().find(|row| &row.path == path) {
+                self.details.insert(path.clone(), load_details(row));
+            }
+        }
         self.loaded = true;
         let n_rename = self
             .rows

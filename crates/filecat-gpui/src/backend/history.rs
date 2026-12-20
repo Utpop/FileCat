@@ -272,4 +272,59 @@ mod tests {
         assert!(load_details(&row).is_empty());
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    #[test]
+    fn extract_detail_reads_entries_status_and_message() {
+        use namecat_extract_core::model::{ConflictPolicy, ExtractMode, RollbackEntry};
+        let base = std::env::temp_dir().join(format!("filecat_gpui_xhist_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("temp");
+        let log = RollbackLog {
+            schema: 1,
+            app: "FileCat".into(),
+            operation_id: "op-test".into(),
+            time: "2026-01-01 00:00:00".into(),
+            root: std::path::PathBuf::from(r"C:\target"),
+            mode: ExtractMode::Flatten,
+            conflict: ConflictPolicy::Rename,
+            dry_run: false,
+            result: "completed".into(),
+            state: RollbackState::Active,
+            entries: vec![RollbackEntry {
+                index: 0,
+                source: std::path::PathBuf::from(r"C:\target\sub\a.txt"),
+                target: std::path::PathBuf::from(r"C:\target\a.txt"),
+                size: 3,
+                status: namecat_extract_core::model::FileStatus::Done,
+                message: "已移动".into(),
+                renamed: false,
+                overwritten: false,
+                backup: None,
+                source_mtime: 0,
+                target_mtime: 0,
+            }],
+            cleaned_dirs: Vec::new(),
+            errors: Vec::new(),
+        };
+        let path = base.join("rollback_detail.json");
+        std::fs::write(&path, serde_json::to_string(&log).expect("json")).expect("write");
+        let row = HistoryRow {
+            kind: RecordKind::Extract,
+            path: path.to_string_lossy().into_owned(),
+            name: "rollback_detail.json".into(),
+            time: log.time.clone(),
+            root: r"C:\target".into(),
+            count: 1,
+            result_text: String::new(),
+            result_color: OK,
+            can_undo: true,
+        };
+        let details = load_details(&row);
+        assert_eq!(details.len(), 1);
+        assert_eq!(details[0].from, r"C:\target\sub\a.txt");
+        assert_eq!(details[0].to, r"C:\target\a.txt");
+        assert_eq!(details[0].status, "完成");
+        assert_eq!(details[0].note, "已移动");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
