@@ -50,6 +50,7 @@ pub struct TextInput {
     masked: bool,
     flex_framed: bool,
     semicolon_newlines: bool,
+    scroll_x: Pixels,
 }
 
 impl TextInput {
@@ -78,6 +79,7 @@ impl TextInput {
             masked: false,
             flex_framed: false,
             semicolon_newlines: false,
+            scroll_x: px(0.0),
         }
     }
 
@@ -113,6 +115,7 @@ impl TextInput {
         self.content = value.into();
         self.selected_range = self.content.len()..self.content.len();
         self.marked_range = None;
+        self.scroll_x = px(0.0);
         cx.notify();
     }
 
@@ -360,6 +363,38 @@ pub(crate) fn normalize_pasted_text(text: &str, semicolon_newlines: bool) -> Str
     }
 }
 
+/// 单行输入的水平滚动偏移：始终让光标留在可视宽度内并保留左右 margin，
+/// 向左移动时回收偏移，内容短于视口或到达末尾后不过度滚动。
+pub(crate) fn compute_scroll_x(
+    previous: Pixels,
+    cursor_pos: Pixels,
+    content_width: Pixels,
+    viewport: Pixels,
+    margin: Pixels,
+) -> Pixels {
+    let zero = px(0.0);
+    let max_scroll = content_width + margin - viewport;
+    let max_scroll = if max_scroll > zero { max_scroll } else { zero };
+    let mut scroll = if previous > max_scroll {
+        max_scroll
+    } else if previous < zero {
+        zero
+    } else {
+        previous
+    };
+    if cursor_pos + margin > scroll + viewport {
+        scroll = cursor_pos + margin - viewport;
+    } else if cursor_pos < scroll + margin {
+        scroll = cursor_pos - margin;
+    }
+    if scroll > max_scroll {
+        scroll = max_scroll;
+    } else if scroll < zero {
+        scroll = zero;
+    }
+    scroll
+}
+
 impl EntityInputHandler for TextInput {
     fn text_for_range(
         &mut self,
@@ -496,11 +531,11 @@ impl EntityInputHandler for TextInput {
         let range = self.range_from_utf16(&range_utf16);
         Some(Bounds::from_corners(
             point(
-                bounds.left() + last_layout.x_for_index(range.start),
+                bounds.left() + last_layout.x_for_index(range.start) - self.scroll_x,
                 bounds.top(),
             ),
             point(
-                bounds.left() + last_layout.x_for_index(range.end),
+                bounds.left() + last_layout.x_for_index(range.end) - self.scroll_x,
                 bounds.bottom(),
             ),
         ))
@@ -530,7 +565,7 @@ impl EntityInputHandler for TextInput {
         if last_layout.text != self.content {
             return None;
         }
-        let utf8_index = last_layout.closest_index_for_x(line_point.x);
+        let utf8_index = last_layout.closest_index_for_x(line_point.x + self.scroll_x);
         Some(self.offset_to_utf16(utf8_index))
     }
 }
@@ -543,6 +578,7 @@ struct PrepaintState {
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
+    scroll_x: Pixels,
 }
 
 impl Element for TextElement {
@@ -637,12 +673,19 @@ impl Element for TextElement {
             .shape_line(display_text, font_size, &runs, None);
 
         let cursor_pos = line.x_for_index(cursor);
+        let scroll_x = compute_scroll_x(
+            input.scroll_x,
+            cursor_pos,
+            line.width(),
+            bounds.size.width,
+            px(4.0),
+        );
         let (selection, cursor) = if selected_range.is_empty() {
             (
                 None,
                 Some(fill(
                     Bounds::new(
-                        point(bounds.left() + cursor_pos, bounds.top()),
+                        point(bounds.left() + cursor_pos - scroll_x, bounds.top()),
                         size(px(2.), bounds.bottom() - bounds.top()),
                     ),
                     rgb(T1),
@@ -653,11 +696,11 @@ impl Element for TextElement {
                 Some(fill(
                     Bounds::from_corners(
                         point(
-                            bounds.left() + line.x_for_index(selected_range.start),
+                            bounds.left() + line.x_for_index(selected_range.start) - scroll_x,
                             bounds.top(),
                         ),
                         point(
-                            bounds.left() + line.x_for_index(selected_range.end),
+                            bounds.left() + line.x_for_index(selected_range.end) - scroll_x,
                             bounds.bottom(),
                         ),
                     ),
@@ -670,6 +713,7 @@ impl Element for TextElement {
             line: Some(line),
             cursor,
             selection,
+            scroll_x,
         }
     }
 
@@ -692,9 +736,10 @@ impl Element for TextElement {
         if let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection)
         }
+        let scroll_x = prepaint.scroll_x;
         let line = prepaint.line.take().unwrap();
         line.paint(
-            bounds.origin,
+            point(bounds.origin.x - scroll_x, bounds.origin.y),
             window.line_height(),
             gpui::TextAlign::Left,
             None,
@@ -712,6 +757,7 @@ impl Element for TextElement {
         self.input.update(cx, |input, _cx| {
             input.last_layout = Some(line);
             input.last_bounds = Some(bounds);
+            input.scroll_x = scroll_x;
         });
     }
 }
@@ -777,7 +823,8 @@ impl Focusable for TextInput {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_pasted_text;
+    use super::{compute_scroll_x, normalize_pasted_text};
+    use gpui::px;
 
     #[test]
     fn pasted_newlines_become_spaces_or_header_separators() {
@@ -788,5 +835,36 @@ mod tests {
         );
         assert_eq!(normalize_pasted_text("a\nb", true), "a; b");
         assert_eq!(normalize_pasted_text("single", true), "single");
+    }
+
+    #[test]
+    fn horizontal_scroll_follows_caret_clamps_and_recovers() {
+        let margin = px(4.0);
+        assert_eq!(
+            compute_scroll_x(px(0.0), px(30.0), px(30.0), px(100.0), margin),
+            px(0.0)
+        );
+        let right = compute_scroll_x(px(0.0), px(200.0), px(220.0), px(100.0), margin);
+        assert_eq!(right, px(104.0));
+        assert_eq!(
+            compute_scroll_x(right, px(120.0), px(220.0), px(100.0), margin),
+            right
+        );
+        assert_eq!(
+            compute_scroll_x(right, px(50.0), px(220.0), px(100.0), margin),
+            px(46.0)
+        );
+        assert_eq!(
+            compute_scroll_x(right, px(2.0), px(220.0), px(100.0), margin),
+            px(0.0)
+        );
+        assert_eq!(
+            compute_scroll_x(px(500.0), px(220.0), px(220.0), px(100.0), margin),
+            px(124.0)
+        );
+        assert_eq!(
+            compute_scroll_x(right, px(20.0), px(80.0), px(100.0), margin),
+            px(0.0)
+        );
     }
 }

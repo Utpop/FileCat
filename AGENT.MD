@@ -35,7 +35,7 @@ src/app.rs            根视图/状态：顶栏、侧栏四页切换、状态栏
 src/assets.rs         AssetSource：icons/<name>.svg 与 app_icon.png 全部内嵌
 src/theme.rs          Python ui/base.py 色板/圆角/窗格尺寸/语气色
 src/widgets.rs        原生文本、按钮 7 kind、Badge、Chip、Check、Select、Input 外观、PageHead、EmptyState
-src/input.rs          通用单行 TextInput（官方 input 示例 IME/选区/剪贴板实现 + FileCat 皮肤；masked 密钥模式；根节点 overflow_hidden 防止长文本溢出色块覆盖右侧操作图标）
+src/input.rs          通用单行 TextInput（官方 input 示例 IME/选区/剪贴板实现 + FileCat 皮肤；masked 密钥模式；根节点 overflow_hidden；scroll_x 按光标位置水平滚动视口并同步行/光标/选区绘制与鼠标/IME 坐标）
 src/backend/mod.rs    数据根解析：NAMECAT_LOG_DIR 优先，否则 %APPDATA%\FileCat；重命名日志在其 Name_backup
 src/backend/prefs.rs  gui.json 读写（last_root），过滤敏感键
 src/backend/history.rs 读取/归并两类真实日志，结果口径/颜色/可撤销判定
@@ -52,14 +52,14 @@ src/pages/llm.rs       供应商配置页
 
 ```powershell
 cargo +nightly build -p filecat-gpui     # 开发构建 → target/debug/FileCat.exe
-cargo +nightly test  -p filecat-gpui     # 当前 20 个原生单测/后端集成测试
+cargo +nightly test  -p filecat-gpui     # 当前 21 个原生单测/后端集成测试
 cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ```
 
 - 根 `rust-toolchain.toml` 已固定 nightly；`cargo +stable fmt --package filecat-gpui` 可用于格式化（nightly 未装 rustfmt）。
-- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **20 passed / 0 failed**（新增结果列混合中英文字宽估算/上下限单测；另覆盖历史两类明细、整理要求按行拼接、请求头逐行解析、LLM mock/映射/签名、规则高级属性、CSV、真实落盘撤销、ureq、拖放去重）。
+- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **21 passed / 0 failed**（新增 TextInput 水平滚动跟随光标/夹取/回收单测；另覆盖历史两类明细、结果列字宽估算、整理要求拼接、请求头逐行解析、LLM mock/映射/签名、规则高级属性、CSV、真实落盘撤销、ureq、拖放去重）。
 - 单测覆盖：重命名 kinds 映射、原生扫描零改动、文本规则算名+真校验、number 编号、真实落盘→撤销日志→core undo 还原、CSV BOM/CRLF/表头/转义；提取默认值、原生扫描/dry-run 零改动、真实执行→日志→undo_path 恢复；历史结果口径优先 exec；ureq Transport 本机 HTTP 请求/响应。
-- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.94MB，最新 SHA-256 35D4637BC98319796928415247159E9AD6CD5981975E63F420265C0DC1AA2ADB；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
+- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.94MB，最新 SHA-256 7C8E997414A8372EF357786EEC781BB8C092112C9FD9F8389B4A0493CCBAC5FB；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
 - 截图回归钩子（仅验证用环境变量，正常启动不设置）：`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`、`FILECAT_GPUI_START_ROOT=<目录>`、`FILECAT_GPUI_AUTOSCAN=1`（workspace 启动扫描）、`FILECAT_GPUI_DEMO_RULE=1`（workspace 演示 replace a→A）。提取页以 `extract` 启动且给根时会立即生成计划。
 - 验证口径：后端逻辑有单测才可说“已验证”；UI 只启动冒烟的要明确写“点击链路未自动实测”。不要编造未运行的测试结果。
 
@@ -98,7 +98,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ### 供应商配置（llm）
 
 - 已完成首屏布局与真实配置读取：`provider::effective_provider_config(config_path,secret_path)`；显示当前生效明细（名称/协议/基础URL/密钥仅已保存与否/模型/模型数/配置来源）；`llm_instruction.txt` 真实内容只读展示+行数+路径。
-- 可编辑：供应商名称/基础URL/模型列表URL/手动模型名（固定宽 TextInput）；API Key masked；自定义请求头为 `header_lines` 逐行可见 TextInput（`Key: Value`，每行删除图标+「加一条请求头」，值内分号/冒号保留），parse_header_lines 单测覆盖注释/坏行/分号值；编辑行 observe 标脏清测连，sync_from_inputs 解析进 cfg.headers，reload 重建行输入；旧单行 helper 已移除，TextInput semicolon_newlines 保留供兼容。整理要求同为逐行编辑；均非单个连续自动折行文本域。TextInput 根节点加 overflow_hidden：实机 PrintWindow 截图发现整理要求长行文字曾溢出输入框并覆盖右侧删除图标，修复后重拍确认文字在框内截断、4 个删除图标完整可见；尚无输入框内水平滚动跟随光标。
+- 可编辑：供应商名称/基础URL/模型列表URL/手动模型名（固定宽 TextInput）；API Key masked；自定义请求头为 `header_lines` 逐行可见 TextInput（每行删除图标+「加一条请求头」）；整理要求同为逐行编辑；均非单个连续自动折行文本域。TextInput 根节点 overflow_hidden（PrintWindow 截图实测发现长文本曾溢出覆盖删除图标，已修复并重拍）。TextInput 新增 scroll_x + compute_scroll_x：按 line.x_for_index(cursor) 与可视 bounds 宽自动水平滚动，保留 4px 光标 margin，左移回收、右端夹取 max_scroll、内容变短归零；行绘制 origin/光标/选区 bounds 与鼠标 closest_index_for_x/IME bounds_for_range 同步偏移。单测覆盖右端跟随、保持、左移回收、开头归零、封顶、缩回；真实聚焦长行水平滚动画面尚未截图实测。
 - 协议下拉轮换 core `PROTOCOLS`；预设下拉轮换 `PROVIDER_PRESETS` + core `apply_preset` 回填输入框；模型下拉轮换 `cfg.models`；「添加」手动模型去重入列表并选中。改动会点亮「有未保存的修改」。
 - 「保存配置」：core `provider::save_config` 写 `llm_provider.json`，密钥输入非空时经 core `secrets`(DPAPI) 单独保存，留空 None 不动；成功后清输入/标脏/回状态。**未在真实用户配置上点击保存测试**。
 - 「打开配置目录」资源管理器打开数据根；整理要求现在应用内可见多行编辑：文件内容按 `\n` 拆成 `instruction_lines` 多条 TextInput（含空行/尾换行），每行有删除图标、下方「加一行」；编辑 observe 标脏/清测连结论；「保存要求」用 `join_instruction_lines` 拼回后 core write_instruction 写盘；重新加载/恢复默认/记事本编辑后重新加载均重建行输入。「在记事本中编辑…」仍保留为外部通道。限制：逐行单行输入不是单个连续文本域、长行不自动折行；真实点击编辑未自动化实测。

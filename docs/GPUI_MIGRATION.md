@@ -119,7 +119,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 读取真实 `llm_provider.json` / 环境变量兜底 / 不显示密钥 | 已完成 | 直接调 `provider::effective_provider_config` |
 | 整理要求读取/重新加载/恢复默认/保存 / 可见多行编辑 | 已有基础 | `llm_instruction.txt` 按 `\n` 拆成多条可见可编辑 TextInput（保留空行/尾换行），每行带删除图标、下方「加一行」；编辑标脏并清过期测连结论；「保存要求」用 `join_instruction_lines` 拼回 `\n` 经 core write_instruction 写盘；「重新加载/恢复默认/外部记事本编辑后重新加载」都重建行输入；新单测验证空行/尾换行往返。仍非单个连续滚动文本域（逐行输入，长行不自动折行），真实点击编辑未自动化实测 |
 | 可编辑输入框（名称 / 基础 URL / 模型列表 URL / 手动模型名） | 已完成（输入与生效预览） | 通用 TextInput 支持焦点、光标、选区、Ctrl+A/C/V/X、退格/删除/Home/End 与 IME 标记；改动点亮「有未保存的修改」，右侧生效明细实时跟随名称/URL |
-| 表单交互 / 保存配置 / 测连 / 拉模型 / 取消等待 | 已有基础 | API Key masked 输入；保存配置 core save_config + DPAPI，留空沿用。协议/预设/模型选择与手动添加已接 core。自定义请求头改为 `header_lines` 逐行可见编辑（每行 Key: Value + 删除图标 +「加一条请求头」），值内分号和冒号均保留；sync_from_inputs 用 parse_header_lines 逐行解析进 cfg.headers，reload 重建行输入并回填；单测覆盖多行/分号值/注释/坏行。UreqTransport 后台测连/拉模型/取消等待（generation 丢弃迟到）已接，ureq 仍运行到超时。整理要求与请求头均已可见多行逐行编辑，但不是单个自动折行文本域 |
+| 表单交互 / 保存配置 / 测连 / 拉模型 / 取消等待 | 已有基础 | API Key masked 输入；保存配置 core save_config + DPAPI，留空沿用。协议/预设/模型选择与手动添加已接 core。自定义请求头改为 `header_lines` 逐行可见编辑（每行 Key: Value + 删除图标 +「加一条请求头」），值内分号和冒号保留；parse_header_lines 单测覆盖多行/分号/注释/坏行。UreqTransport 后台测连/拉模型/取消等待已接，ureq 仍运行到超时。整理要求与请求头均逐行可见编辑，非单个自动折行文本域；通用 TextInput 已加 overflow_hidden 裁剪与 scroll_x 光标跟随水平滚动（单元测试），聚焦长行的实际滚动画面尚未截图验证 |
 | 打开配置目录 | 已完成 | 页头按钮在资源管理器打开 `%APPDATA%\\FileCat` 并写状态栏 |
 
 ## 5. 实机验证记录（2026-12-19）
