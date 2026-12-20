@@ -68,7 +68,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 侧栏四项导航 + 选中/悬停色 | 已完成 | 点击切换页面；History 进入时读真实日志，Llm 进入时重读配置 |
 | 状态栏（左消息 / 右工作台路径） | 已有基础，待补全 | 布局完成；各页操作需逐步回写全局状态文案 |
 | 左下 LLM 气泡 | 已完成（状态接线） | 最高优先显示工作台 LLM 后台精简：运行中蓝点「LLM 精简中…」+ 可在摘要条取消；工作台精简错误（非取消）红点显示原因；其次供应商页测试中/拉取模型→已连接绿点/失败红点并显示 core 返回消息；未测过显示本机配置态；配置/规则变化清除过期结论 |
-| 帮助 / 预设 / 保存预设 / 自定义确认弹层 | 已有基础 | 720 弹层列来源/规则数/名称/说明+操作。**实机窗口消息驱动验证（独立临时数据根）**：加载列表4条内置/汇总4·4·0·0；删除弹隐藏确认且确认前不写盘，确认后列表3条/gui.json deleted_builtin=["照片序号（四位）"]；恢复内置后 gui.json=[]恢复4条；加载内置后工作台规则链模板{n}/类型筛选图片+视频/状态栏已加载（preset-ui-list、preset-hide-confirm、preset-ui-hidden/restored/applied.png）。点内置铅笔弹编辑名称+说明预填（preset-edit-builtin.png），保存后生成自定义副本：状态栏含临时presets路径，列表4内置+1自定义（preset-ui-saved-copy.png），磁盘JSON实测name/note/rules=1/617字节。改名/改说明输入、自定义导出/删除、rfd导入/打开目录未逐项真点；仍缺独立大窗/表头列完全一致布局 |
+| 帮助 / 预设 / 保存预设 / 自定义确认弹层 | 已有基础 | 720 弹层列来源/规则数/名称/说明+操作，**实机消息驱动验证（独立临时数据根）**：加载列表4内置/汇总4·4·0·0；删除确认前不写盘、确认后隐藏3条/gui.json deleted_builtin=["照片序号（四位）"]；恢复内置后[]恢复4条；加载内置后规则链模板{n}/类型筛选图片+视频。点内置铅笔弹编辑名称+说明预填；直接保存生成照片序号（四位）.json 617字节自定义副本；再真实输入名尾`-copy`与说明插入` test`，弹层显示编辑结果（preset-edit-typed.png），保存后新增照片序号（四位）-copy.json 627字节，name/note均为编辑后内容、rules=1（preset-ui-saved-copy/edited-saved.png等）。自定义导出/删除、rfd导入/打开目录/保存为预设未逐项真点；仍缺独立大窗/表头列完全一致布局 |
 | Ctrl+1…4 / F5 / Ctrl+Enter 快捷键 | 已有基础 | 根视图持 FocusHandle 并 on_key_down：Ctrl+1..4 切四页（走 goto 含历史/LLM 重载）；工作台 F5 读路径框重扫并按规则重算；Ctrl+Enter 有待执行 ok 时弹重命名确认层。保留 TextInput 自身按键绑定；实际按键链路未自动化实测，其它页专属快捷键/更多动作待补 |
 | 窗口图标 / DPI / 最小尺寸 | 已完成 | 最小 1240×720；Windows 125% 实机渲染通过；build.rs 嵌入仓库 app_icon.ico，优化/调试 exe 版本资源 FileVersion=3.0.14.0 / ProductVersion=3.0.14 / ProductName=FileCat / FileDescription=FileCat 纯 Rust GPUI 桌面端，ExtractAssociatedIcon 可读出 32x32 图标 |
 
