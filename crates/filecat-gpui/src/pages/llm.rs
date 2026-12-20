@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, Entity, Window, div, px, rgb};
+use gpui::{AnyElement, App, Context, Entity, SharedString, Window, div, px, rgb};
 
 use namecat_core::llm;
 use namecat_core::provider::{self, Config};
@@ -40,9 +40,49 @@ pub fn parse_headers(text: &str) -> Vec<(String, String)> {
     out
 }
 
+pub fn join_instruction_lines(lines: &[String]) -> String {
+    lines.join("\n")
+}
+
+/// 整理要求按行拆成可见可编辑的单行输入；增删行后保存时用 `\n` 拼回。
+fn build_instruction_lines(cx: &mut Context<FileCatApp>, text: &str) -> Vec<Entity<TextInput>> {
+    let mut lines = Vec::new();
+    for line in text.split('\n') {
+        let input = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                line.to_string(),
+                "整理要求（可留空行）",
+                300.0,
+                28.0,
+                12.0,
+            )
+        });
+        cx.observe(&input, |this: &mut FileCatApp, _, cx| {
+            this.llm.dirty = true;
+            this.llm.last_test = None;
+            cx.notify();
+        })
+        .detach();
+        lines.push(input);
+    }
+    if lines.is_empty() {
+        let input = cx.new(|cx| TextInput::new(cx, "", "整理要求（可留空行）", 300.0, 28.0, 12.0));
+        cx.observe(&input, |this: &mut FileCatApp, _, cx| {
+            this.llm.dirty = true;
+            this.llm.last_test = None;
+            cx.notify();
+        })
+        .detach();
+        lines.push(input);
+    }
+    lines
+}
+
 pub struct LlmPage {
     pub cfg: Config,
     pub instruction: String,
+    pub instruction_lines: Vec<Entity<TextInput>>,
     pub instruction_path: String,
     pub config_path: String,
     pub secret_saved: bool,
@@ -125,9 +165,11 @@ impl LlmPage {
             )
             .semicolon_newlines()
         });
+        let instruction_lines = build_instruction_lines(cx, &instruction);
         Self {
             cfg,
             instruction,
+            instruction_lines,
             instruction_path: instruction_path_str,
             config_path,
             secret_saved,
@@ -149,6 +191,16 @@ impl LlmPage {
     }
 
     /// 把可编辑输入框的当前文本同步进生效明细（只更新内存，不落盘）。
+    pub fn instruction_text(&self, cx: &App) -> String {
+        let lines: Vec<String> = self
+            .instruction_lines
+            .iter()
+            .map(|line| line.read(cx).text())
+            .collect();
+        join_instruction_lines(&lines)
+    }
+
+    /// 把可编辑输入框的当前文本同步进生效明细（只更新内存，不落盘）。
     pub fn sync_from_inputs(&mut self, cx: &App) {
         let name = self.name_input.read(cx).text();
         let base_url = self.base_url_input.read(cx).text();
@@ -163,7 +215,7 @@ impl LlmPage {
         self.cfg.headers = parse_headers(&self.headers_input.read(cx).text());
     }
 
-    pub fn reload(&mut self, cx: &mut App) {
+    pub fn reload(&mut self, cx: &mut Context<FileCatApp>) {
         let secret_path = backend::data_root()
             .join(namecat_core::secrets::SECRET_FILE)
             .to_string_lossy()
@@ -172,6 +224,7 @@ impl LlmPage {
         self.config_saved = PathBuf::from(&self.config_path).is_file();
         self.secret_saved = !self.cfg.api_key.is_empty();
         self.instruction = llm::read_instruction(&self.instruction_path);
+        self.instruction_lines = build_instruction_lines(cx, &self.instruction);
         let headers = format_headers(&self.cfg.headers);
         self.headers_input
             .update(cx, |input, cx| input.set_text(headers, cx));
@@ -317,7 +370,7 @@ impl LlmPage {
     }
 
     fn require_card(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
-        let lines = self.instruction.lines().count();
+        let lines = self.instruction_lines.len();
         let editor = div()
             .id("llm-instruction")
             .flex_1()
@@ -328,11 +381,37 @@ impl LlmPage {
             .border(px(1.0))
             .border_color(rgb(LINE))
             .bg(rgb(S1))
-            .font_family(FONT)
-            .text_size(px(11.0))
-            .line_height(px(18.0))
-            .text_color(rgb(T2))
-            .child(self.instruction.clone());
+            .flex()
+            .flex_col()
+            .gap(px(5.0))
+            .children(self.instruction_lines.iter().enumerate().map(|(i, line)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(line.clone())
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("llm-req-del-{i}")))
+                            .cursor_pointer()
+                            .hover(|s| s.opacity(0.6))
+                            .on_click(cx.listener(
+                                move |this: &mut FileCatApp,
+                                      _: &gpui::ClickEvent,
+                                      _window: &mut Window,
+                                      cx| {
+                                    if this.llm.instruction_lines.len() > 1 {
+                                        this.llm.instruction_lines.remove(i);
+                                        this.llm.dirty = true;
+                                        this.llm.last_test = None;
+                                        this.status = "已删除整理要求一行（未保存）".into();
+                                        cx.notify();
+                                    }
+                                },
+                            ))
+                            .child(icon("trash", T3, 13.0)),
+                    )
+            }));
         div()
             .flex_1()
             .min_h(px(0.0))
@@ -415,8 +494,10 @@ impl LlmPage {
                                  _: &gpui::ClickEvent,
                                  _window: &mut Window,
                                  cx| {
-                                    this.llm.instruction =
-                                        llm::read_instruction(&this.llm.instruction_path);
+                                    let text = llm::read_instruction(&this.llm.instruction_path);
+                                    let lines = build_instruction_lines(cx, &text);
+                                    this.llm.instruction = text;
+                                    this.llm.instruction_lines = lines;
                                     this.status = "已重新加载整理要求".into();
                                     cx.notify();
                                 },
@@ -425,6 +506,27 @@ impl LlmPage {
                     ),
             )
             .child(editor)
+            .child(
+                button(
+                    "llm-req-add-line",
+                    "加一行",
+                    ButtonKind::Sm,
+                    Some("plus"),
+                    false,
+                )
+                .on_click(cx.listener(
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        let mut fresh = build_instruction_lines(cx, "");
+                        if let Some(input) = fresh.pop() {
+                            this.llm.instruction_lines.push(input);
+                        }
+                        this.llm.dirty = true;
+                        this.llm.last_test = None;
+                        this.status = "已添加整理要求一行（未保存）".into();
+                        cx.notify();
+                    },
+                )),
+            )
             .child(div().h(px(6.0)))
             .child(
                 div()
@@ -445,8 +547,11 @@ impl LlmPage {
                                         true,
                                     ) {
                                         Ok(_) => {
-                                            this.llm.instruction =
+                                            let text =
                                                 llm::read_instruction(&this.llm.instruction_path);
+                                            let lines = build_instruction_lines(cx, &text);
+                                            this.llm.instruction = text;
+                                            this.llm.instruction_lines = lines;
                                             this.status = "已恢复默认整理要求".into();
                                         }
                                         Err(err) => {
@@ -466,12 +571,16 @@ impl LlmPage {
                                  _: &gpui::ClickEvent,
                                  _window: &mut Window,
                                  cx| {
+                                    let content = this.llm.instruction_text(cx);
                                     match llm::write_instruction(
                                         &this.llm.instruction_path,
-                                        &this.llm.instruction,
+                                        &content,
                                         true,
                                     ) {
-                                        Ok(_) => this.status = "已保存整理要求".into(),
+                                        Ok(_) => {
+                                            this.llm.instruction = content;
+                                            this.status = "已保存整理要求".into();
+                                        }
                                         Err(err) => {
                                             this.status = format!("保存整理要求失败：{err}").into()
                                         }
@@ -1037,5 +1146,15 @@ mod tests {
         assert_eq!(parse_headers(&text), parsed);
         assert!(parse_headers("").is_empty());
         assert!(parse_headers("; ; # only comment").is_empty());
+    }
+
+    #[test]
+    fn instruction_lines_preserve_blank_lines_and_trailing_newline() {
+        let text = "第一行\n\n第三行\n";
+        let parts: Vec<String> = text.split('\n').map(str::to_string).collect();
+        assert_eq!(parts.len(), 4);
+        assert_eq!(join_instruction_lines(&parts), text);
+        assert_eq!(join_instruction_lines(&["单行".to_string()]), "单行");
+        assert_eq!(join_instruction_lines(&[]), "");
     }
 }
