@@ -109,7 +109,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 结果口径与颜色（成功/失败/已撤销/部分撤销） | 已完成 | 单测覆盖 exec 优先与 summary 回落 |
 | 全部目录 / 选择目录 / 用工作台目录 / 刷新 | 已完成 | 过滤两类日志；Llm 页签不参与过滤 |
 | 撤销（确认弹层 + 原生 `logs::undo` / `rollback::undo_path` + 刷新） | 已完成（后端与弹层） | 待真实样例目录回归验证撤销写盘 |
-| 行展开查看日志详情 / 缺省禁用按钮态 / 尾省略号微调 | 已有基础 | 点击行/箭头切换展开（撤销按钮停止冒泡），箭头 right/down；backend `load_details` 对重命名读 core `log_pairs`、提取反序列化 RollbackLog.entries；`hist-detail-*` 显示至多300条，空/坏/缺失显示提示；刷新/撤销后 reload 保留仍存在展开行并从最新日志重读明细；单测覆盖 rename pairs/坏 JSON 回退及 RollbackLog entries 的 source/target/FileStatus「完成」/message。真实点击/长明细滚动未自动化实测；虚拟滚动、结果列像素微调仍待补 |
+| 行展开查看日志详情 / 缺省禁用按钮态 / 尾省略号微调 | 已有基础 | 行展开详情已接（箭头 right/down、撤销 stop_propagation、至多300条、刷新重读明细，单测 rename pairs/坏JSON/提取 entries）。结果列宽度改为混合宽度估算 `estimate_history_text_width`（中文12/ASCII字母数字7/空白3.3/标点4）+RES_PAD，夹40..200并 ceil，单测「成功 12776」=79；仍为估算而非真实字体度量，像素级对拍/虚拟滚动待补 |
 
 ### 4.5 供应商配置（llm）
 

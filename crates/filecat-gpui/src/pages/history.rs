@@ -17,6 +17,50 @@ const COUNT_W: f32 = 96.0;
 const KIND_W: f32 = 84.0;
 const TIME_W: f32 = 150.0;
 const CHEV_W: f32 = 24.0;
+const RES_MIN: f32 = 40.0;
+const RES_MAX: f32 = 200.0;
+const RES_PAD: f32 = 16.0;
+
+/// 近似 Python `QFontMetrics.horizontalAdvance` 的 12px 字体宽度：中文/全角约 12px，
+/// ASCII 字母数字约 7px，空白约 3.3px，窄标点约 4px。仅用于结果列随内容定宽。
+pub fn estimate_history_text_width(text: &str) -> f32 {
+    text.chars()
+        .map(|ch| {
+            if ch.is_whitespace() {
+                3.3
+            } else if ch.is_ascii() {
+                if ch.is_ascii_alphanumeric() { 7.0 } else { 4.0 }
+            } else {
+                12.0
+            }
+        })
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn result_width_uses_mixed_cjk_ascii_advance_and_clamps() {
+        assert_eq!(history_result_width(std::iter::empty()), RES_MIN);
+        let short = history_result_width(["成功"].into_iter());
+        let digits = history_result_width(["成功 12776"].into_iter());
+        assert!(digits > short, "digits widen the result column");
+        assert_eq!(digits, 79.0, "24 + 3.3 + 35 + 16 = 78.3 rounded up");
+        let long = "很长的结果".repeat(20);
+        let capped = history_result_width([long.as_str()].into_iter());
+        assert_eq!(capped, RES_MAX);
+        assert!(estimate_history_text_width("abc") > estimate_history_text_width("中"));
+    }
+}
+
+pub fn history_result_width<'a>(texts: impl Iterator<Item = &'a str>) -> f32 {
+    let width = texts
+        .map(estimate_history_text_width)
+        .fold(0.0_f32, f32::max);
+    (width + RES_PAD).clamp(RES_MIN, RES_MAX).ceil()
+}
 
 pub struct HistoryPage {
     pub rows: Vec<HistoryRow>,
@@ -76,13 +120,7 @@ impl HistoryPage {
     }
 
     fn res_width(&self) -> f32 {
-        let max_chars = self
-            .rows
-            .iter()
-            .map(|r| r.result_text.chars().count())
-            .max()
-            .unwrap_or(0);
-        ((max_chars as f32) * 12.0 + 16.0).clamp(40.0, 200.0)
+        history_result_width(self.rows.iter().map(|row| row.result_text.as_str()))
     }
 
     fn header(&self) -> AnyElement {
