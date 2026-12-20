@@ -1918,7 +1918,7 @@ impl WorkspacePage {
                 .occlude()
                 .child(
                     div()
-                        .w(px(440.0))
+                        .w(px(640.0))
                         .flex()
                         .flex_col()
                         .gap(px(12.0))
