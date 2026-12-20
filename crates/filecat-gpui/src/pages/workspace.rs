@@ -352,6 +352,7 @@ pub struct WorkspacePage {
     pub llm_signature: Option<String>,
     pub llm_error: Option<String>,
     pub llm_running: bool,
+    pub llm_has_result: bool,
     pub llm_generation: u64,
     pub save_preset_open: bool,
     pub preset_name_input: Entity<TextInput>,
@@ -425,6 +426,7 @@ impl WorkspacePage {
             llm_signature: None,
             llm_error: None,
             llm_running: false,
+            llm_has_result: false,
             llm_generation: 0,
             save_preset_open: false,
             preset_name_input: cx
@@ -1450,6 +1452,7 @@ impl WorkspacePage {
                 if this.workspace.llm_running {
                     this.workspace.llm_generation = this.workspace.llm_generation.wrapping_add(1);
                     this.workspace.llm_running = false;
+                    this.workspace.llm_has_result = false;
                     this.workspace.llm_error = Some("已取消等待 LLM 精简结果".into());
                     this.status = "已取消等待 LLM 精简（后台请求将在超时后结束）".into();
                     cx.notify();
@@ -1795,6 +1798,7 @@ impl WorkspacePage {
             self.llm_mapping = None;
             self.llm_by_rule.clear();
             self.llm_item_by_rule.clear();
+            self.llm_has_result = false;
             self.llm_signature = None;
             self.llm_error = None;
             if self.llm_running {
@@ -1805,6 +1809,7 @@ impl WorkspacePage {
             self.llm_mapping = None;
             self.llm_by_rule.clear();
             self.llm_item_by_rule.clear();
+            self.llm_has_result = false;
             self.llm_signature = sig;
             self.llm_error = None;
             if self.llm_running {

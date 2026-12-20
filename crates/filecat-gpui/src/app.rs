@@ -240,9 +240,7 @@ impl FileCatApp {
             return;
         };
         if self.workspace.llm_signature.as_deref() == Some(signature.as_str())
-            && (self.workspace.llm_mapping.is_some()
-                || !self.workspace.llm_by_rule.is_empty()
-                || !self.workspace.llm_item_by_rule.is_empty())
+            && self.workspace.llm_has_result
         {
             return;
         }
@@ -336,6 +334,7 @@ impl FileCatApp {
                     this.workspace.llm_mapping = None;
                     this.workspace.llm_by_rule.clear();
                     this.workspace.llm_item_by_rule.clear();
+                    this.workspace.llm_has_result = false;
                     this.workspace.llm_signature = None;
                     this.workspace.llm_error = Some(reason.clone());
                     this.status = format!("LLM 精简不可用：{reason}").into();
@@ -345,6 +344,7 @@ impl FileCatApp {
                 this.workspace.llm_mapping = None;
                 this.workspace.llm_by_rule.clear();
                 this.workspace.llm_item_by_rule = suggestions;
+                this.workspace.llm_has_result = true;
                 this.workspace.llm_signature = Some(signature.clone());
                 this.workspace.llm_error = if errors.is_empty() {
                     None
