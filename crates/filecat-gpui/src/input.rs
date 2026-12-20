@@ -95,6 +95,10 @@ impl TextInput {
 
     /// 请求头这类「多条键值」单行输入：粘贴多行文本时按行转成 `; `，
     /// 按回车也插入 `; `，便于从 Python 版的多行格式直接粘贴。
+    #[allow(
+        dead_code,
+        reason = "单行输入的可选分隔模式保留供兼容与单测；请求头已改逐行编辑器"
+    )]
     pub fn semicolon_newlines(mut self) -> Self {
         self.semicolon_newlines = true;
         self

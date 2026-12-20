@@ -14,32 +14,6 @@ use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
 
-/// 原生单行输入的可编辑请求头文本：`Key: Value`，多条以 `;` 分隔。
-pub fn format_headers(headers: &[(String, String)]) -> String {
-    headers
-        .iter()
-        .map(|(k, v)| format!("{k}: {v}"))
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-pub fn parse_headers(text: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for part in text.split(';') {
-        let line = part.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Some((key, value)) = line.split_once(':') {
-            let key = key.trim();
-            if !key.is_empty() {
-                out.push((key.to_string(), value.trim().to_string()));
-            }
-        }
-    }
-    out
-}
-
 pub fn join_instruction_lines(lines: &[String]) -> String {
     lines.join("\n")
 }
@@ -79,6 +53,49 @@ fn build_instruction_lines(cx: &mut Context<FileCatApp>, text: &str) -> Vec<Enti
     lines
 }
 
+fn make_header_line(cx: &mut Context<FileCatApp>, text: String) -> Entity<TextInput> {
+    let input =
+        cx.new(|cx| TextInput::new(cx, text, "例如 X-Trace-Id: namecat", 300.0, 28.0, 12.0));
+    cx.observe(&input, |this: &mut FileCatApp, _, cx| {
+        this.llm.dirty = true;
+        this.llm.last_test = None;
+        cx.notify();
+    })
+    .detach();
+    input
+}
+
+fn build_header_lines(
+    cx: &mut Context<FileCatApp>,
+    headers: &[(String, String)],
+) -> Vec<Entity<TextInput>> {
+    if headers.is_empty() {
+        return vec![make_header_line(cx, String::new())];
+    }
+    headers
+        .iter()
+        .map(|(key, value)| make_header_line(cx, format!("{key}: {value}")))
+        .collect()
+}
+
+/// 请求头逐行解析：每行独立，因此值内分号/冒号都可保留。
+pub fn parse_header_lines(lines: &[String]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for raw in lines {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once(':') {
+            let key = key.trim();
+            if !key.is_empty() {
+                out.push((key.to_string(), value.trim().to_string()));
+            }
+        }
+    }
+    out
+}
+
 pub struct LlmPage {
     pub cfg: Config,
     pub instruction: String,
@@ -94,7 +111,7 @@ pub struct LlmPage {
     pub models_url_input: Entity<TextInput>,
     pub manual_model_input: Entity<TextInput>,
     pub api_key_input: Entity<TextInput>,
-    pub headers_input: Entity<TextInput>,
+    pub header_lines: Vec<Entity<TextInput>>,
     pub last_test: Option<(bool, String)>,
     pub probing: bool,
     pub fetching: bool,
@@ -153,18 +170,7 @@ impl LlmPage {
         let api_key_input = cx.new(|cx| {
             TextInput::new(cx, "", "粘贴你的密钥（留空沿用已保存）", 300.0, 30.0, 12.0).masked()
         });
-        let headers_text = format_headers(&cfg.headers);
-        let headers_input = cx.new(|cx| {
-            TextInput::new(
-                cx,
-                headers_text,
-                "X-Trace-Id: namecat；多条用分号分隔",
-                340.0,
-                30.0,
-                12.0,
-            )
-            .semicolon_newlines()
-        });
+        let header_lines = build_header_lines(cx, &cfg.headers);
         let instruction_lines = build_instruction_lines(cx, &instruction);
         Self {
             cfg,
@@ -181,7 +187,7 @@ impl LlmPage {
             models_url_input,
             manual_model_input,
             api_key_input,
-            headers_input,
+            header_lines,
             last_test: None,
             probing: false,
             fetching: false,
@@ -212,7 +218,12 @@ impl LlmPage {
         };
         self.cfg.base_url = base_url.trim().to_string();
         self.cfg.models_url = models_url.trim().to_string();
-        self.cfg.headers = parse_headers(&self.headers_input.read(cx).text());
+        let lines: Vec<String> = self
+            .header_lines
+            .iter()
+            .map(|line| line.read(cx).text())
+            .collect();
+        self.cfg.headers = parse_header_lines(&lines);
     }
 
     pub fn reload(&mut self, cx: &mut Context<FileCatApp>) {
@@ -225,9 +236,7 @@ impl LlmPage {
         self.secret_saved = !self.cfg.api_key.is_empty();
         self.instruction = llm::read_instruction(&self.instruction_path);
         self.instruction_lines = build_instruction_lines(cx, &self.instruction);
-        let headers = format_headers(&self.cfg.headers);
-        self.headers_input
-            .update(cx, |input, cx| input.set_text(headers, cx));
+        self.header_lines = build_header_lines(cx, &self.cfg.headers);
     }
 
     fn row(title: &'static str, desc: &'static str, control: AnyElement) -> AnyElement {
@@ -1065,19 +1074,63 @@ impl LlmPage {
                 self.models_url_input.clone().into_any_element(),
             ),
             div()
-                .h(px(132.0))
                 .flex_none()
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
                 .child(text("自定义请求头", 13.0, T1, false))
                 .child(text(
-                    "可选。随每次请求发送的额外 HTTP 请求头，同名覆盖；单行内多条用分号分隔（值内含分号暂不支持）",
+                    "可选。每行一条 Key: Value，同名覆盖；值内分号/冒号均可保留，编辑后随保存/测连/拉模型生效",
                     11.0,
                     T3,
                     false,
                 ))
-                .child(self.headers_input.clone())
+                .child(
+                    div()
+                        .id("llm-header-lines")
+                        .max_h(px(180.0))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .gap(px(5.0))
+                        .children(self.header_lines.iter().enumerate().map(|(i, line)| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(line.clone())
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("llm-header-del-{i}")))
+                                        .cursor_pointer()
+                                        .hover(|s| s.opacity(0.6))
+                                        .on_click(cx.listener(
+                                            move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                                if this.llm.header_lines.len() > 1 {
+                                                    this.llm.header_lines.remove(i);
+                                                    this.llm.dirty = true;
+                                                    this.llm.last_test = None;
+                                                    this.status = "已删除一条请求头（未保存）".into();
+                                                    cx.notify();
+                                                }
+                                            },
+                                        ))
+                                        .child(icon("trash", T3, 13.0)),
+                                )
+                        })),
+                )
+                .child(
+                    button("llm-header-add", "加一条请求头", ButtonKind::Sm, Some("plus"), false).on_click(
+                        cx.listener(|this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                            let input = make_header_line(cx, String::new());
+                            this.llm.header_lines.push(input);
+                            this.llm.dirty = true;
+                            this.llm.last_test = None;
+                            this.status = "已添加一条请求头（未保存）".into();
+                            cx.notify();
+                        }),
+                    ),
+                )
                 .into_any_element(),
         ]);
         let left = div()
@@ -1130,22 +1183,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn custom_headers_parse_format_roundtrip() {
-        let parsed = parse_headers(
-            " X-Trace-Id : namecat ; X-Url: https://example.test/a:b ; ; # comment ; broken ; : empty-key ",
-        );
+    fn custom_headers_parse_lines_keep_semicolons_and_colons() {
+        let lines: Vec<String> = [
+            " X-Trace-Id : namecat ",
+            "X-Url: https://example.test/a:b",
+            "X-Note: a;b;c",
+            "",
+            "# comment",
+            "broken",
+            ": empty-key",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let parsed = parse_header_lines(&lines);
         assert_eq!(
             parsed,
             vec![
                 ("X-Trace-Id".to_string(), "namecat".to_string()),
                 ("X-Url".to_string(), "https://example.test/a:b".to_string()),
+                ("X-Note".to_string(), "a;b;c".to_string()),
             ]
         );
-        let text = format_headers(&parsed);
-        assert_eq!(text, "X-Trace-Id: namecat; X-Url: https://example.test/a:b");
-        assert_eq!(parse_headers(&text), parsed);
-        assert!(parse_headers("").is_empty());
-        assert!(parse_headers("; ; # only comment").is_empty());
+        assert!(parse_header_lines(&[]).is_empty());
+        assert!(parse_header_lines(&["".to_string(), "# only comment".to_string()]).is_empty());
     }
 
     #[test]
