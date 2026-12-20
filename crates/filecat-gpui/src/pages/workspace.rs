@@ -836,6 +836,56 @@ impl WorkspacePage {
                                     .child(self.rule_occurrence_input.clone()),
                             )
                         })
+                        .when(
+                            !matches!(
+                                rule.kind.as_str(),
+                                "template" | "llm" | "extension" | "renumber" | "ext_fix"
+                            ),
+                            |d| {
+                                d.child(
+                                    div()
+                                        .id("ws-rule-skip-ext")
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.0))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(
+                                            |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                                let Some(i) = this.workspace.selected_rule else { return; };
+                                                if let Some(r) = this.workspace.rules.get_mut(i) {
+                                                    r.skip_ext = !r.skip_ext;
+                                                    this.workspace.plan = None;
+                                                }
+                                                cx.notify();
+                                            },
+                                        ))
+                                        .child(checkbox(rule.skip_ext))
+                                        .child(text("不作用于扩展名（skip_ext）", 12.0, T1, false)),
+                                )
+                            },
+                        )
+                        .when(rule.kind == "cut", |d| {
+                            d.child(
+                                div()
+                                    .id("ws-rule-keep-sep")
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(
+                                        |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                                            let Some(i) = this.workspace.selected_rule else { return; };
+                                            if let Some(r) = this.workspace.rules.get_mut(i) {
+                                                r.keep_sep = !r.keep_sep;
+                                                this.workspace.plan = None;
+                                            }
+                                            cx.notify();
+                                        },
+                                    ))
+                                    .child(checkbox(rule.keep_sep))
+                                    .child(text("连同分隔符保留（keep_sep，仅 cut）", 12.0, T1, false)),
+                            )
+                        })
                         .child(text(
                             "已开放 23 种规则（未开放 LLM 精简）；作用范围 text/after/before/from/until/range，选择器字符/编号 before·after 锚点填「选择器字符/锚点字符」，第几次默认 1；改完点「预览变更」。",
                             11.0,

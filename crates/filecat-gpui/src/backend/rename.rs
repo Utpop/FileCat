@@ -551,6 +551,44 @@ mod tests {
             "number before-anchor charset must control insertion point"
         );
         assert!(anchored_plan.iter().all(|p| p.status == "ok"));
+        let mut ext_replace = crate::pages::workspace::default_rule("replace");
+        ext_replace.a = "jpg".into();
+        ext_replace.b = "png".into();
+        let protected = compute_plan(&scan.items, &[ext_replace.clone()]);
+        let mut protected_names: Vec<String> =
+            protected.iter().map(|p| p.new_name.clone()).collect();
+        protected_names.sort();
+        assert_eq!(
+            protected_names,
+            vec!["IMG_0001.jpg".to_string(), "IMG_0002.jpg".to_string()],
+            "skip_ext=true must protect the extension"
+        );
+        ext_replace.skip_ext = false;
+        let touched = compute_plan(&scan.items, &[ext_replace]);
+        let mut touched_names: Vec<String> = touched.iter().map(|p| p.new_name.clone()).collect();
+        touched_names.sort();
+        assert_eq!(
+            touched_names,
+            vec!["IMG_0001.png".to_string(), "IMG_0002.png".to_string()]
+        );
+        let mut cut = crate::pages::workspace::default_rule("cut");
+        cut.b = "_".into();
+        let dropped_sep = compute_plan(&scan.items, &[cut.clone()]);
+        let mut dropped_names: Vec<String> =
+            dropped_sep.iter().map(|p| p.new_name.clone()).collect();
+        dropped_names.sort();
+        assert_eq!(
+            dropped_names,
+            vec!["0001.jpg".to_string(), "0002.jpg".to_string()]
+        );
+        cut.keep_sep = true;
+        let kept_sep = compute_plan(&scan.items, &[cut]);
+        let mut kept_names: Vec<String> = kept_sep.iter().map(|p| p.new_name.clone()).collect();
+        kept_names.sort();
+        assert_eq!(
+            kept_names,
+            vec!["_0001.jpg".to_string(), "_0002.jpg".to_string()]
+        );
         let extension_plan = compute_plan(
             &scan.items,
             &[crate::pages::workspace::default_rule("extension")],
