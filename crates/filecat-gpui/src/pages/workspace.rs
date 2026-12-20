@@ -2102,11 +2102,28 @@ impl WorkspacePage {
                 .collect();
             let dir = crate::backend::data_root().join("presets");
             let dir_text = dir.to_string_lossy().into_owned();
+            let mut bad_paths: Vec<String> = Vec::new();
             for path in presets::list_presets(&dir_text) {
-                if let Ok(p) = presets::load(&path) {
-                    entries.push((p, Some(path)));
+                match presets::load(&path) {
+                    Ok(p) => entries.push((p, Some(path))),
+                    Err(_) => bad_paths.push(path),
                 }
             }
+            let custom_count = entries.iter().filter(|(_, p)| p.is_some()).count();
+            let builtin_count = entries.len().saturating_sub(custom_count);
+            let bad_count = bad_paths.len();
+            let summary = text(
+                format!(
+                    "共 {} 个预设 · 内置 {} · 自定义 {} · 读取失败 {}",
+                    entries.len() + bad_count,
+                    builtin_count,
+                    custom_count,
+                    bad_count
+                ),
+                11.0,
+                T3,
+                false,
+            );
             div()
                 .id("ws-preset-overlay")
                 .absolute()
@@ -2390,7 +2407,28 @@ impl WorkspacePage {
                                                 .child(icon("trash", T3, 14.0)),
                                         )
                                     }
-                                })),
+                                }))
+                                .children(bad_paths.into_iter().enumerate().map(|(i, path)| {
+                                    let file_name = std::path::Path::new(&path)
+                                        .file_name()
+                                        .map(|v| v.to_string_lossy().into_owned())
+                                        .unwrap_or_else(|| path.clone());
+                                    div()
+                                        .id(SharedString::from(format!("ws-preset-bad-{i}")))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.0))
+                                        .px(px(10.0))
+                                        .py(px(8.0))
+                                        .rounded(px(R_CARD))
+                                        .border(px(1.0))
+                                        .border_color(rgb(LINE))
+                                        .bg(rgb(S1))
+                                        .child(text(file_name, 12.0, T1, false))
+                                        .child(badge("读取失败", Tone::Err))
+                                        .child(text("预设 JSON 解析失败，已跳过；可打开目录检查或删除该文件", 11.0, T3, false))
+                                }))
+                                .child(summary),
                         ),
                 )
                 .when(self.pending_preset_delete.is_some(), |d| {
