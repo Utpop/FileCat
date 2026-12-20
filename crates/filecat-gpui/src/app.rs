@@ -27,6 +27,36 @@ pub enum Page {
     Llm,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::llm_refine_status;
+
+    #[test]
+    fn llm_refine_status_distinguishes_success_partial_and_total_failure() {
+        assert_eq!(
+            llm_refine_status(5, 0),
+            "LLM 精简完成：采用 5 项建议，已重新校验预览"
+        );
+        assert_eq!(
+            llm_refine_status(2, 1),
+            "LLM 精简部分完成：采用 2 项，1 批失败"
+        );
+        assert_eq!(llm_refine_status(0, 1), "LLM 精简失败：采用 0 项，1 批失败");
+        assert!(!llm_refine_status(0, 2).contains("部分完成"));
+    }
+}
+
+/// 工作台 LLM 精简完成后的状态栏结论：全部成功 / 部分成功 / 全部批次失败。
+pub fn llm_refine_status(used: usize, failed_batches: usize) -> String {
+    if failed_batches == 0 {
+        format!("LLM 精简完成：采用 {used} 项建议，已重新校验预览")
+    } else if used == 0 {
+        format!("LLM 精简失败：采用 0 项，{failed_batches} 批失败")
+    } else {
+        format!("LLM 精简部分完成：采用 {used} 项，{failed_batches} 批失败")
+    }
+}
+
 impl Page {
     fn index(self) -> usize {
         match self {
@@ -356,11 +386,7 @@ impl FileCatApp {
                     Some(errors.join("；"))
                 };
                 this.workspace.recompute(cx);
-                this.status = if errors.is_empty() {
-                    format!("LLM 精简完成：采用 {used} 项建议，已重新校验预览").into()
-                } else {
-                    format!("LLM 精简部分完成：采用 {used} 项，{} 批失败", errors.len()).into()
-                };
+                this.status = llm_refine_status(used, errors.len()).into();
                 cx.notify();
             });
         })
