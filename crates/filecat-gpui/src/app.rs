@@ -216,16 +216,7 @@ impl FileCatApp {
     /// 工作台存在启用的 LLM 规则时，后台批量请求建议并回填原生算名。
     /// 使用与供应商配置页相同的本机配置/DPAPI 密钥，不经过 Python。
     pub fn start_workspace_llm(&mut self, cx: &mut Context<Self>) {
-        let Some(signature) = crate::pages::workspace::llm_chain_signature(&self.workspace.rules)
-        else {
-            return;
-        };
-        if self.workspace.llm_running
-            || (self.workspace.llm_signature.as_deref() == Some(signature.as_str())
-                && (self.workspace.llm_mapping.is_some()
-                    || !self.workspace.llm_by_rule.is_empty()
-                    || !self.workspace.llm_item_by_rule.is_empty()))
-        {
+        if self.workspace.llm_running {
             return;
         }
         let Some(scan) = self.workspace.scan_result.as_ref() else {
@@ -243,6 +234,18 @@ impl FileCatApp {
         }
         let items = scan.items.clone();
         let overrides = self.workspace.plan_overrides.clone();
+        let Some(signature) =
+            crate::pages::workspace::llm_context_signature(&chain, &overrides, &items)
+        else {
+            return;
+        };
+        if self.workspace.llm_signature.as_deref() == Some(signature.as_str())
+            && (self.workspace.llm_mapping.is_some()
+                || !self.workspace.llm_by_rule.is_empty()
+                || !self.workspace.llm_item_by_rule.is_empty())
+        {
+            return;
+        }
         let default_instruction = namecat_core::llm::read_instruction(
             &crate::backend::data_root()
                 .join(namecat_core::llm::INSTRUCTION_NAME)

@@ -134,6 +134,33 @@ pub fn llm_chain_signature(chain: &[Rule]) -> Option<String> {
     }
 }
 
+/// 完整解析上下文指纹：除 LLM 参数外，还包含整条规则链（前缀/selector/charset/
+/// occurrence/extras）、计划覆盖与扫描条目。任一变化旧建议都必须重新解析。
+pub fn llm_context_signature(
+    chain: &[Rule],
+    plan_overrides: &Map<String, Value>,
+    items: &[namecat_core::scan::ScanItem],
+) -> Option<String> {
+    use std::hash::{Hash, Hasher};
+    let base = llm_chain_signature(chain)?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for rule in chain {
+        serde_json::to_string(&rules::to_dict(rule))
+            .unwrap_or_default()
+            .hash(&mut hasher);
+    }
+    serde_json::to_string(plan_overrides)
+        .unwrap_or_default()
+        .hash(&mut hasher);
+    for it in items {
+        it.path.hash(&mut hasher);
+        it.name.hash(&mut hasher);
+        it.kind.hash(&mut hasher);
+        it.is_dir.hash(&mut hasher);
+    }
+    Some(format!("{}#{:016x}", base, hasher.finish()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,6 +239,21 @@ mod tests {
         assert_ne!(
             first, second,
             "instruction change must invalidate cached suggestions"
+        );
+        let ctx_a = llm_context_signature(&[llm.clone()], &Map::new(), &[]).expect("context");
+        let mut selector_changed = llm.clone();
+        selector_changed.selector = "after".into();
+        assert_ne!(
+            Some(ctx_a.clone()),
+            llm_context_signature(&[selector_changed], &Map::new(), &[]),
+            "selector/prefix context change must invalidate cached suggestions"
+        );
+        let mut overrides = Map::new();
+        overrides.insert("width".into(), serde_json::json!(4));
+        assert_ne!(
+            Some(ctx_a.clone()),
+            llm_context_signature(&[llm.clone()], &overrides, &[]),
+            "plan overrides change must invalidate cached suggestions"
         );
         llm.enabled = false;
         assert!(llm_chain_signature(&[llm]).is_none());
@@ -1748,7 +1790,7 @@ impl WorkspacePage {
             self.plan = None;
             return;
         }
-        let sig = llm_chain_signature(&self.rules);
+        let sig = llm_context_signature(&self.rules, &self.plan_overrides, &scan_items);
         if sig.is_none() {
             self.llm_mapping = None;
             self.llm_by_rule.clear();
