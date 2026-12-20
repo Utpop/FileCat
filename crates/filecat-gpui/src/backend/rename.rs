@@ -1,6 +1,8 @@
 //! 重命名的纯 Rust 服务层：直接调用 `namecat_core::scan`，不经过 PyO3。
 
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 use namecat_core::context::{NameCtx, NumArg};
 use namecat_core::ctx::VarSource;
@@ -85,6 +87,7 @@ pub struct PlannedItem {
 /// 把纯 Rust `NameCtx` 适配成规则引擎的 `VarSource`（&self + RefCell，单线程计划计算）。
 struct NativeVarSource {
     ctx: RefCell<NameCtx>,
+    llm: Option<Arc<HashMap<String, String>>>,
 }
 
 impl VarSource for NativeVarSource {
@@ -113,6 +116,19 @@ impl VarSource for NativeVarSource {
     }
     fn width(&self) -> Option<i64> {
         Some(self.ctx.borrow().width)
+    }
+    fn extra(&self, key: &str) -> Option<String> {
+        if key != "llm" {
+            return None;
+        }
+        let map = self.llm.as_ref()?;
+        let ctx = self.ctx.borrow();
+        let stem = if ctx.is_dir {
+            ctx.name.clone()
+        } else {
+            namecat_core::text::split_ext(&ctx.name).0
+        };
+        map.get(&stem).cloned()
     }
 }
 
@@ -175,6 +191,18 @@ pub fn compute_plan_with_options(
     chain: &[Rule],
     plan_overrides: &serde_json::Map<String, Value>,
 ) -> Vec<PlannedItem> {
+    compute_plan_with_llm(items, chain, plan_overrides, None)
+}
+
+/// 带原生 LLM 批量建议的算名：mapping 为「原主干→新主干」，通过 VarSource.extra("llm")
+/// 注入 core LLM 规则；未提供时 LLM 规则按 core 语义原样保留名称。
+pub fn compute_plan_with_llm(
+    items: &[ScanItem],
+    chain: &[Rule],
+    plan_overrides: &serde_json::Map<String, Value>,
+    llm: Option<&HashMap<String, String>>,
+) -> Vec<PlannedItem> {
+    let llm = llm.map(|m| Arc::new(m.clone()));
     let mut popts = plan::with_number_rule(&PlanOptions::default(), chain);
     if let Some(v) = plan_overrides.get("start").and_then(Value::as_i64) {
         popts.start = v;
@@ -225,6 +253,7 @@ pub fn compute_plan_with_options(
             .with_meta(it.meta.clone());
             let source = NativeVarSource {
                 ctx: RefCell::new(ctx),
+                llm: llm.clone(),
             };
             let new_name = if chain.is_empty() {
                 it.name.clone()
@@ -643,6 +672,33 @@ mod tests {
                 && p.new_name.contains('-')
                 && p.new_name.ends_with(".jpg")
         }));
+        let llm_rule = rules::make_rule("llm", "只留语义", "zh", "16");
+        let llm_map: HashMap<String, String> = HashMap::from([
+            ("IMG_0001".to_string(), "海边日落".to_string()),
+            ("IMG_0002".to_string(), "会议纪要".to_string()),
+        ]);
+        let llm_plan = compute_plan_with_llm(
+            &scan.items,
+            &[llm_rule.clone()],
+            &serde_json::Map::new(),
+            Some(&llm_map),
+        );
+        let mut llm_names: Vec<String> = llm_plan.iter().map(|p| p.new_name.clone()).collect();
+        llm_names.sort();
+        assert_eq!(
+            llm_names,
+            vec!["会议纪要.jpg".to_string(), "海边日落.jpg".to_string()]
+        );
+        assert!(llm_plan.iter().all(|p| p.status == "ok"));
+        let no_llm = compute_plan(&scan.items, &[llm_rule]);
+        assert_eq!(
+            no_llm
+                .iter()
+                .map(|p| p.new_name.clone())
+                .collect::<Vec<_>>(),
+            names.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            "llm rule without injected suggestions keeps original text"
+        );
         let mut overrides = serde_json::Map::new();
         overrides.insert("width".into(), json!(4));
         overrides.insert("start".into(), json!(1));

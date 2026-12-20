@@ -4,7 +4,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Entity, ExternalPaths, SharedString, Window, div, px, rgb, rgba};
 
 use crate::app::FileCatApp;
-use crate::backend::rename::{PlannedItem, compute_plan_with_options, scan_root_selected};
+use crate::backend::rename::{PlannedItem, compute_plan_with_llm, scan_root_selected};
 use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
@@ -84,7 +84,35 @@ pub fn default_rule(kind: &str) -> Rule {
         kind,
         "template" | "llm" | "extension" | "renumber" | "ext_fix"
     );
+    if kind == "llm" {
+        rule.extras
+            .insert("instruction".into(), Value::String(String::new()));
+        rule.extras
+            .insert("lang".into(), Value::String("zh".into()));
+        rule.extras
+            .insert("max_len".into(), Value::String("24".into()));
+    }
     rule
+}
+
+/// 启用的 LLM 规则参数签名；变化后旧建议必须作废。
+pub fn llm_chain_signature(chain: &[Rule]) -> Option<String> {
+    let rule = chain.iter().find(|r| r.kind == "llm" && r.enabled)?;
+    let pick = |key: &str, default: &str| {
+        rule.extras
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+            .unwrap_or(default)
+            .to_string()
+    };
+    Some(format!(
+        "{}|{}|{}|{}",
+        rule.id,
+        pick("instruction", ""),
+        pick("lang", "zh"),
+        pick("max_len", "24")
+    ))
 }
 
 #[cfg(test)]
@@ -138,6 +166,25 @@ mod tests {
         assert_eq!(default_rule("extension").a, ".txt");
         assert_eq!(default_rule("randomize").a, "8");
         assert_eq!(default_rule("date_insert").c, "suffix");
+        assert_eq!(TEXT_RULE_KINDS.len(), 24);
+        assert!(TEXT_RULE_KINDS.contains(&"llm"));
+        let mut llm = default_rule("llm");
+        assert!(!llm.skip_ext);
+        assert_eq!(llm.extras.get("lang").and_then(Value::as_str), Some("zh"));
+        assert_eq!(
+            llm.extras.get("max_len").and_then(Value::as_str),
+            Some("24")
+        );
+        let first = llm_chain_signature(&[llm.clone()]).expect("enabled llm signature");
+        llm.extras
+            .insert("instruction".into(), Value::String("只留地名".into()));
+        let second = llm_chain_signature(&[llm.clone()]).expect("changed signature");
+        assert_ne!(
+            first, second,
+            "instruction change must invalidate cached suggestions"
+        );
+        llm.enabled = false;
+        assert!(llm_chain_signature(&[llm]).is_none());
     }
 }
 
@@ -171,7 +218,7 @@ fn drop_items_exist(items: &[std::path::PathBuf]) -> bool {
 }
 
 /// 原生属性面板已开放的规则（a/b/c 三个字段即可配置；编号/模板已接纯 Rust NameCtx）。
-pub const TEXT_RULE_KINDS: [&str; 23] = [
+pub const TEXT_RULE_KINDS: [&str; 24] = [
     "replace",
     "delete",
     "remove_chars",
@@ -195,6 +242,7 @@ pub const TEXT_RULE_KINDS: [&str; 23] = [
     "randomize",
     "date_insert",
     "extension",
+    "llm",
 ];
 
 pub struct WorkspacePage {
@@ -224,6 +272,11 @@ pub struct WorkspacePage {
     pub presets_open: bool,
     pub plan_overrides: Map<String, Value>,
     pub preset_note: String,
+    pub llm_mapping: Option<std::collections::HashMap<String, String>>,
+    pub llm_signature: Option<String>,
+    pub llm_error: Option<String>,
+    pub llm_running: bool,
+    pub llm_generation: u64,
     pub save_preset_open: bool,
     pub preset_name_input: Entity<TextInput>,
     pub rename_preset_path: Option<String>,
@@ -284,6 +337,11 @@ impl WorkspacePage {
             presets_open: false,
             plan_overrides: Map::new(),
             preset_note: String::new(),
+            llm_mapping: None,
+            llm_signature: None,
+            llm_error: None,
+            llm_running: false,
+            llm_generation: 0,
             save_preset_open: false,
             preset_name_input: cx
                 .new(|cx| TextInput::new(cx, "我的预设", "预设名称", 320.0, 32.0, 13.0)),
@@ -350,6 +408,7 @@ impl WorkspacePage {
                             } else {
                                 format!("已扫描 {} 项", this.workspace.scanned).into()
                             };
+                            this.start_workspace_llm(cx);
                             cx.notify();
                         },
                     ),
@@ -712,6 +771,7 @@ impl WorkspacePage {
                                         "randomize" => "随机串长度",
                                         "date_insert" => "日期风格",
                                         "extension" => "新扩展名",
+                                        "llm" => "整理要求",
                                         "template" => "模板原文",
                                         "insert" => "位置 prefix/…",
                                         "cut" => "keep / remove",
@@ -738,6 +798,7 @@ impl WorkspacePage {
                                         "renumber" => "补零宽度",
                                         "randomize" => "字符集（默认0-9a-z）",
                                         "extension" => "remove/lower/upper",
+                                        "llm" => "输出语言 zh/en…",
                                         "insert" => "锚点字符",
                                         "cut" => "分隔符",
                                         "hash" => "取前 N 位",
@@ -764,6 +825,7 @@ impl WorkspacePage {
                                         "move" => "插到第几位",
                                         "randomize" | "date_insert" => "位置 prefix/suffix",
                                         "extension" | "renumber" => "（不使用）",
+                                        "llm" => "名字最大长度",
                                         _ => "参数 C（不使用）",
                                     },
                                     12.0,
@@ -887,7 +949,7 @@ impl WorkspacePage {
                             )
                         })
                         .child(text(
-                            "已开放 23 种规则（未开放 LLM 精简）；作用范围 text/after/before/from/until/range，选择器字符/编号 before·after 锚点填「选择器字符/锚点字符」，第几次默认 1；改完点「预览变更」。",
+                            "已开放全部 24 种规则；LLM 精简的 A/B/C 为要求原文（留空用要求文件）/输出语言/最大长度，点「预览变更」后台请求；作用范围与选择器/锚点/第几次同步生效。",
                             11.0,
                             T3,
                             false,
@@ -1269,6 +1331,7 @@ impl WorkspacePage {
                     } else {
                         "请先扫描，并至少添加一条规则".into()
                     };
+                    this.start_workspace_llm(cx);
                     cx.notify();
                 },
             ),
@@ -1436,6 +1499,12 @@ impl WorkspacePage {
                 }
             }
             if changed && TEXT_RULE_KINDS.contains(&rule.kind.as_str()) {
+                if rule.kind == "llm" {
+                    for (key, value) in [("instruction", &a), ("lang", &b), ("max_len", &c)] {
+                        rule.extras
+                            .insert(key.to_string(), Value::String(value.clone()));
+                    }
+                }
                 rule.a = a;
                 rule.b = b;
                 rule.c = c;
@@ -1494,10 +1563,19 @@ impl WorkspacePage {
                         .unwrap_or(default)
                         .to_string()
                 };
+                let (a, b, c) = if r.kind == "llm" {
+                    (
+                        extra("instruction", ""),
+                        extra("lang", "zh"),
+                        extra("max_len", "24"),
+                    )
+                } else {
+                    (r.a.clone(), r.b.clone(), r.c.clone())
+                };
                 (
-                    r.a.clone(),
-                    r.b.clone(),
-                    r.c.clone(),
+                    a,
+                    b,
+                    c,
                     extra("step", "1"),
                     extra("scope", "global"),
                     extra("reverse", "0"),
@@ -1575,17 +1653,36 @@ impl WorkspacePage {
     }
 
     fn refresh_plan(&mut self, _cx: &App) {
-        let Some(scan) = self.scan_result.as_ref() else {
+        let Some(scan_items) = self.scan_result.as_ref().map(|s| s.items.clone()) else {
             return;
         };
         if self.rules.is_empty() {
             self.plan = None;
             return;
         }
-        self.plan = Some(compute_plan_with_options(
-            &scan.items,
+        let sig = llm_chain_signature(&self.rules);
+        if sig.is_none() {
+            self.llm_mapping = None;
+            self.llm_signature = None;
+            self.llm_error = None;
+            if self.llm_running {
+                self.llm_generation = self.llm_generation.wrapping_add(1);
+                self.llm_running = false;
+            }
+        } else if self.llm_signature != sig {
+            self.llm_mapping = None;
+            self.llm_signature = sig;
+            self.llm_error = None;
+            if self.llm_running {
+                self.llm_generation = self.llm_generation.wrapping_add(1);
+                self.llm_running = false;
+            }
+        }
+        self.plan = Some(compute_plan_with_llm(
+            &scan_items,
             &self.rules,
             &self.plan_overrides,
+            self.llm_mapping.as_ref(),
         ));
     }
 
@@ -2102,6 +2199,7 @@ impl WorkspacePage {
                     } else {
                         format!("已拖入路径：{root}").into()
                     };
+                    this.start_workspace_llm(cx);
                     crate::backend::prefs::save_last_root(&root);
                     cx.notify();
                 },

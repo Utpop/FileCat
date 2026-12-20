@@ -2,7 +2,7 @@
 //! 不依赖 Python `LLMClient` 或 `_vendor`；HTTP 字节出口是 `UreqTransport`。
 #![allow(
     dead_code,
-    reason = "原生智能精简后台服务先行，工作台 GUI 接线在下一阶段"
+    reason = "模块保留兼容入口与结构体字段，部分仅由单测/未来调用读取"
 )]
 
 use std::collections::HashMap;
@@ -62,6 +62,23 @@ fn chat_with_retry(cfg: &Config, system: &str, user: &str, retries: i64) -> Resu
 
 /// 按配置批量请求模型并返回「原主干→新主干」。网络/解析失败降级为 errors，不中断其他批次。
 pub fn suggest_names(cfg: &Config, names: &[String], instruction: &str) -> SuggestReport {
+    suggest_names_with_options(
+        cfg,
+        names,
+        instruction,
+        llm::DEFAULT_LANG,
+        llm::DEFAULT_MAX_LEN,
+    )
+}
+
+/// 与 `suggest_names` 相同，但允许规则指定输出语言与名字最大长度。
+pub fn suggest_names_with_options(
+    cfg: &Config,
+    names: &[String],
+    instruction: &str,
+    lang: &str,
+    max_len: i64,
+) -> SuggestReport {
     let mut report = SuggestReport::default();
     let problem = cfg.problem();
     if !problem.is_empty() {
@@ -97,8 +114,16 @@ pub fn suggest_names(cfg: &Config, names: &[String], instruction: &str) -> Sugge
         let user = llm::build_prompt(
             chunk,
             instruction,
-            llm::DEFAULT_LANG,
-            llm::DEFAULT_MAX_LEN,
+            if lang.trim().is_empty() {
+                llm::DEFAULT_LANG
+            } else {
+                lang.trim()
+            },
+            if max_len > 0 {
+                max_len
+            } else {
+                llm::DEFAULT_MAX_LEN
+            },
             llm::DEFAULT_STYLE,
             false,
         );
@@ -110,7 +135,11 @@ pub fn suggest_names(cfg: &Config, names: &[String], instruction: &str) -> Sugge
                             let src = &chunk[idx as usize - 1];
                             let clean = llm::sanitize_name(
                                 &value,
-                                llm::DEFAULT_MAX_LEN,
+                                if max_len > 0 {
+                                    max_len
+                                } else {
+                                    llm::DEFAULT_MAX_LEN
+                                },
                                 llm::DEFAULT_STYLE,
                             );
                             if !clean.is_empty() && clean != *src {
