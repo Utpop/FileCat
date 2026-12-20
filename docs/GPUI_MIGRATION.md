@@ -109,7 +109,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 结果口径与颜色（成功/失败/已撤销/部分撤销） | 已完成 | 单测覆盖 exec 优先与 summary 回落 |
 | 全部目录 / 选择目录 / 用工作台目录 / 刷新 | 已完成 | 过滤两类日志；Llm 页签不参与过滤 |
 | 撤销（确认弹层 + 原生 `logs::undo` / `rollback::undo_path` + 刷新） | 已完成（后端与弹层） | 待真实样例目录回归验证撤销写盘 |
-| 行展开查看日志详情 / 缺省禁用按钮态 / 尾省略号微调 | 未开始 | 详情读取待接 |
+| 行展开查看日志详情 / 缺省禁用按钮态 / 尾省略号微调 | 已有基础 | 点击行/箭头切换展开（撤销按钮停止冒泡），箭头 right/down；backend `load_details` 对重命名读 core `log_pairs`、提取反序列化 RollbackLog.entries 生成 from→to/状态/备注；`hist-detail-*` 面板显示至多300条并提示其余打开日志，空/坏/缺失日志显示无明细提示；单测覆盖 rename pairs 与损坏 JSON。真实点击/长明细滚动未自动化实测；虚拟滚动、结果列宽度像素级微调仍待补 |
 
 ### 4.5 供应商配置（llm）
 

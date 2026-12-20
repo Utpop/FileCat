@@ -4,7 +4,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, Window, div, px, rgb};
 
 use crate::app::FileCatApp;
-use crate::backend::history::{HistoryRow, RecordKind, load_rows};
+use crate::backend::history::{HistoryFileDetail, HistoryRow, RecordKind, load_details, load_rows};
 use crate::theme::*;
 use crate::widgets::*;
 
@@ -23,6 +23,8 @@ pub struct HistoryPage {
     pub root: String,
     pub message: String,
     pub loaded: bool,
+    pub expanded: std::collections::HashSet<String>,
+    pub details: std::collections::HashMap<String, Vec<HistoryFileDetail>>,
 }
 
 impl HistoryPage {
@@ -32,7 +34,19 @@ impl HistoryPage {
             root: String::new(),
             message: String::new(),
             loaded: false,
+            expanded: std::collections::HashSet::new(),
+            details: std::collections::HashMap::new(),
         }
+    }
+
+    fn toggle_detail(&mut self, path: &str) {
+        if self.expanded.remove(path) {
+            return;
+        }
+        let row = self.rows.iter().find(|r| r.path == path).cloned();
+        let list = row.as_ref().map(load_details).unwrap_or_default();
+        self.details.insert(path.to_string(), list);
+        self.expanded.insert(path.to_string());
     }
 
     pub fn reload(&mut self) {
@@ -181,6 +195,7 @@ impl HistoryPage {
                 .hover(|s| s.text_color(rgb(BRAND)))
                 .on_click(cx.listener(
                     move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        cx.stop_propagation();
                         this.request_undo(index, cx);
                     },
                 ))
@@ -189,7 +204,9 @@ impl HistoryPage {
         } else {
             text("—", 12.0, T4, false).into_any_element()
         };
-        div()
+        let expanded = self.expanded.contains(&row.path);
+        let path_for_click = row.path.clone();
+        let main = div()
             .id(SharedString::from(format!("hist-row-{index}")))
             .h(px(52.0))
             .w_full()
@@ -201,6 +218,13 @@ impl HistoryPage {
             .border_b(px(1.0))
             .border_color(rgb(0xF0F0F0))
             .hover(|s| s.bg(rgb(S1)))
+            .cursor_pointer()
+            .on_click(cx.listener(
+                move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.history.toggle_detail(&path_for_click);
+                    cx.notify();
+                },
+            ))
             .child(
                 div()
                     .w(px(CHEV_W))
@@ -208,7 +232,7 @@ impl HistoryPage {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(icon("right", T3, 13.0)),
+                    .child(icon(if expanded { "down" } else { "right" }, T3, 13.0)),
             )
             .child(
                 div()
@@ -286,6 +310,82 @@ impl HistoryPage {
                     .pr(px(ACT_PAD))
                     .child(act),
             )
+            .into_any_element();
+        if !expanded {
+            return main;
+        }
+        let details = self.details.get(&row.path);
+        let panel = div()
+            .id(SharedString::from(format!("hist-detail-{index}")))
+            .w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .px(px(HEAD_PAD + CHEV_W))
+            .py(px(10.0))
+            .bg(rgb(S2))
+            .border_b(px(1.0))
+            .border_color(rgb(LINE))
+            .when(details.is_none_or(|v| v.is_empty()), |d| {
+                d.child(text(
+                    "这条日志没有可展示的文件明细（可能已损坏、缺失或不含 pairs/entries）",
+                    12.0,
+                    T2,
+                    false,
+                ))
+            })
+            .children(
+                details
+                    .into_iter()
+                    .flatten()
+                    .take(300)
+                    .enumerate()
+                    .map(|(i, item)| {
+                        div()
+                            .id(SharedString::from(format!("hist-detail-{index}-{i}")))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .p(px(8.0))
+                            .rounded(px(R_XS))
+                            .border(px(1.0))
+                            .border_color(rgb(LINE))
+                            .bg(rgb(WHITE))
+                            .child(text(
+                                format!("{}  {}  →  {}", i + 1, item.from, item.to),
+                                12.0,
+                                T1,
+                                false,
+                            ))
+                            .child(text(
+                                if item.note.is_empty() {
+                                    item.status.clone()
+                                } else {
+                                    format!("{} · {}", item.status, item.note)
+                                },
+                                11.0,
+                                T2,
+                                false,
+                            ))
+                    }),
+            );
+        let limited = details.is_some_and(|v| v.len() > 300);
+        let panel = panel.when(limited, |d| {
+            d.child(text(
+                "明细超过 300 条，仅显示前 300 条；完整内容请打开日志文件。",
+                11.0,
+                T3,
+                false,
+            ))
+        });
+        div()
+            .id(SharedString::from(format!("hist-block-{index}")))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(main)
+            .child(panel)
             .into_any_element()
     }
 

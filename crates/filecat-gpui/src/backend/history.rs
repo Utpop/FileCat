@@ -102,6 +102,51 @@ pub fn load_rows(root_filter: &str) -> Vec<HistoryRow> {
     rows
 }
 
+#[derive(Clone, Debug)]
+pub struct HistoryFileDetail {
+    pub from: String,
+    pub to: String,
+    pub status: String,
+    pub note: String,
+}
+
+/// 展开某条记录时读取其日志里的文件明细；损坏/缺失返回空列表，不影响其它行。
+pub fn load_details(row: &HistoryRow) -> Vec<HistoryFileDetail> {
+    match row.kind {
+        RecordKind::Rename => {
+            let Ok(data) = rename_logs::load_log(&row.path) else {
+                return Vec::new();
+            };
+            rename_logs::log_pairs(&data)
+                .into_iter()
+                .map(|(from, to)| HistoryFileDetail {
+                    from,
+                    to,
+                    status: "已重命名".into(),
+                    note: String::new(),
+                })
+                .collect()
+        }
+        RecordKind::Extract => {
+            let Ok(text) = std::fs::read_to_string(&row.path) else {
+                return Vec::new();
+            };
+            let Ok(log) = serde_json::from_str::<RollbackLog>(&text) else {
+                return Vec::new();
+            };
+            log.entries
+                .into_iter()
+                .map(|entry| HistoryFileDetail {
+                    from: entry.source.to_string_lossy().into_owned(),
+                    to: entry.target.to_string_lossy().into_owned(),
+                    status: entry.status.label().to_string(),
+                    note: entry.message,
+                })
+                .collect()
+        }
+    }
+}
+
 fn rename_result(summary: &Value, exec: &Value) -> (String, u32) {
     if let Some(obj) = exec.as_object() {
         if obj.contains_key("done") || obj.contains_key("failed") {
@@ -195,5 +240,36 @@ mod tests {
             rename_result(&json!({}), &json!({})),
             ("无统计信息".to_string(), T2)
         );
+    }
+
+    #[test]
+    fn rename_detail_reads_pairs_and_bad_log_falls_back_empty() {
+        let base = std::env::temp_dir().join(format!("filecat_gpui_hist_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("temp");
+        let path = base.join("rename_detail.json");
+        std::fs::write(
+            &path,
+            r#"{"pairs":[{"old":"C:\\old\\a.txt","new":"C:\\new\\b.txt"},{"old":"","new":"bad"}]}"#,
+        )
+        .expect("write");
+        let row = HistoryRow {
+            kind: RecordKind::Rename,
+            path: path.to_string_lossy().into_owned(),
+            name: "rename_detail.json".into(),
+            time: String::new(),
+            root: String::new(),
+            count: 1,
+            result_text: String::new(),
+            result_color: T2,
+            can_undo: true,
+        };
+        let details = load_details(&row);
+        assert_eq!(details.len(), 1);
+        assert_eq!(details[0].from, r"C:\old\a.txt");
+        assert_eq!(details[0].to, r"C:\new\b.txt");
+        std::fs::write(&path, b"{broken").expect("write bad");
+        assert!(load_details(&row).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
