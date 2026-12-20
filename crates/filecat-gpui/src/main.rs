@@ -37,10 +37,16 @@ fn main() {
             KeyBinding::new("enter", input::EnterSeparator, None),
         ]);
         let bounds = Bounds::centered(None, size(px(WIN_W), px(WIN_H)), cx);
+        // 后台回归：NO_ACTIVATE 创建时不请求焦点，HIDDEN 另外要求创建后不显示窗口。
+        // 正常启动不设置这些只读环境变量时，窗口选项与激活行为保持不变。
+        let background = std::env::var_os("FILECAT_GPUI_NO_ACTIVATE").is_some();
+        let hidden = background && std::env::var_os("FILECAT_GPUI_HIDDEN").is_some();
         let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(MIN_W), px(MIN_H))),
+                focus: !background,
+                show: !hidden,
                 titlebar: Some(gpui::TitlebarOptions {
                     title: Some(format!("FileCat {}", namecat_core::APP_VER).into()),
                     ..Default::default()
@@ -52,7 +58,7 @@ fn main() {
         opened.detach_and_log_err(cx);
         // 正常运行保持与 Python 版一致：启动即激活窗口。
         // 后台截图/回归钩子可设 FILECAT_GPUI_NO_ACTIVATE=1，只创建不抢前台。
-        if std::env::var_os("FILECAT_GPUI_NO_ACTIVATE").is_none() {
+        if !background {
             cx.activate(true);
         }
     });

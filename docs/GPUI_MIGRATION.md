@@ -52,7 +52,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip（可 -SkipTests）
 ```
 
-排障/截图回归钩子（只读环境变量，正常启动不设置即全部默认；`FILECAT_GPUI_NO_ACTIVATE=1` 跳过 `cx.activate(true)`，后台回归不抢前台；用户在看直播/共享屏幕期间不得启动任何 GUI 或截图自动化）：
+排障/截图回归钩子（只读环境变量，正常启动不设置即全部默认；`FILECAT_GPUI_NO_ACTIVATE=1` 创建窗口 `focus:false` 并跳过 `cx.activate(true)`；再加 `FILECAT_GPUI_HIDDEN=1` 则 `show:false`（两者仅后台模式有效）。未验证隐藏窗口截图/输入，用户看直播/共享屏幕期间不运行 GUI；用户在看直播/共享屏幕期间不得启动任何 GUI 或截图自动化）：
 
 - `FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`：启动直接进入指定页。
 - `FILECAT_GPUI_START_ROOT=<目录>`：预填工作台与提取页根目录；`extract` 启动时立即生成计划。
