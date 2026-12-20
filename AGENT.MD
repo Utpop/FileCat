@@ -51,14 +51,14 @@ src/pages/llm.rs       供应商配置页
 
 ```powershell
 cargo +nightly build -p filecat-gpui     # 开发构建 → target/debug/FileCat.exe
-cargo +nightly test  -p filecat-gpui     # 当前 12 个原生单测/后端集成测试
+cargo +nightly test  -p filecat-gpui     # 当前 13 个原生单测/后端集成测试
 cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ```
 
 - 根 `rust-toolchain.toml` 已固定 nightly；`cargo +stable fmt --package filecat-gpui` 可用于格式化（nightly 未装 rustfmt）。
-- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **12 passed / 0 failed**（覆盖规则默认值/skip_ext、extension/renumber/randomize/date_insert、number 步长倒序/锚点、replace skip_ext 保护/关闭与 cut keep_sep 行为）。
+- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **13 passed / 0 failed**（覆盖规则默认值/skip_ext/扩展名/编号/随机/日期/锚点/keep_sep、自定义请求头解析格式化往返、CSV、提取与重命名真实落盘撤销、ureq 本机回环、拖放去重）。
 - 单测覆盖：重命名 kinds 映射、原生扫描零改动、文本规则算名+真校验、number 编号、真实落盘→撤销日志→core undo 还原、CSV BOM/CRLF/表头/转义；提取默认值、原生扫描/dry-run 零改动、真实执行→日志→undo_path 恢复；历史结果口径优先 exec；ureq Transport 本机 HTTP 请求/响应。
-- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.80MB，最新 SHA-256 C64BC15FB5BBFF0B21C9AB9C5EF97B4BD4B42D2D396C92420992992B958010B7；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约44MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
+- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.80MB，最新 SHA-256 A78DF3AE03430347F6B3516754D0B2D008904B238547C02A8125FF3EC9D7E4E1；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
 - 截图回归钩子（仅验证用环境变量，正常启动不设置）：`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`、`FILECAT_GPUI_START_ROOT=<目录>`、`FILECAT_GPUI_AUTOSCAN=1`（workspace 启动扫描）、`FILECAT_GPUI_DEMO_RULE=1`（workspace 演示 replace a→A）。提取页以 `extract` 启动且给根时会立即生成计划。
 - 验证口径：后端逻辑有单测才可说“已验证”；UI 只启动冒烟的要明确写“点击链路未自动实测”。不要编造未运行的测试结果。
 
@@ -96,7 +96,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ### 供应商配置（llm）
 
 - 已完成首屏布局与真实配置读取：`provider::effective_provider_config(config_path,secret_path)`；显示当前生效明细（名称/协议/基础URL/密钥仅已保存与否/模型/模型数/配置来源）；`llm_instruction.txt` 真实内容只读展示+行数+路径。
-- 可编辑：供应商名称、基础URL、模型列表URL、手动模型名（固定宽 TextInput）；API Key 为 masked TextInput（留空沿用已保存）。
+- 可编辑：供应商名称、基础URL、模型列表URL、手动模型名（固定宽 TextInput）；API Key 为 masked TextInput（留空沿用已保存）；自定义请求头为单行 TextInput，格式 `Key: Value`，多条以 `;` 分隔，`parse_headers/format_headers` 往返有单测，随 sync_from_inputs 进入 cfg.headers 并保存/测连/拉模型生效；reload 时格式化回填。限制：值内含分号不支持，不等价 Python 多行逐行编辑。
 - 协议下拉轮换 core `PROTOCOLS`；预设下拉轮换 `PROVIDER_PRESETS` + core `apply_preset` 回填输入框；模型下拉轮换 `cfg.models`；「添加」手动模型去重入列表并选中。改动会点亮「有未保存的修改」。
 - 「保存配置」：core `provider::save_config` 写 `llm_provider.json`，密钥输入非空时经 core `secrets`(DPAPI) 单独保存，留空 None 不动；成功后清输入/标脏/回状态。**未在真实用户配置上点击保存测试**。
 - 「打开配置目录」资源管理器打开数据根；整理要求重新加载/恢复默认/保存要求已接 core `llm::read_instruction/write_instruction`；编辑区仍只读，不是多行可编辑。
@@ -107,7 +107,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 1. 重命名规则余量：独立预设管理页（加载、保存当前、删除、导入导出、重命名已完成）、LLM 智能精简、执行前更丰富确认摘要细节（selector/charset/occurrence、skip_ext/keep_sep 与编号锚点已接）。
 2. 提取：覆盖危险交互完整化、指定某条日志撤销、导出/后台执行/停止的实际点击自动化验证（后台执行+进度/耗时/速率+协作停止、分组折叠、筛选、CSV 已接）。
 3. 历史：行展开详情面板、日志记录缺失/坏日志提示细节、虚拟滚动。
-4. LLM：请求取消/细粒度超时、测试详情对齐 Python、模型列表保存流程细节、整理要求多行编辑、自定义请求头编辑、完整消息文案。
+4. LLM：请求取消/细粒度超时、测试详情对齐 Python、模型列表保存流程细节、整理要求与自定义请求头真正多行编辑、完整消息文案。
 5. 外壳：独立预设管理页、更多全局快捷键等（导入/导出/删除/保存/加载/重命名、路径选择拖放已接，exe 图标/版本资源已嵌入）。
 6. 最终交付：纯 Rust GitHub Release 发布与最终验收（优化 exe/图标版本资源/打包脚本/本地 zip 已就绪）；移除或明确隔离旧 Python 运行期资产。
 

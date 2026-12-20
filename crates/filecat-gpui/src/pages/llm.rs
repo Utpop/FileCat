@@ -14,6 +14,32 @@ use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
 
+/// 原生单行输入的可编辑请求头文本：`Key: Value`，多条以 `;` 分隔。
+pub fn format_headers(headers: &[(String, String)]) -> String {
+    headers
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+pub fn parse_headers(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for part in text.split(';') {
+        let line = part.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once(':') {
+            let key = key.trim();
+            if !key.is_empty() {
+                out.push((key.to_string(), value.trim().to_string()));
+            }
+        }
+    }
+    out
+}
+
 pub struct LlmPage {
     pub cfg: Config,
     pub instruction: String,
@@ -28,6 +54,7 @@ pub struct LlmPage {
     pub models_url_input: Entity<TextInput>,
     pub manual_model_input: Entity<TextInput>,
     pub api_key_input: Entity<TextInput>,
+    pub headers_input: Entity<TextInput>,
     pub last_test: Option<(bool, String)>,
     pub probing: bool,
     pub fetching: bool,
@@ -84,6 +111,17 @@ impl LlmPage {
         let api_key_input = cx.new(|cx| {
             TextInput::new(cx, "", "粘贴你的密钥（留空沿用已保存）", 300.0, 30.0, 12.0).masked()
         });
+        let headers_text = format_headers(&cfg.headers);
+        let headers_input = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                headers_text,
+                "X-Trace-Id: namecat；多条用分号分隔",
+                340.0,
+                30.0,
+                12.0,
+            )
+        });
         Self {
             cfg,
             instruction,
@@ -98,6 +136,7 @@ impl LlmPage {
             models_url_input,
             manual_model_input,
             api_key_input,
+            headers_input,
             last_test: None,
             probing: false,
             fetching: false,
@@ -116,9 +155,10 @@ impl LlmPage {
         };
         self.cfg.base_url = base_url.trim().to_string();
         self.cfg.models_url = models_url.trim().to_string();
+        self.cfg.headers = parse_headers(&self.headers_input.read(cx).text());
     }
 
-    pub fn reload(&mut self) {
+    pub fn reload(&mut self, cx: &mut App) {
         let secret_path = backend::data_root()
             .join(namecat_core::secrets::SECRET_FILE)
             .to_string_lossy()
@@ -127,6 +167,9 @@ impl LlmPage {
         self.config_saved = PathBuf::from(&self.config_path).is_file();
         self.secret_saved = !self.cfg.api_key.is_empty();
         self.instruction = llm::read_instruction(&self.instruction_path);
+        let headers = format_headers(&self.cfg.headers);
+        self.headers_input
+            .update(cx, |input, cx| input.set_text(headers, cx));
     }
 
     fn row(title: &'static str, desc: &'static str, control: AnyElement) -> AnyElement {
@@ -796,25 +839,12 @@ impl LlmPage {
                 .gap(px(6.0))
                 .child(text("自定义请求头", 13.0, T1, false))
                 .child(text(
-                    "可选。随每次请求发送的额外 HTTP 请求头；同名时以这里为准",
+                    "可选。随每次请求发送的额外 HTTP 请求头，同名覆盖；单行内多条用分号分隔（值内含分号暂不支持）",
                     11.0,
                     T3,
                     false,
                 ))
-                .child(
-                    div()
-                        .flex_1()
-                        .p(px(8.0))
-                        .rounded(px(R_XS))
-                        .border(px(1.0))
-                        .border_color(rgb(LINE))
-                        .bg(rgb(S1))
-                        .font_family(FONT)
-                        .text_size(px(11.0))
-                        .line_height(px(18.0))
-                        .text_color(rgb(T2))
-                        .child("每行一条，例如：\nX-Trace-Id: namecat"),
-                )
+                .child(self.headers_input.clone())
                 .into_any_element(),
         ]);
         let left = div()
@@ -859,5 +889,29 @@ impl LlmPage {
             .child(notice)
             .child(grid)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_headers_parse_format_roundtrip() {
+        let parsed = parse_headers(
+            " X-Trace-Id : namecat ; X-Url: https://example.test/a:b ; ; # comment ; broken ; : empty-key ",
+        );
+        assert_eq!(
+            parsed,
+            vec![
+                ("X-Trace-Id".to_string(), "namecat".to_string()),
+                ("X-Url".to_string(), "https://example.test/a:b".to_string()),
+            ]
+        );
+        let text = format_headers(&parsed);
+        assert_eq!(text, "X-Trace-Id: namecat; X-Url: https://example.test/a:b");
+        assert_eq!(parse_headers(&text), parsed);
+        assert!(parse_headers("").is_empty());
+        assert!(parse_headers("; ; # only comment").is_empty());
     }
 }

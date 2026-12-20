@@ -117,7 +117,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 读取真实 `llm_provider.json` / 环境变量兜底 / 不显示密钥 | 已完成 | 直接调 `provider::effective_provider_config` |
 | 整理要求读取/重新加载/恢复默认/保存 / 行数 | 已有基础 | `llm_instruction.txt` 真实内容自动换行；「重新加载」重读文件；「恢复默认」经 core `llm::write_instruction(DEFAULT_INSTRUCTION)` 落盘并刷新；「保存要求」把当前内容原子写回并回写状态栏；多行可编辑文本域仍待接（当前只读展示） |
 | 可编辑输入框（名称 / 基础 URL / 模型列表 URL / 手动模型名） | 已完成（输入与生效预览） | 通用 TextInput 支持焦点、光标、选区、Ctrl+A/C/V/X、退格/删除/Home/End 与 IME 标记；改动点亮「有未保存的修改」，右侧生效明细实时跟随名称/URL |
-| 表单交互 / 保存配置 / 测连 / 拉模型 | 已有基础 | API Key masked 输入；保存配置 core save_config + DPAPI，留空沿用。协议/预设/模型选择与手动添加已接 core。UreqTransport（ureq3 纯 Rust 实现 core http::Transport，本机 TcpListener 单测通过）：「测试连接」「获取模型列表」已用 `cx.spawn` + `background_executor().spawn` 在后台线程执行，不阻塞 UI；运行中防重复点击，徽章与左下气泡反映测试中/已连接/连接失败/未就绪，完成经 WeakEntity.update 回主线程写状态/模型/标脏；配置改动会清除过期测连状态。取消请求、整理要求多行编辑仍待补 |
+| 表单交互 / 保存配置 / 测连 / 拉模型 | 已有基础 | API Key masked 输入；保存配置 core save_config + DPAPI，留空沿用。协议/预设/模型选择与手动添加已接 core。自定义请求头改为可编辑 TextInput：`Key: Value`，单行内多条用 `;` 分隔，回读配置时格式化回填，sync_from_inputs 解析进 cfg.headers 随保存/测连/拉模型生效；值内分号与 Python 多行逐行输入不等价（仍待真正多行编辑）。UreqTransport 后台测连/拉模型、徽章与气泡、过期状态清除已接；取消请求、整理要求多行编辑仍待补 |
 | 打开配置目录 | 已完成 | 页头按钮在资源管理器打开 `%APPDATA%\\FileCat` 并写状态栏 |
 
 ## 5. 实机验证记录（2026-12-19）
@@ -138,5 +138,5 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 1. 重命名后端服务层：把 `py_scan/py_plan/py_ops` 的纯编排提炼进新的 Rust crate 或模块，GPUI 异步任务调用。
 2. 重命名工作台完整交互：规则链 + 24 类属性面板 + 预览表（路径框复用 TextInput）。
 3. 提取页清单树/筛选/执行确认/撤销/进度；LLM 配置保存/测连/拉模型与要求写盘。
-4. 独立预设管理页；更多全局快捷键；整理要求多行编辑与自定义请求头；补重命名等点击链路自动化。
+4. 独立预设管理页；更多全局快捷键；整理要求与自定义请求头的真正多行编辑；补重命名等点击链路自动化。
 5. 纯 Rust GitHub Release 发布（标签/说明/上传）与最终验收，移除 Python 运行期依赖（图标/版本资源、优化 exe、`tools/build_gpui_release.ps1`、本地 zip 已完成：dist/gpui/FileCat-3.0.14-gpui-win64.zip 含 FileCat.exe+README.md，解压后实机启动存活）。

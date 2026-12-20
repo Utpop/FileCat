@@ -112,7 +112,7 @@ impl FileCatApp {
                 app.history.reload();
                 app.status = app.history.message.clone().into();
             }
-            Page::Llm => app.llm.reload(),
+            Page::Llm => app.llm.reload(cx),
             _ => {}
         }
         if active == Page::Extract {
@@ -178,6 +178,7 @@ impl FileCatApp {
             &app.llm.models_url_input,
             &app.llm.manual_model_input,
             &app.llm.api_key_input,
+            &app.llm.headers_input,
         ] {
             cx.observe(input, |this: &mut FileCatApp, _, cx| {
                 this.llm.dirty = true;
@@ -215,7 +216,7 @@ impl FileCatApp {
                     self.status = self.history.message.clone().into();
                 }
             }
-            Page::Llm => self.llm.reload(),
+            Page::Llm => self.llm.reload(cx),
             _ => {}
         }
         cx.notify();
