@@ -28,6 +28,7 @@ actions!(
         Paste,
         Cut,
         Copy,
+        EnterSeparator,
         Quit,
     ]
 );
@@ -48,6 +49,7 @@ pub struct TextInput {
     radius: f32,
     masked: bool,
     flex_framed: bool,
+    semicolon_newlines: bool,
 }
 
 impl TextInput {
@@ -75,6 +77,7 @@ impl TextInput {
             radius: R_XS,
             masked: false,
             flex_framed: false,
+            semicolon_newlines: false,
         }
     }
 
@@ -87,6 +90,13 @@ impl TextInput {
     /// 弹性宽度 + 有框皮肤（由外层 flex 分配宽度，用于清单筛选等占满剩余行的输入框）。
     pub fn flexible_framed(mut self) -> Self {
         self.flex_framed = true;
+        self
+    }
+
+    /// 请求头这类「多条键值」单行输入：粘贴多行文本时按行转成 `; `，
+    /// 按回车也插入 `; `，便于从 Python 版的多行格式直接粘贴。
+    pub fn semicolon_newlines(mut self) -> Self {
+        self.semicolon_newlines = true;
         self
     }
 
@@ -205,7 +215,14 @@ impl TextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace("\n", " "), window, cx);
+            let cleaned = normalize_pasted_text(&text, self.semicolon_newlines);
+            self.replace_text_in_range(None, &cleaned, window, cx);
+        }
+    }
+
+    fn enter_separator(&mut self, _: &EnterSeparator, window: &mut Window, cx: &mut Context<Self>) {
+        if self.semicolon_newlines {
+            self.replace_text_in_range(None, "; ", window, cx);
         }
     }
 
@@ -323,6 +340,19 @@ impl TextInput {
             .grapheme_indices(true)
             .find_map(|(idx, _)| (idx > offset).then_some(idx))
             .unwrap_or(self.content.len())
+    }
+}
+
+/// 单行输入框粘贴规整：普通输入把换行变空格；请求头输入保留行界为 `; `。
+pub(crate) fn normalize_pasted_text(text: &str, semicolon_newlines: bool) -> String {
+    if semicolon_newlines {
+        text.replace("\r\n", "; ")
+            .replace('\n', "; ")
+            .replace('\r', "; ")
+    } else {
+        text.replace("\r\n", " ")
+            .replace('\n', " ")
+            .replace('\r', " ")
     }
 }
 
@@ -703,6 +733,7 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::home))
             .on_action(cx.listener(Self::end))
             .on_action(cx.listener(Self::show_character_palette))
+            .on_action(cx.listener(Self::enter_separator))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::copy))
@@ -736,5 +767,21 @@ impl Render for TextInput {
 impl Focusable for TextInput {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_pasted_text;
+
+    #[test]
+    fn pasted_newlines_become_spaces_or_header_separators() {
+        assert_eq!(normalize_pasted_text("a\r\nb\nc", false), "a b c");
+        assert_eq!(
+            normalize_pasted_text("X-Trace-Id: namecat\r\nX-Test: yes", true),
+            "X-Trace-Id: namecat; X-Test: yes"
+        );
+        assert_eq!(normalize_pasted_text("a\nb", true), "a; b");
+        assert_eq!(normalize_pasted_text("single", true), "single");
     }
 }

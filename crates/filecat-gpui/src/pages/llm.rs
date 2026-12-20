@@ -123,6 +123,7 @@ impl LlmPage {
                 30.0,
                 12.0,
             )
+            .semicolon_newlines()
         });
         Self {
             cfg,

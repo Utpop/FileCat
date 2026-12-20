@@ -34,6 +34,7 @@ fn main() {
             KeyBinding::new("ctrl-x", input::Cut, None),
             KeyBinding::new("home", input::Home, None),
             KeyBinding::new("end", input::End, None),
+            KeyBinding::new("enter", input::EnterSeparator, None),
         ]);
         let bounds = Bounds::centered(None, size(px(WIN_W), px(WIN_H)), cx);
         let opened = cx.open_window(
