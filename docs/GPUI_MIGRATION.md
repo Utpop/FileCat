@@ -52,7 +52,7 @@ cargo +nightly build --release -p filecat-gpui     # target/release/FileCat.exe
 powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip（可 -SkipTests）
 ```
 
-排障/截图回归钩子（只读环境变量，正常启动不设置即全部默认）：
+排障/截图回归钩子（只读环境变量，正常启动不设置即全部默认；`FILECAT_GPUI_NO_ACTIVATE=1` 跳过 `cx.activate(true)`，后台回归不抢前台；用户在看直播/共享屏幕期间不得启动任何 GUI 或截图自动化）：
 
 - `FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`：启动直接进入指定页。
 - `FILECAT_GPUI_START_ROOT=<目录>`：预填工作台与提取页根目录；`extract` 启动时立即生成计划。
@@ -69,7 +69,7 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 | 状态栏（左消息 / 右工作台路径） | 已有基础，待补全 | 布局完成；各页操作需逐步回写全局状态文案 |
 | 左下 LLM 气泡 | 已完成（状态接线） | 最高优先显示工作台 LLM 后台精简：运行中蓝点「LLM 精简中…」+ 可在摘要条取消；工作台精简错误（非取消）红点显示原因；其次供应商页测试中/拉取模型→已连接绿点/失败红点并显示 core 返回消息；未测过显示本机配置态；配置/规则变化清除过期结论 |
 | 帮助 / 预设 / 保存预设 / 自定义确认弹层 | 已有基础 | 720 弹层列来源/规则数/名称/说明+操作，**实机消息驱动验证（独立临时数据根）**：加载列表4内置/汇总4·4·0·0；删除确认前不写盘、确认后隐藏3条/gui.json deleted_builtin=["照片序号（四位）"]；恢复内置后[]恢复4条；加载内置后规则链模板{n}/类型筛选图片+视频。点内置铅笔弹编辑名称+说明预填；直接保存生成照片序号（四位）.json 617字节自定义副本；再真实输入名尾`-copy`与说明插入` test`，弹层显示编辑结果（preset-edit-typed.png），保存后新增照片序号（四位）-copy.json 627字节，name/note均为编辑后内容、rules=1（preset-ui-saved-copy/edited-saved.png等）。自定义真实删除已实测：点击-copy自定义行删除图标弹「删除自定义预设」确认，说明JSON移除不可恢复内置；确认前两文件仍在，确认后状态栏已删除-copy、列表仅剩原自定义副本、磁盘仅-copy.json移除、原617字节副本保留（preset-delete-custom-confirm、preset-ui-custom-deleted.png）。顶部「保存为预设」真实点击打开640宽弹层（原440宽 nowrap 说明溢出重叠，已加宽并 PrintWindow 重拍确认说明完整、名称框预填「我的预设」、取消/保存按钮正常，preset-save-current-modal.png，已真实点击保存：弹层关闭，状态栏显示已保存预设及临时 presets\我的预设.json 路径，磁盘新增177字节JSON（name=我的预设、note空、rules=0；preset-save-current-saved.png））。自定义导出、rfd导入/打开目录未逐项真点；仍缺独立大窗/表头列完全一致布局 |
-| Ctrl+1…4 / F5 / Ctrl+Enter 快捷键 | 已有基础 | 根视图持 FocusHandle 并 on_key_down：Ctrl+1..4 切四页（走 goto 含历史/LLM 重载）；工作台 F5 读路径框重扫并按规则重算；Ctrl+Enter 有待执行 ok 时弹重命名确认层。保留 TextInput 自身按键绑定；实际按键链路未自动化实测，其它页专属快捷键/更多动作待补 |
+| Ctrl+1…4 / F5 / Ctrl+Enter 快捷键 | 已有基础 | 根视图持 FocusHandle 并 on_key_down：Ctrl+1..4 切四页（走 goto 含历史/LLM 重载）；工作台 F5 读路径框重扫并按规则重算；Ctrl+Enter 有待执行 ok 时弹重命名确认层。保留 TextInput 自身按键绑定；F5 已后台真键验证夹具新增文件后扫描 5→6（shortcut-f5-rescan.png）；Ctrl+1..4/Ctrl+Enter 未用前台输入实测，其它页专属快捷键/更多动作待补 |
 | 窗口图标 / DPI / 最小尺寸 | 已完成 | 最小 1240×720；Windows 125% 实机渲染通过；build.rs 嵌入仓库 app_icon.ico，优化/调试 exe 版本资源 FileVersion=3.0.14.0 / ProductVersion=3.0.14 / ProductName=FileCat / FileDescription=FileCat 纯 Rust GPUI 桌面端，ExtractAssociatedIcon 可读出 32x32 图标 |
 
 ### 4.2 文件重命名（workspace）

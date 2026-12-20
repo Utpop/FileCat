@@ -50,6 +50,10 @@ fn main() {
             |_window, cx| cx.new(|cx| FileCatApp::new(cx)),
         );
         opened.detach_and_log_err(cx);
-        cx.activate(true);
+        // 正常运行保持与 Python 版一致：启动即激活窗口。
+        // 后台截图/回归钩子可设 FILECAT_GPUI_NO_ACTIVATE=1，只创建不抢前台。
+        if std::env::var_os("FILECAT_GPUI_NO_ACTIVATE").is_none() {
+            cx.activate(true);
+        }
     });
 }
