@@ -29,7 +29,7 @@ pub enum Page {
 
 #[cfg(test)]
 mod tests {
-    use super::llm_refine_status;
+    use super::{Page, RootShortcut, llm_refine_status, root_shortcut};
 
     #[test]
     fn llm_refine_status_distinguishes_success_partial_and_total_failure() {
@@ -44,6 +44,39 @@ mod tests {
         assert_eq!(llm_refine_status(0, 1), "LLM 精简失败：采用 0 项，1 批失败");
         assert!(!llm_refine_status(0, 2).contains("部分完成"));
     }
+
+    #[test]
+    fn root_shortcuts_map_pages_and_gate_page_scoped_commands() {
+        assert_eq!(
+            root_shortcut("1", true, Page::Llm),
+            Some(RootShortcut::Goto(Page::Workspace))
+        );
+        assert_eq!(
+            root_shortcut("2", true, Page::Workspace),
+            Some(RootShortcut::Goto(Page::Extract))
+        );
+        assert_eq!(
+            root_shortcut("3", true, Page::Workspace),
+            Some(RootShortcut::Goto(Page::History))
+        );
+        assert_eq!(
+            root_shortcut("4", true, Page::Workspace),
+            Some(RootShortcut::Goto(Page::Llm))
+        );
+        assert_eq!(
+            root_shortcut("f5", false, Page::Workspace),
+            Some(RootShortcut::RescanWorkspace)
+        );
+        assert_eq!(root_shortcut("f5", false, Page::Extract), None);
+        assert_eq!(root_shortcut("f5", true, Page::Workspace), None);
+        assert_eq!(
+            root_shortcut("enter", true, Page::Workspace),
+            Some(RootShortcut::ConfirmWorkspaceApply)
+        );
+        assert_eq!(root_shortcut("enter", true, Page::Llm), None);
+        assert_eq!(root_shortcut("enter", false, Page::Workspace), None);
+        assert_eq!(root_shortcut("5", true, Page::Workspace), None);
+    }
 }
 
 /// 工作台 LLM 精简完成后的状态栏结论：全部成功 / 部分成功 / 全部批次失败。
@@ -55,6 +88,35 @@ pub fn llm_refine_status(used: usize, failed_batches: usize) -> String {
     } else {
         format!("LLM 精简部分完成：采用 {used} 项，{failed_batches} 批失败")
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RootShortcut {
+    Goto(Page),
+    RescanWorkspace,
+    ConfirmWorkspaceApply,
+}
+
+/// 根视图快捷键语义（与平台按键采集解耦，便于单元测试）。
+pub fn root_shortcut(key: &str, control: bool, active: Page) -> Option<RootShortcut> {
+    if control {
+        if let Some(page) = match key {
+            "1" => Some(Page::Workspace),
+            "2" => Some(Page::Extract),
+            "3" => Some(Page::History),
+            "4" => Some(Page::Llm),
+            _ => None,
+        } {
+            return Some(RootShortcut::Goto(page));
+        }
+        if key == "enter" && active == Page::Workspace {
+            return Some(RootShortcut::ConfirmWorkspaceApply);
+        }
+    }
+    if key == "f5" && !control && active == Page::Workspace {
+        return Some(RootShortcut::RescanWorkspace);
+    }
+    None
 }
 
 impl Page {
@@ -1144,51 +1206,42 @@ impl Render for FileCatApp {
             .on_key_down(cx.listener(
                 |this: &mut FileCatApp, event: &gpui::KeyDownEvent, _window: &mut Window, cx| {
                     let key = event.keystroke.key.as_str();
-                    if event.keystroke.modifiers.control {
-                        let target = match key {
-                            "1" => Some(Page::Workspace),
-                            "2" => Some(Page::Extract),
-                            "3" => Some(Page::History),
-                            "4" => Some(Page::Llm),
-                            _ => None,
-                        };
-                        if let Some(page) = target {
+                    match root_shortcut(key, event.keystroke.modifiers.control, this.active) {
+                        Some(RootShortcut::Goto(page)) => {
                             this.goto(page, cx);
-                            return;
                         }
-                    }
-                    if key == "f5" && this.active == Page::Workspace {
-                        this.workspace.root =
-                            this.workspace.path_input.read(cx).text().trim().to_string();
-                        this.status_path = this.workspace.root.clone().into();
-                        this.workspace.scan();
-                        if !this.workspace.rules.is_empty() {
-                            this.workspace.recompute(cx);
+                        Some(RootShortcut::RescanWorkspace) => {
+                            this.workspace.root =
+                                this.workspace.path_input.read(cx).text().trim().to_string();
+                            this.status_path = this.workspace.root.clone().into();
+                            this.workspace.scan();
+                            if !this.workspace.rules.is_empty() {
+                                this.workspace.recompute(cx);
+                            }
+                            this.status = if this.workspace.root.is_empty() {
+                                "请先选择要处理的文件夹".into()
+                            } else {
+                                format!("已扫描 {} 项", this.workspace.scanned).into()
+                            };
+                            cx.notify();
                         }
-                        this.status = if this.workspace.root.is_empty() {
-                            "请先选择要处理的文件夹".into()
-                        } else {
-                            format!("已扫描 {} 项", this.workspace.scanned).into()
-                        };
-                        cx.notify();
-                    } else if event.keystroke.modifiers.control
-                        && key == "enter"
-                        && this.active == Page::Workspace
-                    {
-                        if let Some(plan) = this.workspace.plan.as_ref() {
-                            let ok = plan
-                                .iter()
-                                .enumerate()
-                                .filter(|(i, p)| {
-                                    p.status == "ok" && !this.workspace.unchecked.contains(i)
-                                })
-                                .count();
-                            let skipped = plan.len().saturating_sub(ok);
-                            if ok > 0 {
-                                this.pending_apply = Some(PendingApply { count: ok, skipped });
-                                cx.notify();
+                        Some(RootShortcut::ConfirmWorkspaceApply) => {
+                            if let Some(plan) = this.workspace.plan.as_ref() {
+                                let ok = plan
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(i, p)| {
+                                        p.status == "ok" && !this.workspace.unchecked.contains(i)
+                                    })
+                                    .count();
+                                let skipped = plan.len().saturating_sub(ok);
+                                if ok > 0 {
+                                    this.pending_apply = Some(PendingApply { count: ok, skipped });
+                                    cx.notify();
+                                }
                             }
                         }
+                        None => {}
                     }
                 },
             ))

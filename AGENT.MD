@@ -52,14 +52,14 @@ src/pages/llm.rs       供应商配置页
 
 ```powershell
 cargo +nightly build -p filecat-gpui     # 开发构建 → target/debug/FileCat.exe
-cargo +nightly test  -p filecat-gpui     # 当前 23 个原生单测/后端集成测试
+cargo +nightly test  -p filecat-gpui     # 当前 24 个原生单测/后端集成测试
 cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 ```
 
 - 根 `rust-toolchain.toml` 已固定 nightly；`cargo +stable fmt --package filecat-gpui` 可用于格式化（nightly 未装 rustfmt）。
-- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **23 passed / 0 failed**（新增 app::llm_refine_status 成功/部分/全失败文案单测；另覆盖已撤销提取空明细、TextInput 水平滚动、历史两类明细、结果列字宽、整理要求拼接、请求头逐行解析、LLM mock/映射/签名、规则高级属性、CSV、真实落盘撤销、ureq、拖放去重）。
+- 最近验证结果：`cargo +nightly build -p filecat-gpui` 成功且无 warning；`cargo +nightly test -p filecat-gpui` **24 passed / 0 failed**（新增 app::root_shortcut 纯映射/作用域/Ctrl+F5不误触单测与 llm_refine_status 三态；另覆盖已撤销提取空明细、TextInput 水平滚动、历史两类明细、结果列字宽、整理要求拼接、请求头逐行解析、LLM mock/映射/签名、规则高级属性、CSV、真实落盘撤销、ureq、拖放去重）。
 - 单测覆盖：重命名 kinds 映射、原生扫描零改动、文本规则算名+真校验、number 编号、真实落盘→撤销日志→core undo 还原、CSV BOM/CRLF/表头/转义；提取默认值、原生扫描/dry-run 零改动、真实执行→日志→undo_path 恢复；历史结果口径优先 exec；ureq Transport 本机 HTTP 请求/响应。
-- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.95MB，最新 SHA-256 FA80138EF0A3E1F8D3F97ED95517A1724B9019B447D7E0113B63C36FD11382D8；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
+- 原生调试 exe `dist/gpui/FileCat-gpui-debug.exe` 与优化 exe `dist/gpui/FileCat-3.0.14-win64-gpui.exe`（`cargo +nightly build --release -p filecat-gpui`，约 18.3MB，实机启动存活）均在忽略目录；`dist/`、`target/`、`_vendor/`、`build/` 等均为忽略生成物。build.rs 用 winresource 嵌入仓库 `assets/app_icon.ico` 与版本资源（FileVersion 3.0.14.0 / ProductVersion 3.0.14 / ProductName FileCat / FileDescription FileCat 纯 Rust GPUI 桌面端），ExtractAssociatedIcon 可读图标。`tools/build_gpui_release.ps1`（可选 -SkipTests）跑测试+release 构建并把 exe 与 `crates/filecat-gpui/README.md` 压成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.95MB，最新 SHA-256 B8FFCD7398E41CE8027C63D9DDC91346D66FD8135EF7FE2ACBA63CE1859559F9；最新优化 exe 已实机启动存活，标题 FileCat 3.0.14、工作集约43.9MB、stderr 无输出；旧 zip 曾解压验证）。R_GPUI 尚未创建纯 Rust GitHub Release，最终验收/发布动作待用户确认；`main` 的 v3.0.14 Release 是旧 Python 打包产物。
 - 截图回归钩子（仅验证用环境变量，正常启动不设置）：`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`、`FILECAT_GPUI_START_ROOT=<目录>`、`FILECAT_GPUI_AUTOSCAN=1`（workspace 启动扫描）、`FILECAT_GPUI_DEMO_RULE=1`（workspace 演示 replace a→A）。提取页以 `extract` 启动且给根时会立即生成计划。
 - 验证口径：后端逻辑有单测才可说“已验证”；UI 只启动冒烟的要明确写“点击链路未自动实测”。不要编造未运行的测试结果。
 
@@ -70,7 +70,7 @@ cargo +nightly run   -p filecat-gpui     # 启动原生窗口
 - 顶栏、四项侧栏导航、状态栏、左下 LLM 气泡（最高优先工作台 LLM 精简运行/错误状态；其次供应商页后台测连/拉取；未测过才显示本机配置态；配置/规则编辑清除过期结论）、帮助按钮已接原生帮助弹层（列数据/日志/预设/LLM要求文件路径与项目主页，知道了关闭）。
 - 已确认弹层：重命名执行确认、执行记录撤销确认、提取覆盖策略的危险操作确认（仅 conflict=overwrite；rename/skip 直接后台执行，对齐 Python）、提取撤销上次确认。确认层为 GPUI 绝对定位遮罩。
 - 内置 TextInput：焦点/光标/选区、鼠标定位、Ctrl+A/C/V/X、退格/删除/Home/End、IME 标记；固定宽度有框皮肤，宽度参数 <=0 时 flex_1（默认无框供外层画框，`flexible_framed()` 保留自身有框皮肤）；`masked()` 只显示与字节等长的 `*`，真实值留内存。
-- 快捷键：TextInput 自身编辑绑定 + 根视图 on_key_down 的 Ctrl+1..4 切页、工作台 F5 重扫/重算、Ctrl+Enter 有待执行 ok 时弹重命名确认。F5 已后台 PostMessage 真键实测：夹具运行中新增 new-after-scan.txt，按键后清单 5→6 项并显示新文件（dist/gpui/shortcut-f5-rescan.png，设置 FILECAT_GPUI_NO_ACTIVATE=1 不激活前台）。Ctrl+1..4/Ctrl+Enter 仅代码审查与构建，后台 PostMessage 的 Ctrl 修饰未生效，未用 SendInput/前台输入注入；其它页专属快捷键未做。拖放：工作台/提取页 on_drop(ExternalPaths)；工作台对齐 Python add_paths（按 normcase 口径去重；≤64 逐项验存在并过滤，>64 首尾各8个采样验存在但保留全部；单个目录→根全扫；多路径/单文件→父目录与所选目录的公共祖先为根，原始路径交 core ScanOptions.selected；跨盘无公共祖先时 strict_selected=true、根取首项父目录），拖入立即原生扫描/按规则重算并写 last_root；提取页运行中拒绝、空闲清旧结果并提示扫描。真实系统多文件拖放 UI 未自动化实测，core selected 过滤/路径去重有单测。加载预设/保存为预设/帮助弹层已实现。
+- 快捷键：TextInput 自身编辑绑定 + 根视图 on_key_down 的 Ctrl+1..4 切页、工作台 F5 重扫/重算、Ctrl+Enter 有待执行 ok 时弹重命名确认。F5 已后台 PostMessage 真键实测：夹具运行中新增 new-after-scan.txt，按键后清单 5→6 项并显示新文件（dist/gpui/shortcut-f5-rescan.png，设置 FILECAT_GPUI_NO_ACTIVATE=1 不激活前台）。Ctrl+1..4/Ctrl+Enter 已抽出纯 root_shortcut(key,control,active) 并被根 on_key_down 直接调用，新增单测覆盖四页映射、工作台作用域及 Ctrl+F5 不误触 F5；真实后台 PostMessage 的 Ctrl 修饰未生效，未用 SendInput/前台输入注入；其它页专属快捷键未做。拖放：工作台/提取页 on_drop(ExternalPaths)；工作台对齐 Python add_paths（按 normcase 口径去重；≤64 逐项验存在并过滤，>64 首尾各8个采样验存在但保留全部；单个目录→根全扫；多路径/单文件→父目录与所选目录的公共祖先为根，原始路径交 core ScanOptions.selected；跨盘无公共祖先时 strict_selected=true、根取首项父目录），拖入立即原生扫描/按规则重算并写 last_root；提取页运行中拒绝、空闲清旧结果并提示扫描。真实系统多文件拖放 UI 未自动化实测，core selected 过滤/路径去重有单测。加载预设/保存为预设/帮助弹层已实现。
 
 ### 文件重命名（workspace）
 
