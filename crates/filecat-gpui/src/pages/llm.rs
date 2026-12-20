@@ -20,6 +20,11 @@ pub fn join_instruction_lines(lines: &[String]) -> String {
     lines.join("\n")
 }
 
+/// 标题未保存提示：配置与整理要求任一有未保存改动都为真。
+pub fn has_unsaved_changes(config_dirty: bool, instruction_dirty: bool) -> bool {
+    config_dirty || instruction_dirty
+}
+
 /// 整理要求按行拆成可见可编辑的单行输入；增删行后保存时用 `\n` 拼回。
 fn build_instruction_lines(cx: &mut Context<FileCatApp>, text: &str) -> Vec<Entity<TextInput>> {
     let mut lines = Vec::new();
@@ -35,7 +40,7 @@ fn build_instruction_lines(cx: &mut Context<FileCatApp>, text: &str) -> Vec<Enti
             )
         });
         cx.observe(&input, |this: &mut FileCatApp, _, cx| {
-            this.llm.dirty = true;
+            this.llm.instruction_dirty = true;
             this.llm.last_test = None;
             cx.notify();
         })
@@ -45,7 +50,7 @@ fn build_instruction_lines(cx: &mut Context<FileCatApp>, text: &str) -> Vec<Enti
     if lines.is_empty() {
         let input = cx.new(|cx| TextInput::new(cx, "", "整理要求（可留空行）", 300.0, 28.0, 12.0));
         cx.observe(&input, |this: &mut FileCatApp, _, cx| {
-            this.llm.dirty = true;
+            this.llm.instruction_dirty = true;
             this.llm.last_test = None;
             cx.notify();
         })
@@ -108,6 +113,8 @@ pub struct LlmPage {
     pub config_saved: bool,
     pub notice_visible: bool,
     pub dirty: bool,
+    /// 整理要求与供应商配置是两份独立落盘文件，保存其中一份不能清掉另一份的未保存提示。
+    pub instruction_dirty: bool,
     pub suppress_dirty_once: bool,
     pub name_input: Entity<TextInput>,
     pub base_url_input: Entity<TextInput>,
@@ -187,6 +194,7 @@ impl LlmPage {
             config_saved,
             notice_visible: true,
             dirty: false,
+            instruction_dirty: false,
             suppress_dirty_once: false,
             name_input,
             base_url_input,
@@ -419,7 +427,7 @@ impl LlmPage {
                                       cx| {
                                     if this.llm.instruction_lines.len() > 1 {
                                         this.llm.instruction_lines.remove(i);
-                                        this.llm.dirty = true;
+                                        this.llm.instruction_dirty = true;
                                         this.llm.last_test = None;
                                         this.status = "已删除整理要求一行（未保存）".into();
                                         cx.notify();
@@ -515,6 +523,7 @@ impl LlmPage {
                                     let lines = build_instruction_lines(cx, &text);
                                     this.llm.instruction = text;
                                     this.llm.instruction_lines = lines;
+                                    this.llm.instruction_dirty = false;
                                     this.status = "已重新加载整理要求".into();
                                     cx.notify();
                                 },
@@ -537,7 +546,7 @@ impl LlmPage {
                         if let Some(input) = fresh.pop() {
                             this.llm.instruction_lines.push(input);
                         }
-                        this.llm.dirty = true;
+                        this.llm.instruction_dirty = true;
                         this.llm.last_test = None;
                         this.status = "已添加整理要求一行（未保存）".into();
                         cx.notify();
@@ -569,6 +578,7 @@ impl LlmPage {
                                             let lines = build_instruction_lines(cx, &text);
                                             this.llm.instruction = text;
                                             this.llm.instruction_lines = lines;
+                                            this.llm.instruction_dirty = false;
                                             this.status = "已恢复默认整理要求".into();
                                         }
                                         Err(err) => {
@@ -596,6 +606,7 @@ impl LlmPage {
                                     ) {
                                         Ok(_) => {
                                             this.llm.instruction = content;
+                                            this.llm.instruction_dirty = false;
                                             this.status = "已保存整理要求".into();
                                         }
                                         Err(err) => {
@@ -619,13 +630,17 @@ impl LlmPage {
             .items_center()
             .justify_end()
             .child(text(
-                if self.dirty {
+                if has_unsaved_changes(self.dirty, self.instruction_dirty) {
                     "有未保存的修改"
                 } else {
                     "与磁盘一致"
                 },
                 11.0,
-                if self.dirty { WARN } else { T3 },
+                if has_unsaved_changes(self.dirty, self.instruction_dirty) {
+                    WARN
+                } else {
+                    T3
+                },
                 false,
             ));
         let actions = [
@@ -1243,5 +1258,17 @@ mod tests {
         assert_eq!(join_instruction_lines(&parts), text);
         assert_eq!(join_instruction_lines(&["单行".to_string()]), "单行");
         assert_eq!(join_instruction_lines(&[]), "");
+    }
+
+    #[test]
+    fn unsaved_indicator_tracks_config_and_instruction_files_independently() {
+        use super::has_unsaved_changes;
+
+        assert!(!has_unsaved_changes(false, false));
+        // 保存整理要求只清 instruction_dirty；供应商配置仍未保存时标题仍须提示。
+        assert!(has_unsaved_changes(true, false));
+        // 保存供应商配置只清 dirty；整理要求仍有未保存改动时标题仍须提示。
+        assert!(has_unsaved_changes(false, true));
+        assert!(has_unsaved_changes(true, true));
     }
 }
