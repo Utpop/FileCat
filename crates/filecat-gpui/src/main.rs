@@ -36,11 +36,11 @@ fn main() {
             KeyBinding::new("end", input::End, None),
             KeyBinding::new("enter", input::EnterSeparator, None),
         ]);
-        let bounds = Bounds::centered(None, size(px(WIN_W), px(WIN_H)), cx);
         // 后台回归：NO_ACTIVATE 创建时不请求焦点，HIDDEN 另外要求创建后不显示窗口。
         // 正常启动不设置这些只读环境变量时，窗口选项与激活行为保持不变。
         let background = std::env::var_os("FILECAT_GPUI_NO_ACTIVATE").is_some();
         let hidden = background && std::env::var_os("FILECAT_GPUI_HIDDEN").is_some();
+        let bounds = Bounds::centered(None, size(px(WIN_W), px(WIN_H)), cx);
         let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
