@@ -721,6 +721,7 @@ impl Render for TextInput {
         div()
             .flex()
             .items_center()
+            .overflow_hidden()
             .h(px(self.height))
             .when(self.width > 0.0, |d| d.w(px(self.width)).flex_none())
             .when(self.width <= 0.0, |d| d.flex_1().min_w(px(0.0)))
