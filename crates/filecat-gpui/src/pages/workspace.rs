@@ -93,6 +93,8 @@ pub fn default_rule(kind: &str) -> Rule {
             .insert("lang".into(), Value::String("zh".into()));
         rule.extras
             .insert("max_len".into(), Value::String("24".into()));
+        rule.extras
+            .insert("style".into(), Value::String("natural".into()));
     }
     rule
 }
@@ -110,11 +112,12 @@ pub fn llm_chain_signature(chain: &[Rule]) -> Option<String> {
                 .to_string()
         };
         parts.push(format!(
-            "{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}",
             rule.id,
             pick("instruction", ""),
             pick("lang", "zh"),
-            pick("max_len", "24")
+            pick("max_len", "24"),
+            pick("style", "natural")
         ));
     }
     if parts.is_empty() {
@@ -184,7 +187,18 @@ mod tests {
             llm.extras.get("max_len").and_then(Value::as_str),
             Some("24")
         );
+        assert_eq!(
+            llm.extras.get("style").and_then(Value::as_str),
+            Some("natural")
+        );
         let first = llm_chain_signature(&[llm.clone()]).expect("enabled llm signature");
+        llm.extras
+            .insert("style".into(), Value::String("concise".into()));
+        assert_ne!(
+            first,
+            llm_chain_signature(&[llm.clone()]).expect("style signature"),
+            "style change must invalidate cached suggestions"
+        );
         llm.extras
             .insert("instruction".into(), Value::String("只留地名".into()));
         let second = llm_chain_signature(&[llm.clone()]).expect("changed signature");
@@ -278,6 +292,7 @@ pub struct WorkspacePage {
     pub rule_selector_input: Entity<TextInput>,
     pub rule_charset_input: Entity<TextInput>,
     pub rule_occurrence_input: Entity<TextInput>,
+    pub rule_style_input: Entity<TextInput>,
     pub presets_open: bool,
     pub plan_overrides: Map<String, Value>,
     pub preset_note: String,
@@ -346,6 +361,9 @@ impl WorkspacePage {
                 .new(|cx| TextInput::new(cx, "", "选择器字符 / 编号锚点", 180.0, 30.0, 12.0)),
             rule_occurrence_input: cx
                 .new(|cx| TextInput::new(cx, "1", "第几次出现，默认 1", 120.0, 30.0, 12.0)),
+            rule_style_input: cx.new(|cx| {
+                TextInput::new(cx, "natural", "natural / concise / …", 160.0, 30.0, 12.0)
+            }),
             presets_open: false,
             plan_overrides: Map::new(),
             preset_note: String::new(),
@@ -962,6 +980,16 @@ impl WorkspacePage {
                                     .child(text("连同分隔符保留（keep_sep，仅 cut）", 12.0, T1, false)),
                             )
                         })
+                        .when(rule.kind == "llm", |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(12.0))
+                                    .child(div().w(px(84.0)).flex_none().child(text("名字风格", 12.0, T2, false)))
+                                    .child(self.rule_style_input.clone()),
+                            )
+                        })
                         .child(text(
                             "已开放全部 24 种规则；LLM 精简的 A/B/C 为要求原文（留空用要求文件）/输出语言/最大长度，点「预览变更」后台请求；作用范围与选择器/锚点/第几次同步生效。",
                             11.0,
@@ -1489,6 +1517,7 @@ impl WorkspacePage {
         let selector = self.rule_selector_input.read(cx).text();
         let charset = self.rule_charset_input.read(cx).text();
         let occurrence = self.rule_occurrence_input.read(cx).text();
+        let style = self.rule_style_input.read(cx).text();
         if let Some(rule) = self.rules.get_mut(idx) {
             let mut changed = rule.a != a || rule.b != b || rule.c != c;
             if matches!(rule.kind.as_str(), "number" | "renumber") {
@@ -1537,7 +1566,12 @@ impl WorkspacePage {
             }
             if changed && TEXT_RULE_KINDS.contains(&rule.kind.as_str()) {
                 if rule.kind == "llm" {
-                    for (key, value) in [("instruction", &a), ("lang", &b), ("max_len", &c)] {
+                    for (key, value) in [
+                        ("instruction", &a),
+                        ("lang", &b),
+                        ("max_len", &c),
+                        ("style", &style),
+                    ] {
                         rule.extras
                             .insert(key.to_string(), Value::String(value.clone()));
                     }
@@ -1588,7 +1622,7 @@ impl WorkspacePage {
     }
 
     fn sync_rule_fields(&mut self, cx: &mut Context<FileCatApp>) {
-        let (a, b, c, step, scope, reverse, selector, charset, occurrence) = self
+        let (a, b, c, step, scope, reverse, selector, charset, occurrence, style) = self
             .selected_rule
             .and_then(|i| self.rules.get(i))
             .map(|r| {
@@ -1619,6 +1653,7 @@ impl WorkspacePage {
                     r.selector.clone(),
                     r.charset.clone(),
                     r.occurrence.max(1).to_string(),
+                    extra("style", "natural"),
                 )
             })
             .unwrap_or_default();
@@ -1640,6 +1675,8 @@ impl WorkspacePage {
             .update(cx, |input, cx| input.set_text(charset, cx));
         self.rule_occurrence_input
             .update(cx, |input, cx| input.set_text(occurrence, cx));
+        self.rule_style_input
+            .update(cx, |input, cx| input.set_text(style, cx));
     }
 
     pub fn remove_rule(&mut self, i: usize, cx: &mut Context<FileCatApp>) {
