@@ -40,6 +40,53 @@ fn common_ancestor(parts: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
     }
 }
 
+/// 与 Python `engine_adapter.new_rule` 对齐的默认参数：含各 kind 的 a/b/c 默认、
+/// 编号 extras 以及「默认不作用于扩展名」开关。
+pub fn default_rule(kind: &str) -> Rule {
+    let (a, b, c) = match kind {
+        "cut" => ("keep", "-", "after"),
+        "ext_fix" => ("keep", "", ""),
+        "insert" => ("suffix", "", "补充"),
+        "number" => ("1", "", "prefix"),
+        "renumber" => ("1", "4", ""),
+        "template" => ("{n}", "", ""),
+        "case" => ("lower", "", ""),
+        "zhconv" => ("s2t", "", ""),
+        "pad_numbers" => ("3", "", ""),
+        "hash" => ("md5", "8", "suffix"),
+        "move" => ("1", "2", "1"),
+        "randomize" => ("8", "", "prefix"),
+        "date_insert" => ("yyyy-mm-dd", "", "suffix"),
+        "slug" => ("_", "", ""),
+        "extension" => (".txt", "", ""),
+        "collapse" => (" ", "", ""),
+        _ => ("", "", ""),
+    };
+    let mut rule = rules::make_rule(kind, a, b, c);
+    if matches!(kind, "number" | "renumber") {
+        rule.extras.insert("step".into(), Value::String("1".into()));
+        rule.extras.insert(
+            "scope".into(),
+            Value::String(
+                if kind == "renumber" {
+                    "folder"
+                } else {
+                    "global"
+                }
+                .into(),
+            ),
+        );
+        rule.extras
+            .insert("reverse".into(), Value::String(String::new()));
+    }
+    // KIND_FLAGS 中不支持 skip_ext 的 kind：template/llm/extension/renumber/ext_fix。
+    rule.skip_ext = !matches!(
+        kind,
+        "template" | "llm" | "extension" | "renumber" | "ext_fix"
+    );
+    rule
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,6 +108,36 @@ mod tests {
         mixed.retain(|p| p.exists());
         assert_eq!(mixed, vec![file]);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn default_rules_match_python_parameters_and_skip_ext() {
+        let number = default_rule("number");
+        assert_eq!(
+            (number.a.as_str(), number.b.as_str(), number.c.as_str()),
+            ("1", "", "prefix")
+        );
+        assert_eq!(number.extras.get("step").and_then(Value::as_str), Some("1"));
+        assert_eq!(
+            number.extras.get("scope").and_then(Value::as_str),
+            Some("global")
+        );
+        assert!(number.skip_ext);
+        let renumber = default_rule("renumber");
+        assert_eq!((renumber.a.as_str(), renumber.b.as_str()), ("1", "4"));
+        assert_eq!(
+            renumber.extras.get("scope").and_then(Value::as_str),
+            Some("folder")
+        );
+        assert!(!renumber.skip_ext);
+        let template = default_rule("template");
+        assert_eq!(template.a, "{n}");
+        assert!(!template.skip_ext);
+        assert!(default_rule("replace").skip_ext);
+        assert!(!default_rule("extension").skip_ext);
+        assert_eq!(default_rule("extension").a, ".txt");
+        assert_eq!(default_rule("randomize").a, "8");
+        assert_eq!(default_rule("date_insert").c, "suffix");
     }
 }
 
@@ -94,7 +171,7 @@ fn drop_items_exist(items: &[std::path::PathBuf]) -> bool {
 }
 
 /// 原生属性面板已开放的规则（a/b/c 三个字段即可配置；编号/模板已接纯 Rust NameCtx）。
-pub const TEXT_RULE_KINDS: [&str; 19] = [
+pub const TEXT_RULE_KINDS: [&str; 23] = [
     "replace",
     "delete",
     "remove_chars",
@@ -114,6 +191,10 @@ pub const TEXT_RULE_KINDS: [&str; 19] = [
     "translit",
     "ext_fix",
     "pad_numbers",
+    "renumber",
+    "randomize",
+    "date_insert",
+    "extension",
 ];
 
 pub struct WorkspacePage {
@@ -375,9 +456,7 @@ impl WorkspacePage {
                              _window: &mut Window,
                              cx| {
                                 let idx = this.workspace.rules.len();
-                                this.workspace
-                                    .rules
-                                    .push(rules::make_rule("replace", "", "", ""));
+                                this.workspace.rules.push(default_rule("replace"));
                                 this.workspace.selected_rule = Some(idx);
                                 this.workspace
                                     .rule_a_input
@@ -607,16 +686,7 @@ impl WorkspacePage {
                                     let Some(old) = this.workspace.rules.get(i) else { return; };
                                     let pos = TEXT_RULE_KINDS.iter().position(|k| *k == old.kind).unwrap_or(0);
                                     let next = TEXT_RULE_KINDS[(pos + 1) % TEXT_RULE_KINDS.len()];
-                                    let fresh = match next {
-                                        "number" => rules::make_rule(next, "1", "2", "prefix"),
-                                        "template" => rules::make_rule(next, "{n:02}_{name}", "", ""),
-                                        "insert" => rules::make_rule(next, "prefix", "", "新"),
-                                        "cut" => rules::make_rule(next, "keep", "-", "after"),
-                                        "hash" => rules::make_rule(next, "sha256", "8", "suffix"),
-                                        "move" => rules::make_rule(next, "1", "1", "1"),
-                                        "slug" => rules::make_rule(next, "_", "", ""),
-                                        _ => rules::make_rule(next, "", "", ""),
-                                    };
+                                    let fresh = default_rule(next);
                                     let (a, b, c) = (fresh.a.clone(), fresh.b.clone(), fresh.c.clone());
                                     this.workspace.rules[i] = fresh;
                                     this.workspace.plan = None;
@@ -643,6 +713,10 @@ impl WorkspacePage {
                                         "collapse" => "要合并的字符",
                                         "zhconv" => "s2t / t2s",
                                         "number" => "起始值",
+                                        "renumber" => "起始值",
+                                        "randomize" => "随机串长度",
+                                        "date_insert" => "日期风格",
+                                        "extension" => "新扩展名",
                                         "template" => "模板原文",
                                         "insert" => "位置 prefix/…",
                                         "cut" => "keep / remove",
@@ -664,8 +738,11 @@ impl WorkspacePage {
                                 .gap(px(12.0))
                                 .child(div().w(px(84.0)).flex_none().child(text(
                                     match rule.kind.as_str() {
-                                        "filename_clean" | "template" => "（不使用）",
+                                        "filename_clean" | "template" | "date_insert" => "（不使用）",
                                         "number" => "补零宽度",
+                                        "renumber" => "补零宽度",
+                                        "randomize" => "字符集（默认0-9a-z）",
+                                        "extension" => "remove/lower/upper",
                                         "insert" => "锚点字符",
                                         "cut" => "分隔符",
                                         "hash" => "取前 N 位",
@@ -690,6 +767,8 @@ impl WorkspacePage {
                                         "cut" => "after / before",
                                         "hash" => "prefix / suffix",
                                         "move" => "插到第几位",
+                                        "randomize" | "date_insert" => "位置 prefix/suffix",
+                                        "extension" | "renumber" => "（不使用）",
                                         _ => "参数 C（不使用）",
                                     },
                                     12.0,
@@ -725,7 +804,7 @@ impl WorkspacePage {
                             )
                         })
                         .child(text(
-                            "点上方类型可切换已开放的 19 种规则；编号规则的步长/范围(global/folder/kind/folder_kind)/倒序(1或0)见下方扩展项；改完点「预览变更」。",
+                            "点上方类型可切换已开放的 23 种规则（未开放 LLM 精简）；编号规则的步长/范围(global/folder/kind/folder_kind)/倒序(1或0)见下方扩展项；改完点「预览变更」。",
                             11.0,
                             T3,
                             false,
@@ -1351,6 +1430,7 @@ impl WorkspacePage {
         copy.selector = r.selector.clone();
         copy.occurrence = r.occurrence;
         copy.charset = r.charset.clone();
+        copy.skip_ext = r.skip_ext;
         self.rules.insert(i + 1, copy);
         self.selected_rule = Some(i + 1);
         self.plan = None;

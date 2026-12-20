@@ -129,7 +129,10 @@ impl FileCatApp {
         if active == Page::Workspace
             && std::env::var("FILECAT_GPUI_DEMO_RULE").is_ok_and(|v| v == "1")
         {
-            let rule = namecat_core::rules::make_rule("replace", "a", "A", "");
+            let rule = crate::pages::workspace::default_rule("replace");
+            let mut rule = rule;
+            rule.a = "a".into();
+            rule.b = "A".into();
             app.workspace
                 .rule_a_input
                 .update(cx, |input, cx| input.set_text("a", cx));

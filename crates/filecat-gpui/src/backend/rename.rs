@@ -539,6 +539,60 @@ mod tests {
             "number extras step=2, global scope, reverse=1 must take effect"
         );
         assert!(stepped.iter().all(|p| p.status == "ok"));
+        let extension_plan = compute_plan(
+            &scan.items,
+            &[crate::pages::workspace::default_rule("extension")],
+        );
+        let mut ext_names: Vec<String> =
+            extension_plan.iter().map(|p| p.new_name.clone()).collect();
+        ext_names.sort();
+        assert_eq!(
+            ext_names,
+            vec!["IMG_0001.txt".to_string(), "IMG_0002.txt".to_string()]
+        );
+        assert!(extension_plan.iter().all(|p| p.status == "ok"));
+        let renumber_plan = compute_plan(
+            &scan.items,
+            &[crate::pages::workspace::default_rule("renumber")],
+        );
+        let mut renumbered: Vec<String> =
+            renumber_plan.iter().map(|p| p.new_name.clone()).collect();
+        renumbered.sort();
+        assert_eq!(
+            renumbered,
+            vec!["0001.jpg".to_string(), "0002.jpg".to_string()]
+        );
+        assert!(renumber_plan.iter().all(|p| p.status == "ok"));
+        let random_rule = crate::pages::workspace::default_rule("randomize");
+        let random_plan = compute_plan(&scan.items, &[random_rule.clone()]);
+        assert!(
+            random_plan
+                .iter()
+                .zip(names.iter())
+                .all(|(p, old)| p.new_name != *old && p.status == "ok")
+        );
+        let random_again = compute_plan(&scan.items, &[random_rule]);
+        assert_eq!(
+            random_plan
+                .iter()
+                .map(|p| p.new_name.clone())
+                .collect::<Vec<_>>(),
+            random_again
+                .iter()
+                .map(|p| p.new_name.clone())
+                .collect::<Vec<_>>(),
+            "same path and default rule should generate deterministic random chunk"
+        );
+        let date_plan = compute_plan(
+            &scan.items,
+            &[crate::pages::workspace::default_rule("date_insert")],
+        );
+        assert!(date_plan.iter().zip(names.iter()).all(|(p, old)| {
+            p.status == "ok"
+                && p.new_name.len() > old.len()
+                && p.new_name.contains('-')
+                && p.new_name.ends_with(".jpg")
+        }));
         let mut overrides = serde_json::Map::new();
         overrides.insert("width".into(), json!(4));
         overrides.insert("start".into(), json!(1));
