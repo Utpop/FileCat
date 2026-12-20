@@ -280,6 +280,16 @@ impl FileCatApp {
                 this.llm.dirty = true;
                 this.llm.last_test = None;
                 if this.llm.probing || this.llm.fetching {
+                    if this.llm.probing {
+                        this.llm
+                            .probe_cancel
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    if this.llm.fetching {
+                        this.llm
+                            .fetch_cancel
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                     this.llm.probe_generation = this.llm.probe_generation.wrapping_add(1);
                     this.llm.fetch_generation = this.llm.fetch_generation.wrapping_add(1);
                     this.llm.probing = false;

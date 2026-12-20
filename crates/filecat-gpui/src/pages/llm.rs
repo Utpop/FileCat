@@ -1,6 +1,8 @@
 //! 供应商配置页（纯 Rust GPUI）：直接读取 `namecat-core` 的供应商配置与整理要求文件。
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Entity, SharedString, Window, div, px, rgb};
@@ -118,6 +120,8 @@ pub struct LlmPage {
     pub fetching: bool,
     pub probe_generation: u64,
     pub fetch_generation: u64,
+    pub probe_cancel: Arc<AtomicBool>,
+    pub fetch_cancel: Arc<AtomicBool>,
 }
 
 impl LlmPage {
@@ -195,6 +199,8 @@ impl LlmPage {
             fetching: false,
             probe_generation: 0,
             fetch_generation: 0,
+            probe_cancel: Arc::new(AtomicBool::new(false)),
+            fetch_cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -840,6 +846,8 @@ impl LlmPage {
                                 this.llm.probe_generation =
                                     this.llm.probe_generation.wrapping_add(1);
                                 let generation = this.llm.probe_generation;
+                                let cancel = Arc::new(AtomicBool::new(false));
+                                this.llm.probe_cancel = cancel.clone();
                                 this.llm.probing = true;
                                 this.status = "正在后台测试连接…".into();
                                 cx.notify();
@@ -847,9 +855,14 @@ impl LlmPage {
                                     let result = cx
                                         .background_executor()
                                         .spawn(async move {
+                                            let guarded =
+                                                crate::backend::llm_transport::CancellableTransport {
+                                                    inner: crate::backend::llm_transport::UreqTransport,
+                                                    cancel,
+                                                };
                                             provider::test_connection(
                                                 &cfg,
-                                                &crate::backend::llm_transport::UreqTransport,
+                                                &guarded,
                                             )
                                         })
                                         .await;
@@ -883,6 +896,7 @@ impl LlmPage {
                              _window: &mut Window,
                              cx| {
                                 if this.llm.probing {
+                                    this.llm.probe_cancel.store(true, Ordering::Relaxed);
                                     this.llm.probe_generation =
                                         this.llm.probe_generation.wrapping_add(1);
                                     this.llm.probing = false;
@@ -1002,6 +1016,8 @@ impl LlmPage {
                                 this.llm.fetch_generation =
                                     this.llm.fetch_generation.wrapping_add(1);
                                 let generation = this.llm.fetch_generation;
+                                let cancel = Arc::new(AtomicBool::new(false));
+                                this.llm.fetch_cancel = cancel.clone();
                                 this.llm.fetching = true;
                                 this.status = "正在后台获取模型列表…".into();
                                 cx.notify();
@@ -1009,9 +1025,14 @@ impl LlmPage {
                                     let (models, err) = cx
                                         .background_executor()
                                         .spawn(async move {
+                                            let guarded =
+                                                crate::backend::llm_transport::CancellableTransport {
+                                                    inner: crate::backend::llm_transport::UreqTransport,
+                                                    cancel,
+                                                };
                                             provider::list_models(
                                                 &cfg,
-                                                &crate::backend::llm_transport::UreqTransport,
+                                                &guarded,
                                             )
                                         })
                                         .await;
@@ -1058,6 +1079,7 @@ impl LlmPage {
                              _window: &mut Window,
                              cx| {
                                 if this.llm.fetching {
+                                    this.llm.fetch_cancel.store(true, Ordering::Relaxed);
                                     this.llm.fetch_generation =
                                         this.llm.fetch_generation.wrapping_add(1);
                                     this.llm.fetching = false;
