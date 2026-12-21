@@ -1045,6 +1045,7 @@ pub struct WorkspacePage {
     pub picker_scroll: ScrollHandle,
     pub presets_scroll: ScrollHandle,
     pub advanced_open: bool,
+    pub advanced_at: Point<Pixels>,
     pub advanced_filter: AdvancedScanFilter,
     pub adv_only_input: Entity<TextInput>,
     pub adv_exclude_input: Entity<TextInput>,
@@ -1114,6 +1115,7 @@ impl WorkspacePage {
             picker_scroll: ScrollHandle::new(),
             presets_scroll: ScrollHandle::new(),
             advanced_open: false,
+            advanced_at: gpui::point(px(0.0), px(0.0)),
             advanced_filter: AdvancedScanFilter::default(),
             adv_only_input: cx
                 .new(|cx| TextInput::new(cx, "", "例如 IMG_ 或 2024", 300.0, 30.0, 12.0)),
@@ -1350,11 +1352,13 @@ impl WorkspacePage {
             .cursor_pointer()
             .hover(|s| s.opacity(0.75))
             .on_click(cx.listener(
-                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                |this: &mut FileCatApp, event: &gpui::ClickEvent, _window: &mut Window, cx| {
                     if this.workspace.advanced_open {
                         this.workspace.discard_advanced_drafts(cx);
                     } else {
-                        this.workspace.open_advanced(cx);
+                        let p = event.position();
+                        this.workspace
+                            .open_advanced(gpui::point(p.x - px(24.0), p.y + px(18.0)), cx);
                     }
                     cx.notify();
                 },
@@ -3068,8 +3072,9 @@ impl WorkspacePage {
         self.adv_verify_draft = f.verify_content;
     }
 
-    fn open_advanced(&mut self, cx: &mut Context<FileCatApp>) {
+    fn open_advanced(&mut self, at: Point<Pixels>, cx: &mut Context<FileCatApp>) {
         self.advanced_open = true;
+        self.advanced_at = at;
         self.fill_advanced_inputs(cx);
     }
 
@@ -3081,9 +3086,6 @@ impl WorkspacePage {
     fn advanced_panel(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
         div()
             .id("ws-advanced-popup")
-            .absolute()
-            .top(px(94.0))
-            .right(px(24.0))
             .w(px(560.0))
             .flex()
             .flex_col()
@@ -4244,14 +4246,17 @@ impl WorkspacePage {
         } else if let Some(open) = self.open_choice {
             self.choice_overlay(open, cx)
         } else if self.advanced_open {
-            gpui::deferred(self.advanced_panel(cx))
-                .with_priority(15)
-                .into_any_element()
+            gpui::deferred(
+                gpui::anchored()
+                    .position(self.advanced_at)
+                    .child(self.advanced_panel(cx)),
+            )
+            .with_priority(15)
+            .into_any_element()
         } else {
             div().into_any_element()
         };
-        div()
-            .relative()
+        let page = div()
             .size_full()
             .flex()
             .flex_col()
@@ -4330,8 +4335,19 @@ impl WorkspacePage {
             .child(self.toolbar(cx))
             .child(self.rules(cx))
             .child(self.preview(cx))
-            .child(self.summary(cx))
-            .child(overlay)
+            .child(self.summary(cx));
+        div()
+            .relative()
+            .size_full()
+            .child(page)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .child(overlay),
+            )
             .into_any_element()
     }
 }

@@ -174,3 +174,13 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 - 规则属性标题区类型控件改品牌胶囊样式（BRAND_SOFT底、BRAND_OFF边框、BRAND文字、铅笔+arrdown图标），文案「更改类型 + 当前类型」，点击逻辑不变打开24种选择器。
 - 高级筛选popup padding16→14、gap10→8更紧凑；渲染改用deferred(priority15)确保位于叠层。固定窗口关/开逐像素比对x=350列仅底部内容区域变化，卡片/预览几何位置一致，截图 layout-closed.png/layout-open-before-fix.png及tight-advanced.png。
 - 复测 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。最终release：dist/FileCat.exe 20,042,240B SHA-256 `0ED75B3D257CDB9D8A0AF0AE36B2D366EC023BB617806B4F9EED5B0BF98B2FFF`；zip 8,408,307B SHA-256 `56DA8C6C6393B36EEF17356F0358B17EAF6CD9E1E2DB3A118A5F343FB5337D70`。
+## 12. 更正：高级筛选影响布局的真正根因与最终验证（2026-12-21）
+
+- 复核像素发现第11节“位置未变化”的判断有误（只在x=350检查且把底部差异当内容）。实际workspace根同时是flex列与overlay父节点，overlay即使absolute/deferred仍会进入该flex布局计算，开高级筛选使预览内区高度增加15px。改为独立`page` flex列，外层relative仅放普通page与absolute全尺寸overlay层；高级面板不再absolute定位，而是在deferred(anchored.position(点击坐标下方))中作为浮层内容绘制，完全不参与page布局。
+- 最终验证：同一次启动、同窗口1875×1055、同一规则，开前/开后截图isolated-closed.png / isolated-open.png。逐像素扫描x=300、350、400、500、700，所有行差异均为0；x=1100差异只在浮层覆盖范围。预览、规则、摘要位置完全一致。高级筛选位置跟随点击控件下方窗口坐标，不影响任何页面布局。
+- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,046,848B SHA-256 `23A00559A03C7C7C71EAF9A88E7BE97D9DE1D5D3F54C1C0D223DCC569FBCAB29`；zip 8,409,273B SHA-256 `503AF01913A58B2315370F08326E8942802053601DD9282539543EFCE2B4A6A8`。
+## 12. 更正：高级筛选影响布局的真正根因与最终验证（2026-12-21）
+
+- 复核像素发现第11节“位置未变化”的判断有误（只在x=350检查且把底部差异当内容）。实际workspace根同时是flex列与overlay父节点，overlay即使absolute/deferred仍会进入该flex布局计算，开高级筛选使预览内区高度增加15px。改为独立`page` flex列，外层relative仅放普通page与absolute全尺寸overlay层；高级面板不再absolute定位，而是在deferred(anchored.position(点击坐标下方))中作为浮层内容绘制，完全不参与page布局。
+- 最终验证：同一次启动、同窗口1875×1055、同一规则，开前/开后截图isolated-closed.png / isolated-open.png。逐像素扫描x=300、350、400、500、700，所有行差异均为0；x=1100差异只在浮层覆盖范围。预览、规则、摘要位置完全一致。高级筛选位置跟随点击控件下方窗口坐标，不影响任何页面布局。
+- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,046,848B SHA-256 `23A00559A03C7C7C71EAF9A88E7BE97D9DE1D5D3F54C1C0D223DCC569FBCAB29`；zip 8,409,273B SHA-256 `503AF01913A58B2315370F08326E8942802053601DD9282539543EFCE2B4A6A8`。
