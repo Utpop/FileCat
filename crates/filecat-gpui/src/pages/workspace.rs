@@ -301,6 +301,80 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn rule_picker_lists_every_registered_kind_once_including_all_24_labels() {
+        let mut listed: Vec<&str> = RULE_PICKER_GROUPS
+            .iter()
+            .flat_map(|(_, kinds)| kinds.iter().copied())
+            .collect();
+        assert_eq!(listed.len(), 24, "选择器必须列出全部 24 种规则");
+        listed.sort_unstable();
+        listed.dedup();
+        assert_eq!(listed.len(), 24, "选择器不能重复或漏列规则");
+        let mut expected: Vec<&str> = rules::RULE_KINDS.iter().map(|k| k.id).collect();
+        expected.sort_unstable();
+        assert_eq!(listed, expected, "选择器分组必须与核心规则注册表一致");
+        for kind in &listed {
+            assert!(
+                rules::rule_kind_text(kind).is_some(),
+                "{kind} 应有中文显示名"
+            );
+        }
+    }
+
+    #[test]
+    fn rule_picker_adds_any_kind_and_replaces_selected_without_touching_others() {
+        let mut chain: Vec<Rule> = Vec::new();
+        let mut selected = None;
+        assert!(apply_rule_pick(
+            &mut chain,
+            &mut selected,
+            RulePickerMode::Add,
+            "regex"
+        ));
+        assert_eq!(selected, Some(0));
+        assert_eq!(chain.len(), 1);
+        assert_eq!(chain[0].kind, "regex");
+
+        assert!(apply_rule_pick(
+            &mut chain,
+            &mut selected,
+            RulePickerMode::Add,
+            "number"
+        ));
+        assert_eq!(selected, Some(1));
+        assert_eq!(chain.len(), 2);
+        assert_eq!(chain[1].kind, "number");
+        let untouched_id = chain[0].id.clone();
+
+        assert!(apply_rule_pick(
+            &mut chain,
+            &mut selected,
+            RulePickerMode::Replace(0),
+            "llm"
+        ));
+        assert_eq!(selected, Some(0));
+        assert_eq!(chain.len(), 2, "替换类型不能增删规则数量");
+        assert_eq!(chain[0].kind, "llm");
+        assert_ne!(chain[0].id, untouched_id);
+        assert_eq!(chain[1].kind, "number", "未选中的规则必须保持原样");
+
+        assert!(!apply_rule_pick(
+            &mut chain,
+            &mut selected,
+            RulePickerMode::Replace(99),
+            "trim"
+        ));
+        assert!(!apply_rule_pick(
+            &mut chain,
+            &mut selected,
+            RulePickerMode::Add,
+            "not_a_rule"
+        ));
+        assert_eq!(chain.len(), 2);
+        assert_eq!(selected, Some(0));
+    }
 }
 
 /// 拖入路径按 Python `os.path.normcase` 口径去重（Windows 下大小写与分隔符归一）。
@@ -360,6 +434,72 @@ pub const TEXT_RULE_KINDS: [&str; 24] = [
     "llm",
 ];
 
+/// 「添加规则」选择器的分组；覆盖核心注册表的全部 24 种规则，每组内顺序即展示顺序。
+pub const RULE_PICKER_GROUPS: [(&str, &[&str]); 6] = [
+    (
+        "增删与替换",
+        &["insert", "delete", "remove_chars", "replace", "regex"],
+    ),
+    ("切取", &["cut"]),
+    (
+        "修饰与规范化",
+        &[
+            "case",
+            "trim",
+            "collapse",
+            "slug",
+            "translit",
+            "zhconv",
+            "filename_clean",
+            "move",
+            "pad_numbers",
+        ],
+    ),
+    (
+        "编号、随机与日期",
+        &["number", "renumber", "randomize", "date_insert"],
+    ),
+    (
+        "模板、哈希与扩展名",
+        &["template", "hash", "ext_fix", "extension"],
+    ),
+    ("智能", &["llm"]),
+];
+
+/// 规则选择器的用途：新增一条规则，或替换当前选中规则的类型（参数重置为该类型默认值）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RulePickerMode {
+    Add,
+    Replace(usize),
+}
+
+/// 应用一次规则类型选择；未知类型或失效的替换索引不修改规则链。
+pub fn apply_rule_pick(
+    rules: &mut Vec<Rule>,
+    selected: &mut Option<usize>,
+    mode: RulePickerMode,
+    kind: &str,
+) -> bool {
+    if rules::rule_kind_text(kind).is_none() {
+        return false;
+    }
+    match mode {
+        RulePickerMode::Add => {
+            let idx = rules.len();
+            rules.push(default_rule(kind));
+            *selected = Some(idx);
+        }
+        RulePickerMode::Replace(idx) => {
+            let Some(slot) = rules.get_mut(idx) else {
+                return false;
+            };
+            *slot = default_rule(kind);
+            *selected = Some(idx);
+        }
+    }
+    true
+}
+
 pub struct WorkspacePage {
     pub root: String,
     pub path_input: Entity<TextInput>,
@@ -371,6 +511,7 @@ pub struct WorkspacePage {
     pub scan_result: Option<ScanResult>,
     pub rules: Vec<Rule>,
     pub selected_rule: Option<usize>,
+    pub rule_picker: Option<RulePickerMode>,
     pub plan: Option<Vec<PlannedItem>>,
     pub unchecked: std::collections::HashSet<usize>,
     pub drop_selected: Option<Vec<String>>,
@@ -422,6 +563,7 @@ impl WorkspacePage {
             scan_result: None,
             rules: Vec::new(),
             selected_rule: None,
+            rule_picker: None,
             plan: None,
             unchecked: std::collections::HashSet::new(),
             drop_selected: None,
@@ -667,11 +809,7 @@ impl WorkspacePage {
                              _: &gpui::ClickEvent,
                              _window: &mut Window,
                              cx| {
-                                let idx = this.workspace.rules.len();
-                                this.workspace.rules.push(default_rule("replace"));
-                                this.workspace.selected_rule = Some(idx);
-                                this.workspace.sync_rule_fields(cx);
-                                this.workspace.plan = None;
+                                this.workspace.rule_picker = Some(RulePickerMode::Add);
                                 cx.notify();
                             },
                         )),
@@ -876,13 +1014,8 @@ impl WorkspacePage {
                             .on_click(cx.listener(
                                 |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                                     let Some(i) = this.workspace.selected_rule else { return; };
-                                    let Some(old) = this.workspace.rules.get(i) else { return; };
-                                    let pos = TEXT_RULE_KINDS.iter().position(|k| *k == old.kind).unwrap_or(0);
-                                    let next = TEXT_RULE_KINDS[(pos + 1) % TEXT_RULE_KINDS.len()];
-                                    let fresh = default_rule(next);
-                                    this.workspace.rules[i] = fresh;
-                                    this.workspace.plan = None;
-                                    this.workspace.sync_rule_fields(cx);
+                                    this.workspace.rule_picker =
+                                        Some(RulePickerMode::Replace(i));
                                     cx.notify();
                                 },
                             )),
@@ -1926,6 +2059,7 @@ impl WorkspacePage {
             _ => self.only_idx,
         };
         self.presets_open = false;
+        self.rule_picker = None;
         self.sync_rule_fields(cx);
         if !self.rules.is_empty() {
             self.refresh_plan(cx);
@@ -1964,7 +2098,228 @@ impl WorkspacePage {
             "扫描 → 编排规则链 → 预览校验 → 执行落盘，全程可撤销",
             [load.into_any_element(), save.into_any_element()],
         );
-        let overlay: AnyElement = if self.save_preset_open {
+        let overlay: AnyElement = if let Some(picker_mode) = self.rule_picker {
+            let title = match picker_mode {
+                RulePickerMode::Add => "添加规则",
+                RulePickerMode::Replace(_) => "更改规则类型",
+            };
+            let subtitle = match picker_mode {
+                RulePickerMode::Add => "选择要加入规则链的类型；新规则会追加到末尾并自动选中。",
+                RulePickerMode::Replace(_) => "选择新类型会重置该条规则的参数，其他规则保持不变。",
+            };
+            let current_kind = match picker_mode {
+                RulePickerMode::Replace(idx) => self.rules.get(idx).map(|r| r.kind.as_str()),
+                RulePickerMode::Add => None,
+            };
+            div()
+                .id("ws-rule-picker-overlay")
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000055))
+                .occlude()
+                .px(px(12.0))
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(1120.0))
+                        .max_h(px(650.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.0))
+                        .p(px(18.0))
+                        .rounded(px(8.0))
+                        .bg(rgb(WHITE))
+                        .border(px(1.0))
+                        .border_color(rgb(LINE))
+                        .shadow_lg()
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(text(title, 16.0, T1, true))
+                                .child(badge("24 种规则", Tone::Muted))
+                                .when_some(current_kind, |d, kind| {
+                                    d.child(text(
+                                        format!(
+                                            "当前：{}",
+                                            rules::rule_kind_text(kind).unwrap_or(kind)
+                                        ),
+                                        11.0,
+                                        T3,
+                                        false,
+                                    ))
+                                }),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .child(text(subtitle, 12.0, T2, false)),
+                        )
+                        .child(
+                            div()
+                                .id("ws-rule-picker-list")
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .overflow_y_scroll()
+                                .flex()
+                                .flex_col()
+                                .gap(px(8.0))
+                                .pr(px(4.0))
+                                .children(RULE_PICKER_GROUPS.iter().map(
+                                    |(group_name, kinds)| {
+                                        div()
+                                            .flex_none()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(5.0))
+                                            .child(text(*group_name, 11.0, T3, true))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_wrap()
+                                                    .gap(px(6.0))
+                                                    .children(kinds.iter().map(|kind| {
+                                                        let label = rules::rule_kind_text(kind)
+                                                            .unwrap_or(kind);
+                                                        let hint = rules::rule_note(kind)
+                                                            .filter(|note| !note.is_empty())
+                                                            .unwrap_or("按规则属性配置参数");
+                                                        let active = current_kind
+                                                            .is_some_and(|current| current == *kind);
+                                                        div()
+                                                            .id(SharedString::from(format!(
+                                                                "ws-rule-pick-{kind}"
+                                                            )))
+                                                            .w(px(204.0))
+                                                            .h(px(48.0))
+                                                            .flex_none()
+                                                            .flex()
+                                                            .flex_col()
+                                                            .justify_center()
+                                                            .gap(px(2.0))
+                                                            .px(px(10.0))
+                                                            .rounded(px(R_SM))
+                                                            .border(px(1.0))
+                                                            .border_color(rgb(if active {
+                                                                BRAND
+                                                            } else {
+                                                                LINE
+                                                            }))
+                                                            .bg(rgb(if active {
+                                                                BRAND_SOFT
+                                                            } else {
+                                                                WHITE
+                                                            }))
+                                                            .cursor_pointer()
+                                                            .hover(|s| {
+                                                                s.bg(rgb(BRAND_SOFT_HI))
+                                                                    .border_color(rgb(BRAND))
+                                                            })
+                                                            .on_click(cx.listener(
+                                                                move |this: &mut FileCatApp,
+                                                                      _: &gpui::ClickEvent,
+                                                                      _window: &mut Window,
+                                                                      cx| {
+                                                                    let Some(mode) = this
+                                                                        .workspace
+                                                                        .rule_picker
+                                                                        .take()
+                                                                    else {
+                                                                        return;
+                                                                    };
+                                                                    let picked = apply_rule_pick(
+                                                                        &mut this.workspace.rules,
+                                                                        &mut this.workspace.selected_rule,
+                                                                        mode,
+                                                                        kind,
+                                                                    );
+                                                                    if picked {
+                                                                        this.workspace.plan = None;
+                                                                        this.workspace
+                                                                            .sync_rule_fields(cx);
+                                                                        let label =
+                                                                            rules::rule_kind_text(
+                                                                                kind,
+                                                                            )
+                                                                            .unwrap_or(kind);
+                                                                        this.status = match mode {
+                                                                            RulePickerMode::Add => format!(
+                                                                                "已添加规则：{label}"
+                                                                            ),
+                                                                            RulePickerMode::Replace(_) => format!(
+                                                                                "已切换规则类型：{label}（参数已重置）"
+                                                                            ),
+                                                                        }
+                                                                        .into();
+                                                                    }
+                                                                    cx.notify();
+                                                                },
+                                                            ))
+                                                            .child(text(
+                                                                label,
+                                                                12.0,
+                                                                if active { BRAND } else { T1 },
+                                                                active,
+                                                            ))
+                                                            .child(
+                                                                div()
+                                                                    .w_full()
+                                                                    .min_w(px(0.0))
+                                                                    .overflow_hidden()
+                                                                    .whitespace_nowrap()
+                                                                    .text_ellipsis()
+                                                                    .font_family(FONT)
+                                                                    .text_size(px(10.0))
+                                                                    .text_color(rgb(T3))
+                                                                    .child(hint),
+                                                            )
+                                                    }))
+                                            )
+                                    },
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(text(
+                                    "参数在选中规则的右侧「规则属性」中填写；预览后才会落盘。",
+                                    11.0,
+                                    T3,
+                                    false,
+                                ))
+                                .child(div().flex_1())
+                                .child(
+                                    button(
+                                        "ws-rule-picker-cancel",
+                                        "取消",
+                                        ButtonKind::Normal,
+                                        None,
+                                        false,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this: &mut FileCatApp,
+                                         _: &gpui::ClickEvent,
+                                         _window: &mut Window,
+                                         cx| {
+                                            this.workspace.rule_picker = None;
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                        ),
+                )
+                .into_any_element()
+        } else if self.save_preset_open {
             let name_input = self.preset_name_input.clone();
             div()
                 .id("ws-save-preset-overlay")

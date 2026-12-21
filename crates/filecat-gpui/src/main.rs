@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! FileCat 纯 Rust 桌面入口（GPUI）。
 //!
 //! 二进制只链接 Rust：`namecat-core`（重命名）、`namecat-extract-core`（提取）

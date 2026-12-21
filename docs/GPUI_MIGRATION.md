@@ -135,10 +135,15 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 - 追加提取真实执行→日志→undo_path 后端测试后为 **9 passed / 0 failed**。
 - 实机截图存于忽略目录 `dist/gpui/`（workspace.png / extract-scan.png / history.png / llm.png），不入库。
 
-## 6. 后续顺序建议
+## 6. 早期后续顺序建议（历史，均已被后续实现取代）
 
 1. 重命名后端服务层：把 `py_scan/py_plan/py_ops` 的纯编排提炼进新的 Rust crate 或模块，GPUI 异步任务调用。
 2. 重命名工作台完整交互：规则链 + 24 类属性面板 + 预览表（路径框复用 TextInput）。
 3. 提取页清单树/筛选/执行确认/撤销/进度；LLM 配置保存/测连/拉模型与要求写盘。
 4. 独立预设大窗/表头列最终对齐；更多全局快捷键；连续多行文本域体验细节；补重命名等点击链路自动化。
 5. 纯 Rust GitHub Release 发布（标签/说明/上传）与最终验收，移除 Python 运行期依赖（图标/版本资源、优化 exe、`tools/build_gpui_release.ps1`、本地 zip 已完成：dist/gpui/FileCat-3.0.14-gpui-win64.zip 含 FileCat.exe+README.md，解压后实机启动存活）。
+
+## 7. 交付后用户反馈修复（2026-12-21）
+
+- **添加规则只有文本替换**：根因是旧按钮直接 `push(default_rule("replace"))`，类型下拉也只在子集里循环。现 `RulePickerMode::{Add,Replace}` + `RULE_PICKER_GROUPS` 展示核心 `RULE_KINDS` 全 24 种；`apply_rule_pick` 统一处理追加/替换/越界与未知类型。真实离屏验证：添加正则替换、改类型为 LLM 成功且规则条数不变；截图 `dist/gpui/rule-picker-modal-release.png`、`rule-picker-added-regex.png`、`rule-picker-replace-modal.png`、`rule-picker-replaced-llm.png`。单测 `rule_picker_lists_every_registered_kind_once_including_all_24_labels` 与 `rule_picker_adds_any_kind_and_replaces_selected_without_touching_others` 通过。
+- **启动弹出 CMD 窗口**：根因是入口未声明 Windows GUI 子系统。现 release 构建由 `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` 生成 PE Subsystem=2。重新运行 `tools/build_gpui_release.ps1 -SkipTests`，最终 `dist/FileCat.exe` 19,851,776字节，SHA-256 `E5103612E54F6E83EA6DEA628A15F729983FD862812F5F4CE7E4596F1392EAFA`；zip 8,346,672字节，SHA-256 `784C83C7ABFDCA8D8D58F770ED63C69874222275F99385056A900E6A5EC9C186`。最终 release 离屏启动并点开选择器成功。`cargo +nightly test --workspace` 192 passed / 0 failed（filecat-gpui 31）。

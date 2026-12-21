@@ -48,7 +48,7 @@ src/pages/
 
 ```powershell
 cargo +nightly test --workspace             # 纯 Rust 工作区全部测试
-cargo +nightly test -p filecat-gpui         # 原生应用单测/后端集成测试（当前 29）
+cargo +nightly test -p filecat-gpui         # 原生应用单测/后端集成测试（当前 31）
 cargo +nightly build -p filecat-gpui        # target/debug/FileCat.exe
 cargo +nightly build --release -p filecat-gpui
 powershell -File tools/build_gpui_release.ps1            # 测试+release+zip
@@ -56,14 +56,15 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 ```
 
 - 格式化：`cargo +stable fmt --package filecat-gpui`（nightly 未装 rustfmt）。nightly 未装 clippy，`cargo clippy` 不可用。
-- 最新验证（Python/PyO3 资产移除后的全新 `cargo clean` 重建）：`cargo +nightly test --workspace` 全部通过，**filecat-gpui 29 passed / 0 failed**，其余 core 测试与 doctest 全部通过，共 190 passed；编译无 warning。
-- 最新纯 Rust 交付包：`dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.95 MB，SHA-256 `94085C8646216405930AC492969D77E84DFB7B041EAB67A333BADB1DEE12948B`）。`dist/gpui/FileCat-3.0.14-win64-gpui.exe` 为优化单文件副本；zip 只含 `FileCat.exe`（19,801,088字节）与 `README.md`（2020字节），无 Python/PySide/PyO3。
+- 最新验证（用户反馈修复后）：`cargo +nightly test --workspace` 全部通过，**filecat-gpui 31 passed / 0 failed**，其余 core 测试与 doctest 全部通过，共 192 passed；编译无 warning。
+- 最新纯 Rust 交付包：`dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.96 MB / 8,346,672字节，SHA-256 `784C83C7ABFDCA8D8D58F770ED63C69874222275F99385056A900E6A5EC9C186`）。`dist/FileCat.exe` 与 `dist/gpui/FileCat-3.0.14-win64-gpui.exe` 为同一份优化单文件（19,851,776字节，SHA-256 `E5103612E54F6E83EA6DEA628A15F729983FD862812F5F4CE7E4596F1392EAFA`）；PE32+ Subsystem=2（Windows GUI，无控制台窗口）。zip 只含 `FileCat.exe` 与该版 `README.md`，无 Python/PySide/PyO3。
 
 ## 4. 已验证能力（详细证据见 `docs/GPUI_MIGRATION.md`）
 
 ### 文件重命名
 
 - 扫描目录/路径拖入、可编辑路径、类型/递归/隐藏/高级筛选；24 种规则与参数；高级 selector/charset/occurrence、编号步长/范围/倒序、skip_ext/keep_sep；A 输入占位提示按规则类型同步。
+- **规则类型选择器（用户反馈修复）**：点「添加规则」不再直接塞入默认「文本替换」，而是打开模态选择器，按 6 组展示核心注册表的全部 24 种规则（增删与替换/切取/修饰与规范化/编号随机日期/模板哈希扩展名/智能）；默认窗口可一次看全，最小窗口可滚动。真实离屏点击「添加规则」→选「正则替换」：规则链1条且右侧显示正则替换参数，状态栏「已添加规则：正则替换」。点右侧规则类型下拉不再循环，打开同一选择器并高亮当前类型；实点「LLM 智能精简」：规则仍1条、类型/参数切换为 LLM，状态栏「已切换规则类型：LLM 智能精简（参数已重置）」。新增单测校验24种无重无漏、Add/Replace/未知/越界语义。
 - 预设：加载内置/自定义、保存当前、编辑名称说明/内置另存、删除/隐藏二次确认、坏 JSON 行与数量汇总、恢复内置、导出与导入真实 rfd 对话框往返、打开预设目录。
 - 预览原生算名/校验/状态/摘要；行勾选真实可点，摘要与执行按勾选排除；未勾选 ok 不落盘。
 - **真实 GUI/磁盘验证**：规则 a→z 预览/确认/落盘/撤销；模板 `{n}` 预览5项，取消首行勾选后 Ctrl+Enter 确认仅重命名4项；原 cover.jpg 保留，其余落地为 2.jpg/3.txt/4.jpg/5.mp4，生成日志1504B。
@@ -92,6 +93,7 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 
 - 快捷键：Ctrl+1…4切四页、工作台 F5重扫、工作台 Ctrl+Enter 有可执行项时打开确认层。F5/四页 Ctrl/确认层均已真正后台按键验证；Ctrl 注入仅线程本地 `AttachThreadInput+SetKeyboardState`，从未用全局 `SendInput`/`keybd_event`。
 - `FILECAT_GPUI_NO_ACTIVATE=1`：`WindowOptions.focus=false` 且跳过 `cx.activate(true)`；另加 `FILECAT_GPUI_HIDDEN=1`：`show=false`。仅后台回归。隐藏窗口自身 PrintWindow 为黑图。
+- **启动不再弹 CMD（用户反馈修复）**：`main.rs` 增加 `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`；优化 release 交付 EXE PE32+ Subsystem=2（GUI），不分配控制台。debug 构建仍保留控制台供排障/测试。
 - `tools/gpui_background.ps1`：隐藏控制台启动 → 按 PID 取最大主窗 → 设置 `WS_EX_NOACTIVATE(0x08000000)` → `SetWindowPos` 到 `(12000,12000)`（SWP flags 0x15，不激活）→ `ShowWindow(4)` → `PrintWindow` 内存截图 / `PostMessage`。实测前景不变、完全离屏；仅测试用，临时进程/mock 必须清理。
 - 前台操作与真实 rfd 对话框获用户授权：Win32 子控件方式操作原生 Save As/Open（Edit id1001/1148，Button id1 BM_CLICK），已验证工作台 CSV、提取 CSV、自定义预设导出/导入。
 
