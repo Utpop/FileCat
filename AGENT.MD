@@ -108,7 +108,7 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 3. 真实 IME 组字、系统多文件拖放未做完整人工验证；Explorer 外链按钮（打开配置/日志/预设目录）未逐一点击验收。
 4. 真实外部 API 仅实测 DeepSeek Chat 的测连与一次精简；其它真实供应商、Responses/Anthropic 外部端点未连。单个在途 ureq 请求仍不可网络层中断。
 5. 用户 2026-12-21 授权：迁移验收通过后删除本地与远端 `R_GPUI` Python/PySide6/PyO3 资产。已清理本地工作树的旧 Python 资产与本地忽略构建物，并将删除提交推送到 origin/R_GPUI；Git 历史仍保留旧提交，`main` 未改动。
-6. GitHub Release 未在本轮之前明确授权；不要擅自改 `main`/强制推送/改写历史。若发布需核对 `gh auth` 与用户授权。
+6. 用户已明确授权：GitHub 默认分支改为 `R_GPUI`，发布 4.0.0 Release 并重写 README。2026-12-21 已通过 GitHub API 验证：`default_branch=R_GPUI`；Release `v4.0.0` 已发布、非 draft/非 prerelease，tag 指向 `84869b6ec2eaadaeb9b84d73a6d5ed29b9da4d77`，页面 https://github.com/Utpop/FileCat/releases/tag/v4.0.0 ，资产 `FileCat-4.0.0-gpui-win64.zip`（8,437,788B，sha256 DBC2EA97…7690D）与 `FileCat.exe`（20,141,056B，sha256 BF59B285…E6BEAB）digest 与本地一致。仍不要强制推送或改写历史；`main` 分支内容未改，仅仓库默认分支切换为 `R_GPUI`。
 
 ## 6. 工程约定与安全
 

@@ -221,3 +221,9 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 - 规则属性总高240→252px。最大常规内容：5行=4×30+24 flags+4×10 gap=184px；新增视口约187px，随机化/哈希/切取/插入/移动等全部完整显示，不留仅几像素的假滚动条；真正超过（编号位置锚点前后会多一行）才显示真实滚动条。
 - 属性滚动内容加 `pr(10px)` 独立滚动条槽；可见轨道位于8px overlay右缘，输入/下拉右缘统一左缩10px，不与滚动条重叠。
 - 离屏实测 rules-uniform-randomize.png（随机化5行全显、无滚动条、右侧留槽）与 rules-uniform-replace.png（文本替换左侧空白与随机化一致）。35应用测试通过无warning。最终exe 20,141,056B SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`；zip 8,437,788B SHA-256 `DBC2EA97094545885032D565E40E57A94BE7F17109B0F1759B61744EB107690D`。因用户正运行旧exe，新版交付于dist/FileCat-4.0.0.exe与versioned副本/zip。
+## 19. 正式发布 4.0.0 与默认分支切换（2026-12-21）
+
+- 用户授权后通过 `gh api -X PATCH repos/Utpop/FileCat -f default_branch=R_GPUI` 切换，复核 API `default_branch=R_GPUI`、`permissions.admin=true`。`main` 分支内容未改写；GitHub 仓库主页 README 来自 R_GPUI。
+- 根 `README.md` 与 `crates/filecat-gpui/README.md` 重写：项目定位、下载运行、四页功能、24规则、下拉/滚动条/属性布局、数据与DPAPI、构建、验证范围；重跑打包让 zip 内嵌新版 crate README（1959B）。提交 `84869b6` 已推送，本地与origin/R_GPUI一致。
+- `gh release create v4.0.0 ... --target R_GPUI --latest` 成功。GitHub API 复核：tag `v4.0.0` release name `FileCat 4.0.0 —— 纯 Rust GPUI 原生版`，published_at `2026-12-21T06:02:35Z`，draft=false，prerelease=false；tag object commit `84869b6ec2eaadaeb9b84d73a6d5ed29b9da4d77`。
+- 资产：`FileCat-4.0.0-gpui-win64.zip` 8,437,788B digest sha256:dbc2ea97094545885032d565e40e57a94be7f17109b0f1759b61744eb107690d；`FileCat.exe` 20,141,056B digest sha256:bf59b285bf5a5f5feca72d978cab5bb1d97922bf61aa1b661d9b0e1ca7e6beab；均与本地最终文件及Release notes一致。
