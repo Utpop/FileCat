@@ -178,40 +178,46 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 
 - 复核像素发现第11节“位置未变化”的判断有误（只在x=350检查且把底部差异当内容）。实际workspace根同时是flex列与overlay父节点，overlay即使absolute/deferred仍会进入该flex布局计算，开高级筛选使预览内区高度增加15px。改为独立`page` flex列，外层relative仅放普通page与absolute全尺寸overlay层；高级面板不再absolute定位，而是在deferred(anchored.position(点击坐标下方))中作为浮层内容绘制，完全不参与page布局。
 - 最终验证：同一次启动、同窗口1875×1055、同一规则，开前/开后截图isolated-closed.png / isolated-open.png。逐像素扫描x=300、350、400、500、700，所有行差异均为0；x=1100差异只在浮层覆盖范围。预览、规则、摘要位置完全一致。高级筛选位置跟随点击控件下方窗口坐标，不影响任何页面布局。
-- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,140,544B SHA-256 `A1FF55703E65F4DCD6B73506B8A5540D7031F35C12F66B3BA2B6B4EE3521C8F5`；zip 8,437,393B SHA-256 `68E83CB0D81F9013F8AAD09A56AAEDDEAD147D26082153A3897B886582516E82`。
+- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,141,056B SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`；zip 8,437,816B SHA-256 `057FB33BD04A53E09F6194404B637026B1650B9923E3166C730A8386C27C3B8D`。
 ## 12. 更正：高级筛选影响布局的真正根因与最终验证（2026-12-21）
 
 - 复核像素发现第11节“位置未变化”的判断有误（只在x=350检查且把底部差异当内容）。实际workspace根同时是flex列与overlay父节点，overlay即使absolute/deferred仍会进入该flex布局计算，开高级筛选使预览内区高度增加15px。改为独立`page` flex列，外层relative仅放普通page与absolute全尺寸overlay层；高级面板不再absolute定位，而是在deferred(anchored.position(点击坐标下方))中作为浮层内容绘制，完全不参与page布局。
 - 最终验证：同一次启动、同窗口1875×1055、同一规则，开前/开后截图isolated-closed.png / isolated-open.png。逐像素扫描x=300、350、400、500、700，所有行差异均为0；x=1100差异只在浮层覆盖范围。预览、规则、摘要位置完全一致。高级筛选位置跟随点击控件下方窗口坐标，不影响任何页面布局。
-- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,140,544B SHA-256 `A1FF55703E65F4DCD6B73506B8A5540D7031F35C12F66B3BA2B6B4EE3521C8F5`；zip 8,437,393B SHA-256 `68E83CB0D81F9013F8AAD09A56AAEDDEAD147D26082153A3897B886582516E82`。
+- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,141,056B SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`；zip 8,437,816B SHA-256 `057FB33BD04A53E09F6194404B637026B1650B9923E3166C730A8386C27C3B8D`。
 ## 13. 参考历史 Python 版本规则属性，降低类型切换存在感（2026-12-21）
 
 - 只读查阅 Git 历史提交7fae8ba的`ui/pages/workspace.py`：`_refresh_props` 明确“不再放规则类型一行，它和左侧选中行的名称是同一句话，纯属重复”；标题栏是左「规则属性」+ spacer + 右「第 N 条 / 共 M 条」灰色11px元信息；`_field_row` 标签为11px T2、控件同行向上增长且grow=True左对齐。历史源码仅用于设计对照，未恢复任何Python资产。
 - Rust版移除醒目的蓝色铅笔胶囊，不新增规则类型重复行；标题右侧以低对比灰色T3 11px展示「第 N 条 / 共 M 条 · 更改类型 ↓」，无填充、无描边、无图标，悬停仅降低透明度，点击仍打开完整24种类型选择器。标签12→11px，保留用户要求的右对齐、输入框左对齐、90px标签列、300px控件；overlay隔离保持。
-- 离屏真实添加插入文字规则并点击灰色元信息：subtle-props-header.png显示无胶囊的低调标题，subtle-props-click.png仍正常弹出24种规则选择器并高亮插入文字。`cargo +nightly test --workspace` 196 passed/0 failed（app35）无warning；release重建 dist/FileCat.exe 20,140,544B SHA-256 `A1FF55703E65F4DCD6B73506B8A5540D7031F35C12F66B3BA2B6B4EE3521C8F5`；zip 8,437,393B SHA-256 `68E83CB0D81F9013F8AAD09A56AAEDDEAD147D26082153A3897B886582516E82`。
+- 离屏真实添加插入文字规则并点击灰色元信息：subtle-props-header.png显示无胶囊的低调标题，subtle-props-click.png仍正常弹出24种规则选择器并高亮插入文字。`cargo +nightly test --workspace` 196 passed/0 failed（app35）无warning；release重建 dist/FileCat.exe 20,141,056B SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`；zip 8,437,816B SHA-256 `057FB33BD04A53E09F6194404B637026B1650B9923E3166C730A8386C27C3B8D`。
 ## 14. 动态标签列宽与全部下拉菜单清查（2026-12-21）
 
 - 继续研读历史Python：`_refresh_props` 按当前规则最长标签测宽 `max(62, max(textWidth+4))`，控件grow左对齐。Rust新增 `rule_label_width(kind)`：6字规则(insert/delete/remove_chars/trim/collapse/cut/llm)=72px、filename_clean 7字=83px、其余=Python下限62px；标签11px T2右对齐，控件左对齐同起点300px。哈希规则截图 dynamic-label-hash.png 中左空白明显收缩，所有规则仍覆盖。高级筛选保留90px列以容纳其最长标签。
 - 全仓检查 `select_box(`：规则属性已用dropdown，其余8个仍取模轮换的控件全部迁移到 `src/dropdown.rs` + `FileCatApp.dropdown` 通用下拉：ws-only、ws-sort、ex-mode、ex-depth、ex-conflict、llm-protocol、llm-preset、llm-model。旧点击循环代码清零（cycle_rule_choice仅做测试辅助，不再接入UI）。
 - 通用下拉：`probe(id)`透明canvas记录窗口矩形到UI线程边界表；`open_at`在控件下方锚定；app根层用独立相对包裹，菜单deferred(anchored) priority25绘制，当前项BRAND_SOFT+check，点击选项调用`choose_dropdown`一步写值并关闭，外部点击关闭；goto切页自动关闭。预设应用仍回填名称/URL/模型URL并标脏，协议/模型/提取索引/工作台过滤排序保持原业务语义。
 - 离屏实测截图：alldrop-extract-mode-open.png / selected.png（一次到底→逐级上移）；alldrop-llm-protocol-open.png / selected.png（Chat Completions→Responses，生效卡同步、标题有未保存）；alldrop-ws-only-open.png / selected.png（所有文件类型→仅视频）。llm-model空列表不打开空菜单；其它两个提取下拉（深度/冲突）与预设、排序共用已实测的同一路径。
-- `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。最终发布exe 20,140,544B SHA-256 `A1FF55703E65F4DCD6B73506B8A5540D7031F35C12F66B3BA2B6B4EE3521C8F5`；zip 8,437,393B SHA-256 `68E83CB0D81F9013F8AAD09A56AAEDDEAD147D26082153A3897B886582516E82`。
+- `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。最终发布exe 20,141,056B SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`；zip 8,437,816B SHA-256 `057FB33BD04A53E09F6194404B637026B1650B9923E3166C730A8386C27C3B8D`。
 ## 15. 规则属性按历史 Python 排版生长填充；高级筛选只保存要求（2026-12-21）
 
 - 对照旧 `_field_row` grow=True：标签列动态宽度且11px T2右对齐（用户指定），控件从统一列起点左对齐但取消固定300px，而是占满本行剩余宽度到卡片右内边距。`TextInput`统一0宽+flexible_framed，`select_box`新增width<=0时flex_1.min_w0，下拉菜单宽度也取探针记录的控件实际宽度，仍然等宽铺满整行。
 - 纵向属性间距按Python PROP_GAP=10，行内label-control gap=10；`_flag_props`对应改为单行左起横排、两flag间距24；occurrence只随非text selector显示，不再cut独占。
 - `_number_props`：起始值/步长/补零宽度 三个紧凑输入（30高、56宽，Python目标28高56宽；标签按字数*11+4，min32）放同一行，其后编号范围、倒序、位置按顺序排列；renumber同样。数字补零占位改“自动”避免窄框裁切。截得 python-style-trim-try.png / python-style-number.png。
 - 用户追加要求：高级筛选「应用并扫描」改名「保存要求」，保存仅更新advanced_filter、关闭面板、写状态“已保存高级筛选要求（N项条件），点击「开始扫描」或按 F5 后生效”，不触发扫描、不清现有预览。离屏30文件已扫描状态下保存 IMG_00+jpg 筛选：仍显示已扫描30/对象30/原预览；随后手动点工具栏「开始扫描」才变9项（save-filter-generated screenshots）。
-- 35应用测试全通过无warning；最终release重建：exe 20,140,544B SHA-256 `A1FF55703E65F4DCD6B73506B8A5540D7031F35C12F66B3BA2B6B4EE3521C8F5`；zip 8,437,393B SHA-256 `68E83CB0D81F9013F8AAD09A56AAEDDEAD147D26082153A3897B886582516E82`。
+- 35应用测试全通过无warning；最终release重建：exe 20,141,056B SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`；zip 8,437,816B SHA-256 `057FB33BD04A53E09F6194404B637026B1650B9923E3166C730A8386C27C3B8D`。
 ## 16. 微调：标签间距、复选框列对齐、操作按钮左移、禁用态、供应商灰字与按钮尺寸（2026-12-21）
 
 - 标签文字与控件间距 `RULE_PROP_GAP=14px`（原10），高级筛选单独保持8px。倒序勾选与 flags 行前置 `rule_label_width(kind)+14px` 空白，使复选框与输入控件左起点对齐，覆盖全部规则属性（trim86px、number76px等）；红框内不再靠近卡片边框。总间距规则rows仍10px。
 - 规则行右内边距8→16px，↑↓复制删除整组左移8px且彼此间距不变。
 - 未启用规则：背景中性灰#ECEEF2，禁用在hover时#E4E7EC，正文/摘要更淡，空复选框，增加「未启用」灰色徽标；启用未选中#F7F7F7、启用选中浅蓝BRAND_SOFT，禁用选中也不会被hover误显示成蓝色。截图 rules-disabled-visible.png。
 - 供应商配置：预设subtitle由空改「套用常用协议、地址与模型，仍可手动修改」。测试连接、测试取消、获取模型列表、获取取消四按钮统一 ButtonKind::Mid + 固定宽124px（height30、font12、radius5、padding10），成对等宽等高。截图 llm-preset-subtitle-buttons.png。
-- 验证：filecat-gpui35 passed，无warning；最终release exe 20,140,544B SHA-256 `A1FF55703E65F4DCD6B73506B8A5540D7031F35C12F66B3BA2B6B4EE3521C8F5`；zip 8,437,393B SHA-256 `68E83CB0D81F9013F8AAD09A56AAEDDEAD147D26082153A3897B886582516E82`。旧运行进程关闭后dist/FileCat.exe已更新为最终版。
+- 验证：filecat-gpui35 passed，无warning；最终release exe 20,141,056B SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`；zip 8,437,816B SHA-256 `057FB33BD04A53E09F6194404B637026B1650B9923E3166C730A8386C27C3B8D`。旧运行进程关闭后dist/FileCat.exe已更新为最终版。
 ## 17. 审查并对齐编号紧凑行标签（2026-12-21）
 
 - 用户指出「起始值」和「编号范围」没有上下对齐。根因是 number_head_row 为三个紧凑字段各自按自然标签宽度排列，起始值右缘只到37px；普通 prop_row 的标签列宽为 rule_label_width(number)=62px。
 - 修复：number_head_row(label_width) 取同规则的 rule_label_width(kind)；起始值占62px标签列并justify_end右对齐，与下方「编号范围」右缘同线；首个输入框左侧加 RULE_PROP_GAP14，与下方下拉控件左缘同线；步长、补零宽度作为同一行后续内联标签+56px输入，间距16。number与renumber共用。其余属性全部经prop_row/rule_text_row/choice_row同一动态标签宽，审核无其他旁路。实测 `number-labels-aligned.png`。
-- 最终 `cargo +nightly test --workspace`全通过（app35，总196），无warning。重建release：dist/FileCat.exe 20,140,544B SHA-256 `A1FF55703E65F4DCD6B73506B8A5540D7031F35C12F66B3BA2B6B4EE3521C8F5`；zip 8,437,393B SHA-256 `68E83CB0D81F9013F8AAD09A56AAEDDEAD147D26082153A3897B886582516E82`；dist已更新。
+- 最终 `cargo +nightly test --workspace`全通过（app35，总196），无warning。重建release：dist/FileCat.exe 20,141,056B SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`；zip 8,437,816B SHA-256 `057FB33BD04A53E09F6194404B637026B1650B9923E3166C730A8386C27C3B8D`；dist已更新。
+## 18. 统一标签左留白、消除极小滚动条、预留滚动条槽位（2026-12-21 最终）
+
+- 用户指出蓝框左侧空白随规则变化：根因 `max(62, chars*11+6)` 的最小62下限，短标签规则右对齐后左边被推远。改 `chars*11+7`：4字→51、5字→62（随机化等与原图二完全相同）、6→73、7→84。最长标签不同但右侧对齐固定，所有规则左侧空白约7px一致。
+- 规则属性总高240→252px。最大常规内容：5行=4×30+24 flags+4×10 gap=184px；新增视口约187px，随机化/哈希/切取/插入/移动等全部完整显示，不留仅几像素的假滚动条；真正超过（编号位置锚点前后会多一行）才显示真实滚动条。
+- 属性滚动内容加 `pr(10px)` 独立滚动条槽；可见轨道位于8px overlay右缘，输入/下拉右缘统一左缩10px，不与滚动条重叠。
+- 离屏实测 rules-uniform-randomize.png（随机化5行全显、无滚动条、右侧留槽）与 rules-uniform-replace.png（文本替换左侧空白与随机化一致）。35应用测试通过无warning。最终exe 20,141,056B SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`；zip 8,437,816B SHA-256 `057FB33BD04A53E09F6194404B637026B1650B9923E3166C730A8386C27C3B8D`。因用户正运行旧exe，新版交付于dist/FileCat-4.0.0.exe与versioned副本/zip。

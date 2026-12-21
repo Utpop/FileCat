@@ -460,12 +460,14 @@ mod tests {
     fn only_relevant_attributes_are_shown_and_old_raw_footer_is_gone() {
         assert_eq!(rule_label_width("hash"), 62.0);
         assert_eq!(RULE_PROP_GAP, 14.0);
-        assert_eq!(rule_label_width("replace"), 62.0);
-        assert_eq!(rule_label_width("filename_clean"), 83.0);
-        assert_eq!(rule_label_width("llm"), 72.0);
-        assert_eq!(rule_label_width("delete"), 72.0);
+        assert_eq!(rule_label_width("replace"), 51.0);
+        assert_eq!(rule_label_width("randomize"), 62.0);
+        assert_eq!(rule_label_width("number"), 51.0);
+        assert_eq!(rule_label_width("filename_clean"), 84.0);
+        assert_eq!(rule_label_width("llm"), 73.0);
+        assert_eq!(rule_label_width("delete"), 73.0);
         for kind in TEXT_RULE_KINDS {
-            assert!(rule_label_width(kind) >= 62.0);
+            assert!(rule_label_width(kind) >= 51.0);
         }
         assert!(!supports_scope("extension"));
         assert!(!supports_scope("ext_fix"));
@@ -820,15 +822,18 @@ pub const RULE_CONTROL_WIDTH: f32 = 300.0;
 /// 标签文字右缘与控件左缘之间的留白（比上一版10px略宽）。
 pub const RULE_PROP_GAP: f32 = 14.0;
 
-/// 仿旧版 Python 规则属性：标签列宽随当前规则最长标签收缩（最小 62px），
-/// 使用 11px 字号估算中文宽度并留 6px 余量；文字右对齐、控件左对齐。
+/// 标签列宽只由当前规则最长标签决定：字数×11px + 固定 7px 余量。
+/// 因此不同规则标签左缘留白一致，不会因旧的 62px 下限让短标签规则多出一截空白；
+/// 文字右对齐、控件左对齐。
 pub fn rule_label_width(kind: &str) -> f32 {
     let chars = match kind {
         "insert" | "delete" | "remove_chars" | "trim" | "collapse" | "cut" | "llm" => 6,
         "filename_clean" => 7,
+        "regex" | "slug" | "hash" | "move" | "pad_numbers" | "randomize" | "ext_fix"
+        | "extension" => 5,
         _ => 4,
     };
-    ((chars as f32) * 11.0 + 6.0).max(62.0)
+    (chars as f32) * 11.0 + 7.0
 }
 
 #[derive(Clone, Copy)]
@@ -1741,7 +1746,9 @@ impl WorkspacePage {
             );
 
         div()
-            .h(px(240.0))
+            // 最高规则（随机化/哈希/切取/移动等 5 行）内容总高约184px；给足视口，
+            // 全部规则属性完整显示且不出现仅有几像素可滚的“极小滚动条”。
+            .h(px(252.0))
             .flex_none()
             .flex()
             .gap(px(12.0))
@@ -3193,6 +3200,8 @@ impl WorkspacePage {
                     .flex()
                     .flex_col()
                     .gap(px(10.0))
+                    // 给右侧可见滚动条预留独立槽位，输入框/下拉框右缘不会与滚动条重叠。
+                    .pr(px(10.0))
                     .children(rows),
             )
             .child(crate::scrollbar::vertical(&self.props_scroll))
