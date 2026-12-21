@@ -2722,33 +2722,46 @@ impl WorkspacePage {
 
     /// 旧版 Python `_number_props`：起始值 / 步长 / 补零宽度 三项压在同一行，
     /// 每项是紧凑标签 + 56×30 输入框；其余编号属性再按普通行排列。
-    fn number_head_row(&self) -> AnyElement {
-        let fields = [
-            ("起始值", self.rule_a_input.clone()),
-            ("步长", self.rule_step_input.clone()),
-            ("补零宽度", self.rule_b_input.clone()),
-        ];
+    fn number_head_row(&self, label_width: f32) -> AnyElement {
+        let compact = |label: &'static str, input: Entity<TextInput>| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(text(label, 11.0, T2, false))
+                .child(div().w(px(56.0)).flex_none().child(input))
+        };
         div()
             .h(px(30.0))
             .flex()
             .items_center()
-            .gap(px(16.0))
-            .children(fields.into_iter().map(|(label, input)| {
-                let width = ((label.chars().count() as f32) * 11.0 + 4.0).max(32.0);
+            // 首个标签与下方所有普通属性共用同一动态标签列，右缘严格对齐；
+            // 首个输入也与下方控件同一左起点，其余紧凑字段依次排在后面。
+            .child(
                 div()
+                    .w(px(label_width))
+                    .flex_none()
                     .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .w(px(width))
-                            .flex_none()
-                            .flex()
-                            .justify_end()
-                            .child(text(label, 11.0, T2, false)),
-                    )
-                    .child(div().w(px(56.0)).flex_none().child(input))
-            }))
+                    .justify_end()
+                    .child(text("起始值", 11.0, T2, false)),
+            )
+            .child(
+                div()
+                    .ml(px(RULE_PROP_GAP))
+                    .w(px(56.0))
+                    .flex_none()
+                    .child(self.rule_a_input.clone()),
+            )
+            .child(
+                div()
+                    .ml(px(16.0))
+                    .child(compact("步长", self.rule_step_input.clone())),
+            )
+            .child(
+                div()
+                    .ml(px(16.0))
+                    .child(compact("补零宽度", self.rule_b_input.clone())),
+            )
             .into_any_element()
     }
 
@@ -2874,7 +2887,7 @@ impl WorkspacePage {
             "trim" => rows.push(self.rule_text_row("要剥掉的字符", self.rule_a_input.clone())),
             "collapse" => rows.push(self.rule_text_row("要合并的字符", self.rule_a_input.clone())),
             "number" => {
-                rows.push(self.number_head_row());
+                rows.push(self.number_head_row(rule_label_width(kind)));
                 rows.push(
                     self.choice_row(
                         cx,
@@ -2960,7 +2973,7 @@ impl WorkspacePage {
                 rows.push(self.rule_text_row("用什么填充", self.rule_b_input.clone()));
             }
             "renumber" => {
-                rows.push(self.number_head_row());
+                rows.push(self.number_head_row(rule_label_width(kind)));
                 rows.push(
                     self.choice_row(
                         cx,
