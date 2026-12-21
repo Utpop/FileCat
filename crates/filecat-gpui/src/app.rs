@@ -273,8 +273,8 @@ impl FileCatApp {
             &app.llm.api_key_input,
         ] {
             cx.observe(input, |this: &mut FileCatApp, _, cx| {
-                if this.llm.suppress_dirty_once {
-                    this.llm.suppress_dirty_once = false;
+                if this.llm.suppress_dirty_notifications > 0 {
+                    this.llm.suppress_dirty_notifications -= 1;
                     return;
                 }
                 this.llm.dirty = true;

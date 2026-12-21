@@ -115,7 +115,8 @@ pub struct LlmPage {
     pub dirty: bool,
     /// 整理要求与供应商配置是两份独立落盘文件，保存其中一份不能清掉另一份的未保存提示。
     pub instruction_dirty: bool,
-    pub suppress_dirty_once: bool,
+    /// 程序性回填输入框时，忽略接下来的 N 次输入观察者通知（不清测连结论）。
+    pub suppress_dirty_notifications: u8,
     pub name_input: Entity<TextInput>,
     pub base_url_input: Entity<TextInput>,
     pub models_url_input: Entity<TextInput>,
@@ -195,7 +196,7 @@ impl LlmPage {
             notice_visible: true,
             dirty: false,
             instruction_dirty: false,
-            suppress_dirty_once: false,
+            suppress_dirty_notifications: 0,
             name_input,
             base_url_input,
             models_url_input,
@@ -243,6 +244,13 @@ impl LlmPage {
     }
 
     pub fn reload(&mut self, cx: &mut Context<FileCatApp>) {
+        // 重新进入页面即从磁盘重读：作废任何仍在途的测连/拉模型结果，避免迟到回写。
+        self.probe_cancel.store(true, Ordering::Relaxed);
+        self.fetch_cancel.store(true, Ordering::Relaxed);
+        self.probe_generation = self.probe_generation.wrapping_add(1);
+        self.fetch_generation = self.fetch_generation.wrapping_add(1);
+        self.probing = false;
+        self.fetching = false;
         let secret_path = backend::data_root()
             .join(namecat_core::secrets::SECRET_FILE)
             .to_string_lossy()
@@ -250,6 +258,24 @@ impl LlmPage {
         self.cfg = provider::effective_provider_config(&self.config_path, &secret_path);
         self.config_saved = PathBuf::from(&self.config_path).is_file();
         self.secret_saved = !self.cfg.api_key.is_empty();
+        self.dirty = false;
+        self.instruction_dirty = false;
+        self.last_test = None;
+        // 回填名称/基础URL/模型列表URL/手动模型/API Key 五个输入；程序性通知不标脏。
+        self.suppress_dirty_notifications = 5;
+        let name = self.cfg.name.clone();
+        let base_url = self.cfg.base_url.clone();
+        let models_url = self.cfg.models_url.clone();
+        self.name_input
+            .update(cx, |input, cx| input.set_text(name, cx));
+        self.base_url_input
+            .update(cx, |input, cx| input.set_text(base_url, cx));
+        self.models_url_input
+            .update(cx, |input, cx| input.set_text(models_url, cx));
+        self.manual_model_input
+            .update(cx, |input, cx| input.set_text("", cx));
+        self.api_key_input
+            .update(cx, |input, cx| input.set_text("", cx));
         self.instruction = llm::read_instruction(&self.instruction_path);
         self.instruction_lines = build_instruction_lines(cx, &self.instruction);
         self.header_lines = build_header_lines(cx, &self.cfg.headers);
@@ -690,7 +716,7 @@ impl LlmPage {
                             this.llm.config_saved = true;
                             this.llm.secret_saved = !this.llm.cfg.api_key.is_empty();
                             // 清空密钥输入框是程序性回填，不应被输入观察者误判为用户新编辑。
-                            this.llm.suppress_dirty_once = true;
+                            this.llm.suppress_dirty_notifications = 1;
                             this.llm
                                 .api_key_input
                                 .update(cx, |input, cx| input.set_text("", cx));
