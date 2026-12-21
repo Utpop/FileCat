@@ -7,6 +7,7 @@
 mod app;
 mod assets;
 mod backend;
+mod dropdown;
 mod input;
 mod pages;
 mod scrollbar;

@@ -15,6 +15,7 @@ use namecat_extract_core::plan;
 use namecat_extract_core::rollback;
 
 use crate::app::FileCatApp;
+use crate::dropdown::DropdownItem;
 use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
@@ -964,27 +965,94 @@ impl ExtractPage {
             .child(row1)
             .child(row2);
 
-        let mode =
-            select_box("ex-mode", MODES[self.mode_idx].1, 128.0, 32.0).on_click(cx.listener(
-                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                    this.extract.mode_idx = (this.extract.mode_idx + 1) % MODES.len();
-                    cx.notify();
-                },
-            ));
-        let depth =
-            select_box("ex-depth", DEPTHS[self.depth_idx].1, 112.0, 32.0).on_click(cx.listener(
-                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                    this.extract.depth_idx = (this.extract.depth_idx + 1) % DEPTHS.len();
-                    cx.notify();
-                },
-            ));
-        let conflict = select_box("ex-conflict", POLICIES[self.conflict_idx].1, 140.0, 32.0)
-            .on_click(cx.listener(
-                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                    this.extract.conflict_idx = (this.extract.conflict_idx + 1) % POLICIES.len();
-                    cx.notify();
-                },
-            ));
+        let mode_probe = crate::dropdown::probe("ex-mode");
+        let mode = div()
+            .relative()
+            .flex_none()
+            .child(
+                select_box("ex-mode", MODES[self.mode_idx].1, 128.0, 32.0).on_click(cx.listener(
+                    |this: &mut FileCatApp, event: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        let items = MODES
+                            .iter()
+                            .enumerate()
+                            .map(|(i, (_, label))| DropdownItem::new(i.to_string(), *label))
+                            .collect();
+                        let p = event.position();
+                        let selected = this.extract.mode_idx.to_string();
+                        this.dropdown.open_at(
+                            "ex-mode",
+                            128.0,
+                            items,
+                            Some(selected),
+                            gpui::point(p.x - px(64.0), p.y + px(8.0)),
+                        );
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(mode_probe);
+        let depth_probe = crate::dropdown::probe("ex-depth");
+        let depth = div()
+            .relative()
+            .flex_none()
+            .child(
+                select_box("ex-depth", DEPTHS[self.depth_idx].1, 112.0, 32.0).on_click(
+                    cx.listener(
+                        |this: &mut FileCatApp,
+                         event: &gpui::ClickEvent,
+                         _window: &mut Window,
+                         cx| {
+                            let items = DEPTHS
+                                .iter()
+                                .enumerate()
+                                .map(|(i, (_, label))| DropdownItem::new(i.to_string(), *label))
+                                .collect();
+                            let p = event.position();
+                            let selected = this.extract.depth_idx.to_string();
+                            this.dropdown.open_at(
+                                "ex-depth",
+                                112.0,
+                                items,
+                                Some(selected),
+                                gpui::point(p.x - px(56.0), p.y + px(8.0)),
+                            );
+                            cx.notify();
+                        },
+                    ),
+                ),
+            )
+            .child(depth_probe);
+        let conflict_probe = crate::dropdown::probe("ex-conflict");
+        let conflict = div()
+            .relative()
+            .flex_none()
+            .child(
+                select_box("ex-conflict", POLICIES[self.conflict_idx].1, 140.0, 32.0).on_click(
+                    cx.listener(
+                        |this: &mut FileCatApp,
+                         event: &gpui::ClickEvent,
+                         _window: &mut Window,
+                         cx| {
+                            let items = POLICIES
+                                .iter()
+                                .enumerate()
+                                .map(|(i, (_, label))| DropdownItem::new(i.to_string(), *label))
+                                .collect();
+                            let p = event.position();
+                            let selected = this.extract.conflict_idx.to_string();
+                            this.dropdown.open_at(
+                                "ex-conflict",
+                                140.0,
+                                items,
+                                Some(selected),
+                                gpui::point(p.x - px(70.0), p.y + px(8.0)),
+                            );
+                            cx.notify();
+                        },
+                    ),
+                ),
+            )
+            .child(conflict_probe);
         let clean = div()
             .id("ex-clean")
             .flex()

@@ -158,6 +158,7 @@ pub struct FileCatApp {
     pub help_open: bool,
     pub focus_handle: FocusHandle,
     pub initial_focus_done: bool,
+    pub dropdown: crate::dropdown::DropdownState,
 }
 
 impl FileCatApp {
@@ -198,6 +199,7 @@ impl FileCatApp {
             help_open: false,
             focus_handle: cx.focus_handle(),
             initial_focus_done: false,
+            dropdown: crate::dropdown::DropdownState::new(),
         };
         match active {
             Page::History => {
@@ -474,6 +476,7 @@ impl FileCatApp {
     }
 
     pub fn goto(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.dropdown.close();
         self.active = page;
         match page {
             Page::History => {
@@ -1203,6 +1206,160 @@ impl FileCatApp {
     }
 }
 
+impl FileCatApp {
+    /// 统一处理工具栏/提取/供应商页下拉的最终选项（规则属性由 workspace 自管）。
+    fn choose_dropdown(&mut self, id: &'static str, value: &str, cx: &mut Context<Self>) {
+        match id {
+            "ws-only" => {
+                if let Ok(i) = value.parse::<usize>() {
+                    self.workspace.only_idx = i;
+                    self.workspace.scan_result = None;
+                    self.workspace.scanned = 0;
+                }
+            }
+            "ws-sort" => {
+                if let Ok(i) = value.parse::<usize>() {
+                    self.workspace.sort_idx = i;
+                    if self.workspace.scan_result.is_some() {
+                        self.workspace.scan();
+                    }
+                }
+            }
+            "ex-mode" => {
+                if let Ok(i) = value.parse::<usize>() {
+                    self.extract.mode_idx = i;
+                }
+            }
+            "ex-depth" => {
+                if let Ok(i) = value.parse::<usize>() {
+                    self.extract.depth_idx = i;
+                }
+            }
+            "ex-conflict" => {
+                if let Ok(i) = value.parse::<usize>() {
+                    self.extract.conflict_idx = i;
+                }
+            }
+            "llm-protocol" => {
+                self.llm.cfg.protocol = value.to_string();
+                self.llm.dirty = true;
+                self.llm.last_test = None;
+            }
+            "llm-preset" => {
+                let Some(preset) = namecat_core::provider::PROVIDER_PRESETS
+                    .iter()
+                    .find(|preset| preset.key == value)
+                else {
+                    return;
+                };
+                namecat_core::provider::apply_preset(&mut self.llm.cfg, preset.key);
+                if preset.key != namecat_core::provider::DEFAULT_PRESET {
+                    self.llm.cfg.name = preset.label.to_string();
+                }
+                let (name, base, models_url) = (
+                    self.llm.cfg.name.clone(),
+                    self.llm.cfg.base_url.clone(),
+                    self.llm.cfg.models_url.clone(),
+                );
+                // 程序性回填三个输入，不把回填误判为新一轮用户编辑。
+                self.llm.suppress_dirty_notifications = 3;
+                self.llm
+                    .name_input
+                    .update(cx, |input, cx| input.set_text(name, cx));
+                self.llm
+                    .base_url_input
+                    .update(cx, |input, cx| input.set_text(base, cx));
+                self.llm
+                    .models_url_input
+                    .update(cx, |input, cx| input.set_text(models_url, cx));
+                self.llm.dirty = true;
+                self.llm.last_test = None;
+            }
+            "llm-model" => {
+                if self.llm.cfg.models.iter().any(|model| model == value) {
+                    self.llm.cfg.model = value.to_string();
+                    self.llm.dirty = true;
+                    self.llm.last_test = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn dropdown_overlay(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(open) = self.dropdown.open.clone() else {
+            return div().into_any_element();
+        };
+        let menu = div()
+            .id("global-dropdown-menu")
+            .w(px(open.width))
+            .max_h(px(310.0))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .p(px(4.0))
+            .rounded(px(R_SM))
+            .bg(rgb(WHITE))
+            .border(px(1.0))
+            .border_color(rgb(LINE2))
+            .shadow_lg()
+            .occlude()
+            .children(open.items.iter().enumerate().map(|(i, item)| {
+                let active = open
+                    .selected
+                    .as_deref()
+                    .is_some_and(|selected| selected == item.value);
+                let id = open.id;
+                let value = item.value.clone();
+                let label = item.label.clone();
+                div()
+                    .id(SharedString::from(format!("global-dropdown-item-{i}-{id}")))
+                    .h(px(32.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .px(px(10.0))
+                    .rounded(px(R_XS))
+                    .bg(rgb(if active { BRAND_SOFT } else { WHITE }))
+                    .hover(|s| s.bg(rgb(BRAND_SOFT_HI)))
+                    .cursor_pointer()
+                    .on_click(cx.listener(
+                        move |this: &mut FileCatApp,
+                              _: &gpui::ClickEvent,
+                              _window: &mut Window,
+                              cx| {
+                            cx.stop_propagation();
+                            this.dropdown.close();
+                            this.choose_dropdown(id, &value, cx);
+                            cx.notify();
+                        },
+                    ))
+                    .child(text(label, 12.0, if active { BRAND } else { T1 }, active))
+                    .when(active, |d| {
+                        d.child(div().flex_1()).child(icon("check", BRAND, 13.0))
+                    })
+            }));
+        let floating =
+            gpui::deferred(gpui::anchored().position(open.at).child(menu)).with_priority(25);
+        div()
+            .id("global-dropdown-dismiss")
+            .absolute()
+            .top(px(0.0))
+            .left(px(0.0))
+            .size_full()
+            .occlude()
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.dropdown.close();
+                    cx.notify();
+                },
+            ))
+            .child(floating)
+            .into_any_element()
+    }
+}
+
 impl Render for FileCatApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.initial_focus_done {
@@ -1222,7 +1379,7 @@ impl Render for FileCatApp {
         let sidebar = self.sidebar(cx);
         let statusbar = self.statusbar();
         let overlay = self.confirm_overlay(cx);
-        div()
+        let main = div()
             .relative()
             .size_full()
             .flex()
@@ -1287,6 +1444,11 @@ impl Render for FileCatApp {
                 ),
             )
             .child(statusbar)
-            .child(overlay)
+            .child(overlay);
+        div()
+            .relative()
+            .size_full()
+            .child(main)
+            .child(self.dropdown_overlay(cx))
     }
 }

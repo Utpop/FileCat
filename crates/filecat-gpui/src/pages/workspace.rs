@@ -11,6 +11,7 @@ use crate::backend::rename::{
     AdvancedScanFilter, PlannedItem, compute_plan_with_item_llm, compute_plan_with_llm_rules,
     scan_root_selected_filtered,
 };
+use crate::dropdown::DropdownItem;
 use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
@@ -457,6 +458,14 @@ mod tests {
 
     #[test]
     fn only_relevant_attributes_are_shown_and_old_raw_footer_is_gone() {
+        assert_eq!(rule_label_width("hash"), 62.0);
+        assert_eq!(rule_label_width("replace"), 62.0);
+        assert_eq!(rule_label_width("filename_clean"), 83.0);
+        assert_eq!(rule_label_width("llm"), 72.0);
+        assert_eq!(rule_label_width("delete"), 72.0);
+        for kind in TEXT_RULE_KINDS {
+            assert!(rule_label_width(kind) >= 62.0);
+        }
         assert!(!supports_scope("extension"));
         assert!(!supports_scope("ext_fix"));
         assert!(!supports_scope("number"));
@@ -807,6 +816,17 @@ pub enum RulePickerMode {
 
 /// 所有规则属性输入框/下拉框的统一宽度，避免长短参差。
 pub const RULE_CONTROL_WIDTH: f32 = 300.0;
+
+/// 仿旧版 Python 规则属性：标签列宽随当前规则最长标签收缩（最小 62px），
+/// 使用 11px 字号估算中文宽度并留 6px 余量；文字右对齐、控件左对齐。
+pub fn rule_label_width(kind: &str) -> f32 {
+    let chars = match kind {
+        "insert" | "delete" | "remove_chars" | "trim" | "collapse" | "cut" | "llm" => 6,
+        "filename_clean" => 7,
+        _ => 4,
+    };
+    ((chars as f32) * 11.0 + 6.0).max(62.0)
+}
 
 #[derive(Clone, Copy)]
 pub struct OpenRuleChoice {
@@ -1299,15 +1319,37 @@ impl WorkspacePage {
                 ),
             );
 
-        let only =
-            select_box("ws-only", ONLY_LABELS[self.only_idx], 148.0, 32.0).on_click(cx.listener(
-                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                    this.workspace.only_idx = (this.workspace.only_idx + 1) % ONLY_LABELS.len();
-                    this.workspace.scan_result = None;
-                    this.workspace.scanned = 0;
-                    cx.notify();
-                },
-            ));
+        let only_probe = crate::dropdown::probe("ws-only");
+        let only = div()
+            .relative()
+            .flex_none()
+            .child(
+                select_box("ws-only", ONLY_LABELS[self.only_idx], 148.0, 32.0).on_click(
+                    cx.listener(
+                        |this: &mut FileCatApp,
+                         event: &gpui::ClickEvent,
+                         _window: &mut Window,
+                         cx| {
+                            let items = ONLY_LABELS
+                                .iter()
+                                .enumerate()
+                                .map(|(i, label)| DropdownItem::new(i.to_string(), *label))
+                                .collect();
+                            let p = event.position();
+                            let selected = this.workspace.only_idx.to_string();
+                            this.dropdown.open_at(
+                                "ws-only",
+                                148.0,
+                                items,
+                                Some(selected),
+                                gpui::point(p.x - px(74.0), p.y + px(8.0)),
+                            );
+                            cx.notify();
+                        },
+                    ),
+                ),
+            )
+            .child(only_probe);
         let recursive = div()
             .id("ws-recursive")
             .flex()
@@ -1718,15 +1760,32 @@ impl WorkspacePage {
             .get(self.sort_idx)
             .map(|m| m.1)
             .unwrap_or("路径（先目录后名称）");
-        let sort = select_box("ws-sort", sort_label, 200.0, 26.0).on_click(cx.listener(
-            |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                this.workspace.sort_idx = (this.workspace.sort_idx + 1) % scan::sort_modes().len();
-                if this.workspace.scan_result.is_some() {
-                    this.workspace.scan();
-                }
-                cx.notify();
-            },
-        ));
+        let sort_probe = crate::dropdown::probe("ws-sort");
+        let sort = div()
+            .relative()
+            .flex_none()
+            .child(
+                select_box("ws-sort", sort_label, 200.0, 26.0).on_click(cx.listener(
+                    |this: &mut FileCatApp, event: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        let items = scan::sort_modes()
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, (_, label))| DropdownItem::new(i.to_string(), label))
+                            .collect();
+                        let p = event.position();
+                        let selected = this.workspace.sort_idx.to_string();
+                        this.dropdown.open_at(
+                            "ws-sort",
+                            200.0,
+                            items,
+                            Some(selected),
+                            gpui::point(p.x - px(100.0), p.y + px(8.0)),
+                        );
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(sort_probe);
         let has_rows = self
             .scan_result
             .as_ref()
@@ -2560,14 +2619,14 @@ impl WorkspacePage {
         }
     }
 
-    fn prop_row(label: &'static str, control: AnyElement) -> AnyElement {
+    fn prop_row(label: &'static str, label_width: f32, control: AnyElement) -> AnyElement {
         div()
             .flex()
             .items_center()
             .gap(px(8.0))
             .child(
                 div()
-                    .w(px(90.0))
+                    .w(px(label_width))
                     .flex_none()
                     .flex()
                     .justify_end()
@@ -2606,6 +2665,12 @@ impl WorkspacePage {
         .h_full();
         Self::prop_row(
             label,
+            rule_label_width(
+                self.rules
+                    .get(index)
+                    .map(|rule| rule.kind.as_str())
+                    .unwrap_or_default(),
+            ),
             div()
                 .relative()
                 .flex_none()
@@ -2639,7 +2704,16 @@ impl WorkspacePage {
     }
 
     fn text_row(label: &'static str, input: Entity<TextInput>) -> AnyElement {
-        Self::prop_row(label, input.into_any_element())
+        Self::prop_row(label, 90.0, input.into_any_element())
+    }
+
+    fn rule_text_row(&self, label: &'static str, input: Entity<TextInput>) -> AnyElement {
+        let width = self
+            .selected_rule
+            .and_then(|i| self.rules.get(i))
+            .map(|rule| rule_label_width(&rule.kind))
+            .unwrap_or(62.0);
+        Self::prop_row(label, width, input.into_any_element())
     }
 
     fn rule_properties(&self, rule: &Rule, cx: &mut Context<FileCatApp>) -> AnyElement {
@@ -2666,19 +2740,21 @@ impl WorkspacePage {
                     280.0,
                 ));
                 if matches!(rule.a.trim().to_lowercase().as_str(), "before" | "after") {
-                    rows.push(Self::text_row("锚点文字", self.rule_b_input.clone()));
+                    rows.push(self.rule_text_row("锚点文字", self.rule_b_input.clone()));
                 }
-                rows.push(Self::text_row("要插入的文字", self.rule_c_input.clone()));
+                rows.push(self.rule_text_row("要插入的文字", self.rule_c_input.clone()));
             }
-            "delete" => rows.push(Self::text_row("要删除的文字", self.rule_a_input.clone())),
-            "remove_chars" => rows.push(Self::text_row("要删除的字符", self.rule_a_input.clone())),
+            "delete" => rows.push(self.rule_text_row("要删除的文字", self.rule_a_input.clone())),
+            "remove_chars" => {
+                rows.push(self.rule_text_row("要删除的字符", self.rule_a_input.clone()))
+            }
             "replace" => {
-                rows.push(Self::text_row("查找文字", self.rule_a_input.clone()));
-                rows.push(Self::text_row("替换为", self.rule_b_input.clone()));
+                rows.push(self.rule_text_row("查找文字", self.rule_a_input.clone()));
+                rows.push(self.rule_text_row("替换为", self.rule_b_input.clone()));
             }
             "regex" => {
-                rows.push(Self::text_row("正则表达式", self.rule_a_input.clone()));
-                rows.push(Self::text_row("替换内容", self.rule_b_input.clone()));
+                rows.push(self.rule_text_row("正则表达式", self.rule_a_input.clone()));
+                rows.push(self.rule_text_row("替换内容", self.rule_b_input.clone()));
             }
             "cut" => {
                 rows.push(self.choice_row(
@@ -2690,10 +2766,11 @@ impl WorkspacePage {
                     CUT_KEEP,
                     260.0,
                 ));
-                rows.push(Self::text_row("分隔符", self.rule_b_input.clone()));
+                rows.push(self.rule_text_row("分隔符", self.rule_b_input.clone()));
                 if rule.b.trim().is_empty() {
                     rows.push(Self::prop_row(
                         "取多长",
+                        rule_label_width(kind),
                         div()
                             .h(px(30.0))
                             .flex()
@@ -2722,12 +2799,12 @@ impl WorkspacePage {
                 CASE_MODE,
                 300.0,
             )),
-            "trim" => rows.push(Self::text_row("要剥掉的字符", self.rule_a_input.clone())),
-            "collapse" => rows.push(Self::text_row("要合并的字符", self.rule_a_input.clone())),
+            "trim" => rows.push(self.rule_text_row("要剥掉的字符", self.rule_a_input.clone())),
+            "collapse" => rows.push(self.rule_text_row("要合并的字符", self.rule_a_input.clone())),
             "number" => {
-                rows.push(Self::text_row("起始编号", self.rule_a_input.clone()));
-                rows.push(Self::text_row("递增步长", self.rule_step_input.clone()));
-                rows.push(Self::text_row("补零位数", self.rule_b_input.clone()));
+                rows.push(self.rule_text_row("起始编号", self.rule_a_input.clone()));
+                rows.push(self.rule_text_row("递增步长", self.rule_step_input.clone()));
+                rows.push(self.rule_text_row("补零位数", self.rule_b_input.clone()));
                 rows.push(
                     self.choice_row(
                         cx,
@@ -2752,13 +2829,14 @@ impl WorkspacePage {
                     280.0,
                 ));
                 if matches!(rule.c.trim().to_lowercase().as_str(), "before" | "after") {
-                    rows.push(Self::text_row("锚点文字", self.rule_charset_input.clone()));
+                    rows.push(self.rule_text_row("锚点文字", self.rule_charset_input.clone()));
                 }
             }
-            "template" => rows.push(Self::text_row("模板内容", self.rule_a_input.clone())),
-            "slug" => rows.push(Self::text_row("单词连接符", self.rule_a_input.clone())),
+            "template" => rows.push(self.rule_text_row("模板内容", self.rule_a_input.clone())),
+            "slug" => rows.push(self.rule_text_row("单词连接符", self.rule_a_input.clone())),
             "translit" => rows.push(Self::prop_row(
                 "参数",
+                rule_label_width(kind),
                 text("无需填写，自动转成拉丁字母；中文保持原样", 12.0, T2, false)
                     .into_any_element(),
             )),
@@ -2781,7 +2859,7 @@ impl WorkspacePage {
                     HASH_ALGORITHM,
                     260.0,
                 ));
-                rows.push(Self::text_row("保留前几位", self.rule_b_input.clone()));
+                rows.push(self.rule_text_row("保留前几位", self.rule_b_input.clone()));
                 rows.push(self.choice_row(
                     cx,
                     "ws-rule-hash-position",
@@ -2793,21 +2871,21 @@ impl WorkspacePage {
                 ));
             }
             "filename_clean" => {
-                rows.push(Self::text_row("非法字符替换为", self.rule_b_input.clone()))
+                rows.push(self.rule_text_row("非法字符替换为", self.rule_b_input.clone()))
             }
             "move" => {
-                rows.push(Self::text_row("起始位置", self.rule_a_input.clone()));
-                rows.push(Self::text_row("取几个字符", self.rule_b_input.clone()));
-                rows.push(Self::text_row("移到第几位", self.rule_c_input.clone()));
+                rows.push(self.rule_text_row("起始位置", self.rule_a_input.clone()));
+                rows.push(self.rule_text_row("取几个字符", self.rule_b_input.clone()));
+                rows.push(self.rule_text_row("移到第几位", self.rule_c_input.clone()));
             }
             "pad_numbers" => {
-                rows.push(Self::text_row("补零到几位", self.rule_a_input.clone()));
-                rows.push(Self::text_row("用什么填充", self.rule_b_input.clone()));
+                rows.push(self.rule_text_row("补零到几位", self.rule_a_input.clone()));
+                rows.push(self.rule_text_row("用什么填充", self.rule_b_input.clone()));
             }
             "renumber" => {
-                rows.push(Self::text_row("起始编号", self.rule_a_input.clone()));
-                rows.push(Self::text_row("递增步长", self.rule_step_input.clone()));
-                rows.push(Self::text_row("补零位数", self.rule_b_input.clone()));
+                rows.push(self.rule_text_row("起始编号", self.rule_a_input.clone()));
+                rows.push(self.rule_text_row("递增步长", self.rule_step_input.clone()));
+                rows.push(self.rule_text_row("补零位数", self.rule_b_input.clone()));
                 rows.push(
                     self.choice_row(
                         cx,
@@ -2824,8 +2902,8 @@ impl WorkspacePage {
                 );
             }
             "randomize" => {
-                rows.push(Self::text_row("随机串长度", self.rule_a_input.clone()));
-                rows.push(Self::text_row("可用字符集", self.rule_b_input.clone()));
+                rows.push(self.rule_text_row("随机串长度", self.rule_a_input.clone()));
+                rows.push(self.rule_text_row("可用字符集", self.rule_b_input.clone()));
                 rows.push(self.choice_row(
                     cx,
                     "ws-rule-random-position",
@@ -2837,7 +2915,7 @@ impl WorkspacePage {
                 ));
             }
             "date_insert" => {
-                rows.push(Self::text_row("日期格式", self.rule_a_input.clone()));
+                rows.push(self.rule_text_row("日期格式", self.rule_a_input.clone()));
                 rows.push(self.choice_row(
                     cx,
                     "ws-rule-date-position",
@@ -2871,11 +2949,11 @@ impl WorkspacePage {
                     rule.b.trim().to_lowercase().as_str(),
                     "remove" | "lower" | "upper"
                 ) {
-                    rows.push(Self::text_row("新扩展名", self.rule_a_input.clone()));
+                    rows.push(self.rule_text_row("新扩展名", self.rule_a_input.clone()));
                 }
             }
             "llm" => {
-                rows.push(Self::text_row("整理要求", self.rule_a_input.clone()));
+                rows.push(self.rule_text_row("整理要求", self.rule_a_input.clone()));
                 rows.push(
                     self.choice_row(
                         cx,
@@ -2904,7 +2982,7 @@ impl WorkspacePage {
                         300.0,
                     ),
                 );
-                rows.push(Self::text_row("名字最大长度", self.rule_c_input.clone()));
+                rows.push(self.rule_text_row("名字最大长度", self.rule_c_input.clone()));
             }
             _ => {}
         }
@@ -2954,7 +3032,7 @@ impl WorkspacePage {
                 300.0,
             ));
             if needs_scope_charset(kind, &rule.selector) {
-                rows.push(Self::text_row(
+                rows.push(self.rule_text_row(
                     if rule.selector == "range" {
                         "字符区间"
                     } else {
@@ -2964,10 +3042,7 @@ impl WorkspacePage {
                 ));
             }
             if needs_occurrence(kind, &rule.selector) {
-                rows.push(Self::text_row(
-                    "第几次出现",
-                    self.rule_occurrence_input.clone(),
-                ));
+                rows.push(self.rule_text_row("第几次出现", self.rule_occurrence_input.clone()));
             }
         }
         if kind == "cut" && !rule.b.trim().is_empty() {
