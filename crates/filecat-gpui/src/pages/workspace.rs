@@ -2,8 +2,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Entity, ExternalPaths, ScrollHandle, SharedString, Window, div, px, rgb,
-    rgba,
+    AnyElement, Bounds, Context, Entity, ExternalPaths, Pixels, Point, ScrollHandle, SharedString,
+    Window, div, px, rgb, rgba,
 };
 
 use crate::app::FileCatApp;
@@ -436,6 +436,23 @@ mod tests {
         assert!(
             cycle_rule_choice(&mut chain, 9, RuleChoiceField::Extra("style"), LLM_STYLE) == false
         );
+        // 真实下拉选择直接写入指定选项，不再依赖点击循环。
+        assert!(set_rule_choice(
+            &mut chain,
+            0,
+            RuleChoiceField::Extra("style"),
+            "camel"
+        ));
+        assert_eq!(
+            chain[0].extras.get("style").and_then(Value::as_str),
+            Some("camel")
+        );
+        assert!(!set_rule_choice(
+            &mut chain,
+            9,
+            RuleChoiceField::Extra("style"),
+            "short"
+        ));
     }
 
     #[test]
@@ -788,6 +805,18 @@ pub enum RulePickerMode {
     Replace(usize),
 }
 
+/// 所有规则属性输入框/下拉框的统一宽度，避免长短参差。
+pub const RULE_CONTROL_WIDTH: f32 = 300.0;
+
+#[derive(Clone, Copy)]
+pub struct OpenRuleChoice {
+    pub index: usize,
+    pub field: RuleChoiceField,
+    pub options: RuleChoice,
+    pub at: Point<Pixels>,
+    pub width: f32,
+}
+
 /// 属性面板里可循环切换的中文选项（值为核心识别的参数，界面只展示中文标签）。
 pub type RuleChoice = &'static [(&'static str, &'static str)];
 
@@ -899,6 +928,7 @@ pub fn choice_label(options: RuleChoice, current: &str) -> &'static str {
 }
 
 /// 将指定字段切换为下一个中文选项；返回是否发生变化。
+#[cfg(test)]
 pub fn cycle_rule_choice(
     rules: &mut [Rule],
     index: usize,
@@ -921,6 +951,29 @@ pub fn cycle_rule_choice(
         RuleChoiceField::Extra(key) => {
             rule.extras
                 .insert(key.to_string(), Value::String(next.to_string()));
+        }
+    }
+    true
+}
+
+/// 从下拉菜单选定一个选项，直接写回核心参数。返回是否找到对应规则。
+pub fn set_rule_choice(
+    rules: &mut [Rule],
+    index: usize,
+    field: RuleChoiceField,
+    value: &str,
+) -> bool {
+    let Some(rule) = rules.get_mut(index) else {
+        return false;
+    };
+    match field {
+        RuleChoiceField::A => rule.a = value.to_string(),
+        RuleChoiceField::B => rule.b = value.to_string(),
+        RuleChoiceField::C => rule.c = value.to_string(),
+        RuleChoiceField::Selector => rule.selector = value.to_string(),
+        RuleChoiceField::Extra(key) => {
+            rule.extras
+                .insert(key.to_string(), Value::String(value.to_string()));
         }
     }
     true
@@ -983,6 +1036,9 @@ pub struct WorkspacePage {
     pub rules: Vec<Rule>,
     pub selected_rule: Option<usize>,
     pub rule_picker: Option<RulePickerMode>,
+    pub open_choice: Option<OpenRuleChoice>,
+    pub choice_bounds:
+        std::rc::Rc<std::cell::RefCell<std::collections::HashMap<&'static str, Bounds<Pixels>>>>,
     pub rule_list_scroll: ScrollHandle,
     pub preview_scroll: ScrollHandle,
     pub props_scroll: ScrollHandle,
@@ -1048,6 +1104,10 @@ impl WorkspacePage {
             rules: Vec::new(),
             selected_rule: None,
             rule_picker: None,
+            open_choice: None,
+            choice_bounds: std::rc::Rc::new(std::cell::RefCell::new(
+                std::collections::HashMap::new(),
+            )),
             rule_list_scroll: ScrollHandle::new(),
             preview_scroll: ScrollHandle::new(),
             props_scroll: ScrollHandle::new(),
@@ -1079,41 +1139,74 @@ impl WorkspacePage {
             unchecked: std::collections::HashSet::new(),
             drop_selected: None,
             drop_strict: false,
-            rule_a_input: cx.new(|cx| TextInput::new(cx, "", "要查找的文字", 220.0, 30.0, 12.0)),
-            rule_b_input: cx
-                .new(|cx| TextInput::new(cx, "", "替换为（可留空）", 220.0, 30.0, 12.0)),
-            rule_c_input: cx
-                .new(|cx| TextInput::new(cx, "", "参数 C（部分规则使用）", 220.0, 30.0, 12.0)),
+            rule_a_input: cx
+                .new(|cx| TextInput::new(cx, "", "要查找的文字", RULE_CONTROL_WIDTH, 30.0, 12.0)),
+            rule_b_input: cx.new(|cx| {
+                TextInput::new(cx, "", "替换为（可留空）", RULE_CONTROL_WIDTH, 30.0, 12.0)
+            }),
+            rule_c_input: cx.new(|cx| {
+                TextInput::new(
+                    cx,
+                    "",
+                    "参数 C（部分规则使用）",
+                    RULE_CONTROL_WIDTH,
+                    30.0,
+                    12.0,
+                )
+            }),
             rule_step_input: cx
-                .new(|cx| TextInput::new(cx, "1", "步长，默认 1", 140.0, 30.0, 12.0)),
+                .new(|cx| TextInput::new(cx, "1", "步长，默认 1", RULE_CONTROL_WIDTH, 30.0, 12.0)),
             rule_scope_input: cx.new(|cx| {
                 TextInput::new(
                     cx,
                     "global",
                     "global/folder/kind/folder_kind",
-                    200.0,
+                    RULE_CONTROL_WIDTH,
                     30.0,
                     12.0,
                 )
             }),
             rule_reverse_input: cx
-                .new(|cx| TextInput::new(cx, "0", "倒序 1，否 0", 120.0, 30.0, 12.0)),
+                .new(|cx| TextInput::new(cx, "0", "倒序 1，否 0", RULE_CONTROL_WIDTH, 30.0, 12.0)),
             rule_selector_input: cx.new(|cx| {
                 TextInput::new(
                     cx,
                     "text",
                     "text/after/before/from/until/range",
-                    220.0,
+                    RULE_CONTROL_WIDTH,
                     30.0,
                     12.0,
                 )
             }),
-            rule_charset_input: cx
-                .new(|cx| TextInput::new(cx, "", "选择器字符 / 编号锚点", 180.0, 30.0, 12.0)),
-            rule_occurrence_input: cx
-                .new(|cx| TextInput::new(cx, "1", "第几次出现，默认 1", 120.0, 30.0, 12.0)),
+            rule_charset_input: cx.new(|cx| {
+                TextInput::new(
+                    cx,
+                    "",
+                    "选择器字符 / 编号锚点",
+                    RULE_CONTROL_WIDTH,
+                    30.0,
+                    12.0,
+                )
+            }),
+            rule_occurrence_input: cx.new(|cx| {
+                TextInput::new(
+                    cx,
+                    "1",
+                    "第几次出现，默认 1",
+                    RULE_CONTROL_WIDTH,
+                    30.0,
+                    12.0,
+                )
+            }),
             rule_style_input: cx.new(|cx| {
-                TextInput::new(cx, "natural", "natural / concise / …", 160.0, 30.0, 12.0)
+                TextInput::new(
+                    cx,
+                    "natural",
+                    "natural / concise / …",
+                    RULE_CONTROL_WIDTH,
+                    30.0,
+                    12.0,
+                )
             }),
             presets_open: false,
             plan_overrides: Map::new(),
@@ -1415,7 +1508,7 @@ impl WorkspacePage {
                             .gap(px(8.0))
                             .px(px(8.0))
                             .rounded(px(R_SM))
-                            .bg(rgb(if selected { BRAND_SOFT } else { WHITE }))
+                            .bg(rgb(if selected { BRAND_SOFT } else { 0xF7F7F7 }))
                             .cursor_pointer()
                             .hover(|s| s.bg(rgb(BRAND_SOFT_HI)))
                             .on_click(cx.listener(
@@ -1547,11 +1640,35 @@ impl WorkspacePage {
             .rounded(px(R_CARD))
             .child(
                 div()
-                    .h(px(26.0))
+                    .h(px(30.0))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .child(text("规则属性", 13.0, T1, false)),
+                    .gap(px(12.0))
+                    .child(text("规则属性", 13.0, T1, false))
+                    .child(match self.selected_rule.and_then(|i| self.rules.get(i)) {
+                        Some(rule) => select_box(
+                            "ws-rule-kind",
+                            rules::rule_kind_text(&rule.kind).unwrap_or("规则"),
+                            RULE_CONTROL_WIDTH,
+                            30.0,
+                        )
+                        .on_click(cx.listener(
+                            |this: &mut FileCatApp,
+                             _: &gpui::ClickEvent,
+                             _window: &mut Window,
+                             cx| {
+                                let Some(i) = this.workspace.selected_rule else {
+                                    return;
+                                };
+                                this.workspace.open_choice = None;
+                                this.workspace.rule_picker = Some(RulePickerMode::Replace(i));
+                                cx.notify();
+                            },
+                        ))
+                        .into_any_element(),
+                        None => div().into_any_element(),
+                    }),
             )
             .child(
                 if let Some(rule) = self.selected_rule.and_then(|i| self.rules.get(i)) {
@@ -2447,24 +2564,55 @@ impl WorkspacePage {
         current: &str,
         field: RuleChoiceField,
         options: RuleChoice,
-        width: f32,
+        _width: f32,
     ) -> AnyElement {
         let Some(index) = self.selected_rule else {
             return div().into_any_element();
         };
         let shown = choice_label(options, current);
+        let bounds_for_click = self.choice_bounds.clone();
+        let bounds_for_paint = self.choice_bounds.clone();
+        let probe = gpui::canvas(
+            move |bounds, _, _| {
+                bounds_for_paint.borrow_mut().insert(id, bounds);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .w_full()
+        .h_full();
         Self::prop_row(
             label,
-            select_box(id, shown, width, 30.0)
-                .on_click(cx.listener(
-                    move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                        if cycle_rule_choice(&mut this.workspace.rules, index, field, options) {
-                            this.workspace.plan = None;
-                            this.workspace.sync_rule_fields(cx);
-                        }
-                        cx.notify();
-                    },
-                ))
+            div()
+                .relative()
+                .flex_none()
+                .child(
+                    select_box(id, shown, RULE_CONTROL_WIDTH, 30.0).on_click(cx.listener(
+                        move |this: &mut FileCatApp,
+                              event: &gpui::ClickEvent,
+                              _window: &mut Window,
+                              cx| {
+                            let bounds = bounds_for_click.borrow().get(id).copied();
+                            let at = bounds
+                                .map(|rect| gpui::point(rect.left(), rect.bottom() + px(4.0)))
+                                .unwrap_or_else(|| {
+                                    let p = event.position();
+                                    gpui::point(p.x - px(RULE_CONTROL_WIDTH * 0.5), p.y + px(8.0))
+                                });
+                            this.workspace.open_choice = Some(OpenRuleChoice {
+                                index,
+                                field,
+                                options,
+                                at,
+                                width: RULE_CONTROL_WIDTH,
+                            });
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(probe)
                 .into_any_element(),
         )
     }
@@ -2484,21 +2632,6 @@ impl WorkspacePage {
         };
         let kind = rule.kind.as_str();
         let mut rows: Vec<AnyElement> = Vec::new();
-        rows.push(
-            select_box(
-                "ws-rule-kind",
-                rules::rule_kind_text(kind).unwrap_or("规则"),
-                260.0,
-                30.0,
-            )
-            .on_click(cx.listener(
-                move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                    this.workspace.rule_picker = Some(RulePickerMode::Replace(index));
-                    cx.notify();
-                },
-            ))
-            .into_any_element(),
-        );
 
         match kind {
             "insert" => {
@@ -2574,43 +2707,20 @@ impl WorkspacePage {
                 rows.push(Self::text_row("起始编号", self.rule_a_input.clone()));
                 rows.push(Self::text_row("递增步长", self.rule_step_input.clone()));
                 rows.push(Self::text_row("补零位数", self.rule_b_input.clone()));
-                rows.push(Self::prop_row(
-                    "编号范围",
-                    div()
-                        .w(px(300.0))
-                        .child(
-                            select_box(
-                                "ws-number-scope",
-                                choice_label(
-                                    NUMBER_SCOPE,
-                                    rule.extras
-                                        .get("scope")
-                                        .and_then(Value::as_str)
-                                        .unwrap_or("global"),
-                                ),
-                                300.0,
-                                30.0,
-                            )
-                            .on_click(cx.listener(
-                                move |this: &mut FileCatApp,
-                                      _: &gpui::ClickEvent,
-                                      _window: &mut Window,
-                                      cx| {
-                                    if cycle_rule_choice(
-                                        &mut this.workspace.rules,
-                                        index,
-                                        RuleChoiceField::Extra("scope"),
-                                        NUMBER_SCOPE,
-                                    ) {
-                                        this.workspace.plan = None;
-                                        this.workspace.sync_rule_fields(cx);
-                                    }
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                        .into_any_element(),
-                ));
+                rows.push(
+                    self.choice_row(
+                        cx,
+                        "ws-number-scope",
+                        "编号范围",
+                        rule.extras
+                            .get("scope")
+                            .and_then(Value::as_str)
+                            .unwrap_or("global"),
+                        RuleChoiceField::Extra("scope"),
+                        NUMBER_SCOPE,
+                        RULE_CONTROL_WIDTH,
+                    ),
+                );
                 rows.push(self.choice_row(
                     cx,
                     "ws-rule-number-position",
@@ -2677,43 +2787,20 @@ impl WorkspacePage {
                 rows.push(Self::text_row("起始编号", self.rule_a_input.clone()));
                 rows.push(Self::text_row("递增步长", self.rule_step_input.clone()));
                 rows.push(Self::text_row("补零位数", self.rule_b_input.clone()));
-                rows.push(Self::prop_row(
-                    "编号范围",
-                    div()
-                        .w(px(300.0))
-                        .child(
-                            select_box(
-                                "ws-renumber-scope",
-                                choice_label(
-                                    NUMBER_SCOPE,
-                                    rule.extras
-                                        .get("scope")
-                                        .and_then(Value::as_str)
-                                        .unwrap_or("folder"),
-                                ),
-                                300.0,
-                                30.0,
-                            )
-                            .on_click(cx.listener(
-                                move |this: &mut FileCatApp,
-                                      _: &gpui::ClickEvent,
-                                      _window: &mut Window,
-                                      cx| {
-                                    if cycle_rule_choice(
-                                        &mut this.workspace.rules,
-                                        index,
-                                        RuleChoiceField::Extra("scope"),
-                                        NUMBER_SCOPE,
-                                    ) {
-                                        this.workspace.plan = None;
-                                        this.workspace.sync_rule_fields(cx);
-                                    }
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                        .into_any_element(),
-                ));
+                rows.push(
+                    self.choice_row(
+                        cx,
+                        "ws-renumber-scope",
+                        "编号范围",
+                        rule.extras
+                            .get("scope")
+                            .and_then(Value::as_str)
+                            .unwrap_or("folder"),
+                        RuleChoiceField::Extra("scope"),
+                        NUMBER_SCOPE,
+                        RULE_CONTROL_WIDTH,
+                    ),
+                );
             }
             "randomize" => {
                 rows.push(Self::text_row("随机串长度", self.rule_a_input.clone()));
@@ -3127,6 +3214,85 @@ impl WorkspacePage {
                         )),
                     ),
             )
+            .into_any_element()
+    }
+
+    fn choice_overlay(&self, open: OpenRuleChoice, cx: &mut Context<FileCatApp>) -> AnyElement {
+        let current = self
+            .rules
+            .get(open.index)
+            .map(|rule| rule_choice_value(rule, open.field))
+            .unwrap_or_default();
+        let menu = div()
+            .id("ws-choice-menu")
+            .w(px(open.width))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .p(px(4.0))
+            .rounded(px(R_SM))
+            .bg(rgb(WHITE))
+            .border(px(1.0))
+            .border_color(rgb(LINE2))
+            .shadow_lg()
+            .occlude()
+            .children(open.options.iter().enumerate().map(|(i, (value, label))| {
+                let value = *value;
+                let label = *label;
+                let active = value.eq_ignore_ascii_case(current.trim());
+                div()
+                    .id(SharedString::from(format!("ws-choice-option-{i}-{value}")))
+                    .h(px(32.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .px(px(10.0))
+                    .rounded(px(R_XS))
+                    .bg(rgb(if active { BRAND_SOFT } else { WHITE }))
+                    .hover(|s| s.bg(rgb(BRAND_SOFT_HI)))
+                    .cursor_pointer()
+                    .on_click(cx.listener(
+                        move |this: &mut FileCatApp,
+                              _: &gpui::ClickEvent,
+                              _window: &mut Window,
+                              cx| {
+                            cx.stop_propagation();
+                            let changed = set_rule_choice(
+                                &mut this.workspace.rules,
+                                open.index,
+                                open.field,
+                                value,
+                            );
+                            if changed {
+                                this.workspace.plan = None;
+                                this.workspace.sync_rule_fields(cx);
+                            }
+                            this.workspace.open_choice = None;
+                            cx.notify();
+                        },
+                    ))
+                    .child(text(label, 12.0, if active { BRAND } else { T1 }, active))
+                    .when(active, |d| {
+                        d.child(div().flex_1()).child(icon("check", BRAND, 13.0))
+                    })
+            }));
+        let floating =
+            gpui::deferred(gpui::anchored().position(open.at).child(menu)).with_priority(20);
+        div()
+            .id("ws-choice-dismiss")
+            .absolute()
+            .top(px(0.0))
+            .left(px(0.0))
+            .size_full()
+            .occlude()
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.workspace.open_choice = None;
+                    cx.notify();
+                },
+            ))
+            .child(floating)
             .into_any_element()
     }
 
@@ -4054,6 +4220,8 @@ impl WorkspacePage {
                     )
                 })
                 .into_any_element()
+        } else if let Some(open) = self.open_choice {
+            self.choice_overlay(open, cx)
         } else if self.advanced_open {
             self.advanced_panel(cx)
         } else {

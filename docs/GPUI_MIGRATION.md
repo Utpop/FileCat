@@ -161,3 +161,10 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 - 高级筛选：新增 `AdvancedScanFilter::from_inputs` 与 `scan_root_selected_filtered`，核心支持的关键词包含/排除、扩展名包含/排除、最大深度、内容魔数校验全部接线；非法深度给出中文错误，取消回滚草稿，清空只清草稿，应用后真实重扫。后台单测覆盖解析/边界/真实扫描（含伪装jpg被内容校验跳过，及 IMG_001..030 中 IMG_00 命中9个、IMG_0命中30个的子串语义）。release离屏实际键入 IMG_00+jpg 后摘要对象总数9、已扫描9项、徽标已设2项（ui-fix-release-advanced-applied.png）。
 - 滚动条：新增 `src/scrollbar.rs`，用 GPUI `track_scroll(ScrollHandle)` 记录视口与最大偏移，`canvas` 绘制浅色轨道与深色滑块；仅当 `max_offset.y>0` 时显示，不占滚动内容布局。覆盖全部10处 `overflow_y_scroll`：workspace 规则链/预览/属性/选择器/预设，extract 明细，history 列表，llm 左栏/请求头/整理要求。截图 ui-fix-rule-white-scrollbar.png、ui-fix-advanced-popup.png、ui-fix-llm-instruction.png。
 - 验证：`cargo +nightly test --workspace`：filecat-gpui 35 passed，总196 passed/0 failed，无 warning；release重建后 `dist/FileCat.exe` 19,987,456B SHA-256 `5233E8213456255FB01F808D55447DD4742E7AD4CA12523DE47908575E03CB21`，zip 8,388,402B SHA-256 `7FFB2B77D30A662E2B7B2B392F926E809FA35D854F09429A7DC8D5A425026333`；PE GUI子系统仍为2。
+## 10. 真下拉菜单、属性区迁移、统一宽度与规则浅灰容器（2026-12-21）
+
+- `Select`类规则属性全部改成真下拉浮层：`OpenRuleChoice`记录字段/选项/控件边界，透明`canvas` prepaint探针采控件矩形并经`deferred(anchored().position(...))`在窗口叠层绘制，避免被属性滚动区裁剪或被下方行覆盖。菜单当前项浅蓝+check，hover高亮；选择调用`set_rule_choice`一次写回，不再经过点击轮换；取消点外部。截图 dropdown-number-scope-open-aligned.png、dropdown-number-scope-selected.png、dropdown-release-selected.png。旧轮换函数仅保留测试辅助，新增set_rule_choice断言。
+- `ws-rule-kind`从属性内容首行移到「规则属性」标题右侧红框位置；离屏点它打开24种规则选择器并显示当前类型/高亮，见 rule-kind-selector-in-header.png。
+- 统一 `RULE_CONTROL_WIDTH=300`：属性面板所有 TextInput（A/B/C/步长/锚点/第几次等）及所有中文下拉同宽，标签列112、间距统一，见 dropdown-number-closed.png。
+- 规则链列表仍白底；每条未选中规则容器 F7F7F7 浅灰，选中行仍为 BRAND_SOFT 浅蓝，悬停浅蓝；两规则截图 rules-gray-unselected-blue-selected.png 可见未选中灰、第二条选中蓝。
+- `cargo +nightly test --workspace`：filecat-gpui 35、总196 passed/0 failed，无warning。最终release dist/FileCat.exe 20,028,928B SHA-256 `78931F63D1DEB0DC1828F6ABEB2F4B7A786AE89A13CF9588E84628896F900E6D`；zip 8,407,860B SHA-256 `12C430FFFD91E1F0C41821E29D1E6C604C2C097FC4496569DEBDE31CEF182F75`，GUI子系统2。最终release离屏选下拉第三项成功。
