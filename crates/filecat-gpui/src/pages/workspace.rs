@@ -458,16 +458,16 @@ mod tests {
 
     #[test]
     fn only_relevant_attributes_are_shown_and_old_raw_footer_is_gone() {
-        assert_eq!(rule_label_width("hash"), 62.0);
+        assert_eq!(rule_label_width("hash"), 67.0);
         assert_eq!(RULE_PROP_GAP, 14.0);
-        assert_eq!(rule_label_width("replace"), 51.0);
-        assert_eq!(rule_label_width("randomize"), 62.0);
-        assert_eq!(rule_label_width("number"), 51.0);
-        assert_eq!(rule_label_width("filename_clean"), 84.0);
-        assert_eq!(rule_label_width("llm"), 73.0);
-        assert_eq!(rule_label_width("delete"), 73.0);
+        assert_eq!(rule_label_width("replace"), 55.0);
+        assert_eq!(rule_label_width("randomize"), 67.0);
+        assert_eq!(rule_label_width("number"), 55.0);
+        assert_eq!(rule_label_width("filename_clean"), 91.0);
+        assert_eq!(rule_label_width("llm"), 79.0);
+        assert_eq!(rule_label_width("delete"), 79.0);
         for kind in TEXT_RULE_KINDS {
-            assert!(rule_label_width(kind) >= 51.0);
+            assert!(rule_label_width(kind) >= 55.0);
         }
         assert!(!supports_scope("extension"));
         assert!(!supports_scope("ext_fix"));
@@ -822,8 +822,8 @@ pub const RULE_CONTROL_WIDTH: f32 = 300.0;
 /// 标签文字右缘与控件左缘之间的留白（比上一版10px略宽）。
 pub const RULE_PROP_GAP: f32 = 14.0;
 
-/// 标签列宽只由当前规则最长标签决定：字数×11px + 固定 7px 余量。
-/// 因此不同规则标签左缘留白一致，不会因旧的 62px 下限让短标签规则多出一截空白；
+/// 标签列宽只由当前规则最长标签决定：字数×12px + 固定 7px 余量。
+/// 因此不同规则标签左缘留白一致，也不会让短标签规则多出一截空白；
 /// 文字右对齐、控件左对齐。
 pub fn rule_label_width(kind: &str) -> f32 {
     let chars = match kind {
@@ -833,7 +833,7 @@ pub fn rule_label_width(kind: &str) -> f32 {
         | "extension" => 5,
         _ => 4,
     };
-    (chars as f32) * 11.0 + 7.0
+    (chars as f32) * 12.0 + 7.0
 }
 
 #[derive(Clone, Copy)]
@@ -1401,7 +1401,7 @@ impl WorkspacePage {
             .when(active_filters > 0, |d| {
                 d.child(text(
                     format!("已设 {active_filters} 项"),
-                    11.0,
+                    12.0,
                     BRAND,
                     false,
                 ))
@@ -1462,7 +1462,7 @@ impl WorkspacePage {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(text("规则链", 13.0, T1, false))
+                    .child(text("规则链", 16.0, T1, false))
                     .child(badge(format!("{} 条", self.rules.len()), Tone::Muted))
                     .child(div().flex_1())
                     .child(
@@ -1593,7 +1593,7 @@ impl WorkspacePage {
                                     .whitespace_nowrap()
                                     .text_ellipsis()
                                     .font_family(FONT)
-                                    .text_size(px(11.0))
+                                    .text_size(px(12.0))
                                     .text_color(rgb(if rule.enabled { T2 } else { T3 }))
                                     .child(summary.to_string()),
                             )
@@ -1692,7 +1692,7 @@ impl WorkspacePage {
                     .flex()
                     .items_center()
                     .gap(px(12.0))
-                    .child(text("规则属性", 13.0, T1, false))
+                    .child(text("规则属性", 16.0, T1, false))
                     .child(div().flex_1())
                     .child(match self.selected_rule.and_then(|i| self.rules.get(i)) {
                         Some(_) => div()
@@ -1813,9 +1813,9 @@ impl WorkspacePage {
             .items_center()
             .gap(px(8.0))
             .py(px(7.0))
-            .child(text("预览", 13.0, T1, false))
+            .child(text("预览", 16.0, T1, false))
             .child(div().flex_1())
-            .child(text("排序方式", 11.0, T2, false))
+            .child(text("排序方式", 12.0, T2, false))
             .child(sort)
             .child(div().w(px(8.0)))
             .child(
@@ -2638,7 +2638,7 @@ impl WorkspacePage {
                     .flex_none()
                     .flex()
                     .justify_end()
-                    .child(text(label, 11.0, T2, false)),
+                    .child(text(label, 12.0, T2, false)),
             )
             .child(control)
             .into_any_element()
@@ -2735,7 +2735,7 @@ impl WorkspacePage {
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .child(text(label, 11.0, T2, false))
+                .child(text(label, 12.0, T2, false))
                 .child(div().w(px(56.0)).flex_none().child(input))
         };
         div()
@@ -2750,7 +2750,7 @@ impl WorkspacePage {
                     .flex_none()
                     .flex()
                     .justify_end()
-                    .child(text("起始值", 11.0, T2, false)),
+                    .child(text("起始值", 12.0, T2, false)),
             )
             .child(
                 div()
@@ -3256,8 +3256,8 @@ impl WorkspacePage {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(text("高级筛选", 15.0, T1, true))
-                    .child(text("只保留符合条件的文件或文件夹", 11.0, T3, false)),
+                    .child(text("高级筛选", 16.0, T1, true))
+                    .child(text("只保留符合条件的文件或文件夹", 12.0, T3, false)),
             )
             .child(Self::text_row("文件名包含", self.adv_only_input.clone()))
             .child(Self::text_row("文件名不含", self.adv_exclude_input.clone()))
@@ -3293,7 +3293,7 @@ impl WorkspacePage {
             )
             .child(text(
                 "包含子文件夹、隐藏项和扫描类型由上方主工具栏控制。",
-                11.0,
+                12.0,
                 T3,
                 false,
             ))
@@ -3586,7 +3586,7 @@ impl WorkspacePage {
                                             .flex()
                                             .flex_col()
                                             .gap(px(5.0))
-                                            .child(text(*group_name, 11.0, T3, true))
+                                            .child(text(*group_name, 12.0, T3, true))
                                             .child(
                                                 div()
                                                     .flex()
@@ -3681,7 +3681,7 @@ impl WorkspacePage {
                                                                     .whitespace_nowrap()
                                                                     .text_ellipsis()
                                                                     .font_family(FONT)
-                                                                    .text_size(px(10.0))
+                                                                    .text_size(px(12.0))
                                                                     .text_color(rgb(T3))
                                                                     .child(hint),
                                                             )
@@ -3700,7 +3700,7 @@ impl WorkspacePage {
                                 .gap(px(8.0))
                                 .child(text(
                                     "参数在选中规则的右侧「规则属性」中填写；预览后才会落盘。",
-                                    11.0,
+                                    12.0,
                                     T3,
                                     false,
                                 ))
@@ -4164,10 +4164,10 @@ impl WorkspacePage {
                                                     T2,
                                                     false,
                                                 ))
-                                                .child(text(name, 13.0, T1, false))
+                                                .child(text(name, 16.0, T1, false))
                                                 .child(text(
                                                     if note.is_empty() { "（无说明）".to_string() } else { note },
-                                                    11.0,
+                                                    12.0,
                                                     T3,
                                                     false,
                                                 )),
@@ -4302,7 +4302,7 @@ impl WorkspacePage {
                                         .bg(rgb(S1))
                                         .child(text(file_name, 12.0, T1, false))
                                         .child(badge("读取失败", Tone::Err))
-                                        .child(text("预设 JSON 解析失败，已跳过；可打开目录检查或删除该文件", 11.0, T3, false))
+                                        .child(text("预设 JSON 解析失败，已跳过；可打开目录检查或删除该文件", 12.0, T3, false))
                                         }))
                                         .child(summary),
                                 )

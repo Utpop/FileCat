@@ -51,7 +51,7 @@ cargo +nightly build --release -p filecat-gpui
 powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 ```
 
-- 最新优化产物：`dist/FileCat.exe` / `dist/gpui/FileCat-4.0.0-win64-gpui.exe`，20,141,056B，SHA-256 `CB5E0D4C46710FA2E7D259F41ACA95779D4849688F5AA97977702B18D758015F`，PE Subsystem=2。
+- 最新优化产物：`dist/FileCat.exe` / `dist/gpui/FileCat-4.0.0-win64-gpui.exe`，20,142,592B，SHA-256 `145D015A6A31EC7C77D2071AE38B8DC1FCC1061CE59C2CAF2F350A0964450DF3`，PE Subsystem=2。
 - 最新 zip：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`，8,437,595B，SHA-256 `6DAE1AD3D36A4CB647129034CC25D443FB7F11C8B627BA2929132B3EECFAA33E`，只含 exe 与 1681B README。
 - GitHub 默认分支 `R_GPUI`；Release `v4.0.0` 已发布并设为 Latest，标签 commit `84869b6`，zip/exe digest 与上表一致；后续 README 元数据提交在分支 HEAD，不在 tag 内。
 - 只提交源码/文档；`target/`、`dist/`、临时截图不入库。中文提交，推送 `origin R_GPUI`，不强制推送、不改写历史。
@@ -106,3 +106,5 @@ powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 
 - **真实GUI回归发现并修复（提取设置陈旧计划）**：预览后把同名处理从自动改名改成覆盖（危险），旧实现只更新下拉索引，未清空已生成计划；危险确认写明会覆盖并备份，但执行仍用旧计划的目标名，实际落到 
 1 (2).txt、p1 (2).jpg，根目录旧文件未替换。修复：ExtractPage::invalidate_plan 清空 plan/options/items/统计/进度并提示「选项已改动，请重新扫描预览」；搬运方式/深度/冲突策略变更、类型切换、清理空文件夹切换、排除目录/扩展名编辑均走该失效逻辑；运行中不打断。真实可见GUI复测新release：选覆盖后立即显示已扫描0/清单空/开始提取禁用；重扫显示冲突项可执行、说明危险将覆盖；确认后实际替换根目录 n1.txt=SOURCE-N1、p1.jpg=JPEGDATA，备份旧11B/12B目标；撤销恢复旧目标与原 docs/photos 文件。35应用测试通过，新exe CB5E…015F、zip 6DAE…A33E。
+
+- **字体显示优化（整数倍率字号）**：全应用字号统一到 12 / 16 / 24px 整数阶梯（原 10/11/13/14/15/22px 等），在 Windows 125% 缩放（如 1920×1080）下对应 15/20/30 物理像素，避免 11/13/15px 等产生 13.75/16.25/18.75 非整数物理像素导致发虚。文本辅助行高 ceil(size*1.35) 仍为整数；同步调整显式行高（弹窗正文 24px、按钮/输入外壳 20px、标签/徽标/状态栏 16px）和普通/主/行动按钮字号 16px。规则标签列宽公式改为 字数×12+7（4字55、5字67、6字79、7字91），编号首行与复选项仍对齐；按钮字体表：Normal/Primary/Cta=16px，Sm/Mid=12px。全仓 font_size/text_size/text() 扫描无小数、无 .5 字号。真实 release 窗口离屏/可见截图 + Windows OCR 核对工作台/规则属性/提取/执行记录/供应商四页标题与正文完整显示，规则预览正常。

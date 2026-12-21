@@ -52,7 +52,7 @@ pub fn button(
     disabled: bool,
 ) -> Stateful<Div> {
     let (height, font, radius, px_l, px_r) = match kind {
-        ButtonKind::Normal | ButtonKind::Primary | ButtonKind::Cta => (34.0, 14.0, 6.0, 12.0, 12.0),
+        ButtonKind::Normal | ButtonKind::Primary | ButtonKind::Cta => (34.0, 16.0, 6.0, 12.0, 12.0),
         ButtonKind::Sm | ButtonKind::SmBrand | ButtonKind::SmSoft => (26.0, 12.0, 5.0, 9.0, 9.0),
         ButtonKind::Mid => (30.0, 12.0, 5.0, 10.0, 10.0),
     };
@@ -127,8 +127,8 @@ pub fn badge(label: impl Into<SharedString>, tone: Tone) -> Div {
         .bg(rgb(bg))
         .text_color(rgb(fg))
         .font_family(FONT)
-        .text_size(px(11.0))
-        .line_height(px(15.0))
+        .text_size(px(12.0))
+        .line_height(px(16.0))
         .whitespace_nowrap()
         .child(label.into())
 }
@@ -158,8 +158,8 @@ pub fn chip(label: &'static str, value: impl ToString, tone: Tone) -> Div {
         .child(
             div()
                 .font_family(FONT)
-                .text_size(px(11.0))
-                .line_height(px(15.0))
+                .text_size(px(12.0))
+                .line_height(px(16.0))
                 .text_color(rgb(fg))
                 .whitespace_nowrap()
                 .child(label),
@@ -274,8 +274,8 @@ pub fn input_shell(
             .whitespace_nowrap()
             .text_ellipsis()
             .font_family(FONT)
-            .text_size(px(13.0))
-            .line_height(px(18.0))
+            .text_size(px(16.0))
+            .line_height(px(20.0))
             .text_color(rgb(if placeholder { T2 } else { T1 }))
             .child(value.into()),
     )
@@ -304,7 +304,7 @@ pub fn page_head(
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(text(title, 22.0, T1, true))
+                .child(text(title, 24.0, T1, true))
                 .child(text(subtitle, 12.0, T2, false)),
         )
         .child(
@@ -330,6 +330,6 @@ pub fn empty_state(icon_name: &'static str, title: &'static str, hint: &'static 
         .justify_center()
         .gap(px(4.0))
         .child(div().mb(px(6.0)).child(icon(icon_name, 0xC4C4C4, 40.0)))
-        .child(text(title, 15.0, T1, false))
+        .child(text(title, 16.0, T1, false))
         .child(text(hint, 12.0, T3, false))
 }

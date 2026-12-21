@@ -308,8 +308,8 @@ impl LlmPage {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(text(title, 13.0, T1, false))
-                    .child(text(desc, 11.0, T3, false)),
+                    .child(text(title, 16.0, T1, false))
+                    .child(text(desc, 12.0, T3, false)),
             )
             .child(control)
             .into_any_element()
@@ -321,7 +321,7 @@ impl LlmPage {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(text(title, 13.0, T1, false))
+            .child(text(title, 16.0, T1, false))
             .child(card)
             .into_any_element()
     }
@@ -393,7 +393,7 @@ impl LlmPage {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(text("当前生效", 13.0, T1, false))
+                    .child(text("当前生效", 16.0, T1, false))
                     .child(div().flex_1())
                     .child(badge_el),
             );
@@ -426,7 +426,7 @@ impl LlmPage {
         }
         col.child(text(
             "改完要点「保存配置」；密钥不会写进预设与日志",
-            11.0,
+            12.0,
             T3,
             false,
         ))
@@ -502,9 +502,9 @@ impl LlmPage {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(text("整理要求", 13.0, T1, false))
+                    .child(text("整理要求", 16.0, T1, false))
                     .child(div().flex_1())
-                    .child(text(format!("{lines} 行"), 11.0, T3, false)),
+                    .child(text(format!("{lines} 行"), 12.0, T3, false)),
             )
             .child(
                 div()
@@ -1210,10 +1210,10 @@ impl LlmPage {
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
-                .child(text("自定义请求头", 13.0, T1, false))
+                .child(text("自定义请求头", 16.0, T1, false))
                 .child(text(
                     "可选。每行一条 Key: Value，同名覆盖；值内分号/冒号均可保留，编辑后随保存/测连/拉模型生效",
-                    11.0,
+                    12.0,
                     T3,
                     false,
                 ))

@@ -517,7 +517,7 @@ impl ExtractPage {
             .flex_none()
             .items_center()
             .gap(px(6.0))
-            .child(text(label, 11.0, T2, false))
+            .child(text(label, 12.0, T2, false))
             .child(control)
             .into_any_element()
     }
@@ -543,7 +543,7 @@ impl ExtractPage {
             .gap(px(8.0))
             .px(px(14.0))
             .py(px(10.0))
-            .child(text("提取清单", 14.0, T1, false))
+            .child(text("提取清单", 16.0, T1, false))
             .child(div().w(px(8.0)))
             .child(filter)
             .child(div().w(px(8.0)))
@@ -677,7 +677,7 @@ impl ExtractPage {
             cell = cell
                 .border_r(px(1.0))
                 .border_color(rgb(LINE))
-                .child(text(*title, 11.0, T2, false));
+                .child(text(*title, 12.0, T2, false));
             header = header.child(cell);
         }
         let query = self.filter_input.read(cx).text().trim().to_lowercase();
@@ -756,7 +756,7 @@ impl ExtractPage {
                                 .child(icon(if collapsed { "right" } else { "down" }, T2, 12.0))
                                 .child(icon("folder", T2, 13.0))
                                 .child(text(group.clone(), 12.0, T1, false))
-                                .child(text(format!("{count} 项"), 11.0, T3, false))
+                                .child(text(format!("{count} 项"), 12.0, T3, false))
                                 .into_any_element(),
                         );
                     }
@@ -1149,7 +1149,7 @@ impl ExtractPage {
                         },
                     ))),
             )
-            .child(text(self.progress_label.clone(), 11.0, T2, false));
+            .child(text(self.progress_label.clone(), 12.0, T2, false));
         let footer_row = div()
             .flex()
             .items_center()

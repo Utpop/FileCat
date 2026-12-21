@@ -634,7 +634,7 @@ impl FileCatApp {
                     .flex()
                     .items_center()
                     .font_family(FONT)
-                    .text_size(px(15.0))
+                    .text_size(px(16.0))
                     .line_height(px(20.0))
                     .font_weight(FontWeight::NORMAL)
                     .text_color(rgb(T1))
@@ -649,8 +649,8 @@ impl FileCatApp {
                     .rounded(px(R_XS))
                     .bg(rgb(S2))
                     .font_family(FONT)
-                    .text_size(px(11.0))
-                    .line_height(px(15.0))
+                    .text_size(px(12.0))
+                    .line_height(px(16.0))
                     .text_color(rgb(T2))
                     .child(version),
             )
@@ -709,8 +709,8 @@ impl FileCatApp {
                     .child(
                         div()
                             .font_family(FONT)
-                            .text_size(px(13.0))
-                            .line_height(px(18.0))
+                            .text_size(px(16.0))
+                            .line_height(px(20.0))
                             .text_color(rgb(if active { BRAND } else { T2 }))
                             .child(label),
                     ),
@@ -810,8 +810,8 @@ impl FileCatApp {
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .font_family(FONT)
-                        .text_size(px(11.0))
-                        .line_height(px(15.0))
+                        .text_size(px(12.0))
+                        .line_height(px(16.0))
                         .text_color(rgb(T3))
                         .child(detail),
                 ),
@@ -838,7 +838,8 @@ impl FileCatApp {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .font_family(FONT)
-                    .text_size(px(11.0))
+                    .text_size(px(12.0))
+                    .line_height(px(16.0))
                     .text_color(rgb(T2))
                     .child(self.status.clone()),
             )
@@ -846,7 +847,8 @@ impl FileCatApp {
                 div()
                     .flex_none()
                     .font_family(FONT)
-                    .text_size(px(11.0))
+                    .text_size(px(12.0))
+                    .line_height(px(16.0))
                     .text_color(rgb(T3))
                     .child(self.status_path.clone()),
             )
@@ -891,8 +893,8 @@ impl FileCatApp {
                         .child(
                             div()
                                 .font_family(FONT)
-                                .text_size(px(13.0))
-                                .line_height(px(21.0))
+                                .text_size(px(16.0))
+                                .line_height(px(24.0))
                                 .text_color(rgb(T1))
                                 .child(body),
                         )
@@ -941,8 +943,8 @@ impl FileCatApp {
                         .child(
                             div()
                                 .font_family(FONT)
-                                .text_size(px(13.0))
-                                .line_height(px(21.0))
+                                .text_size(px(16.0))
+                                .line_height(px(24.0))
                                 .text_color(rgb(T1))
                                 .child("将从提取日志目录读取最新一份仍有效的记录并还原文件。\n\n目标被后续修改或原位置已有文件时会跳过并报告，不会强制覆盖；失败或跳过会保留日志与备份，可稍后重试。"),
                         )
@@ -999,8 +1001,8 @@ impl FileCatApp {
                         .child(
                             div()
                                 .font_family(FONT)
-                                .text_size(px(13.0))
-                                .line_height(px(21.0))
+                                .text_size(px(16.0))
+                                .line_height(px(24.0))
                                 .text_color(rgb(T1))
                                 .child(message),
                         )
@@ -1087,8 +1089,8 @@ impl FileCatApp {
                         .child(
                             div()
                                 .font_family(FONT)
-                                .text_size(px(13.0))
-                                .line_height(px(21.0))
+                                .text_size(px(16.0))
+                                .line_height(px(24.0))
                                 .text_color(rgb(T1))
                                 .child(message),
                         )
@@ -1162,8 +1164,8 @@ impl FileCatApp {
                     .child(
                         div()
                             .font_family(FONT)
-                            .text_size(px(13.0))
-                            .line_height(px(21.0))
+                            .text_size(px(16.0))
+                            .line_height(px(24.0))
                             .text_color(rgb(T1))
                             .child(message),
                     )

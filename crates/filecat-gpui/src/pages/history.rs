@@ -363,7 +363,7 @@ impl HistoryPage {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .font_family(FONT)
-                    .text_size(px(11.0))
+                    .text_size(px(12.0))
                     .text_color(rgb(T2))
                     .child(log_name),
             )
@@ -438,7 +438,7 @@ impl HistoryPage {
         let panel = panel.when(limited, |d| {
             d.child(text(
                 "明细超过 300 条，仅显示前 300 条；完整内容请打开日志文件。",
-                11.0,
+                12.0,
                 T3,
                 false,
             ))
@@ -584,7 +584,7 @@ impl HistoryPage {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .font_family(FONT)
-                    .text_size(px(11.0))
+                    .text_size(px(12.0))
                     .text_color(rgb(T3))
                     .child(meta_text),
             )
@@ -722,7 +722,7 @@ impl HistoryPage {
                     )
                     .child(text(
                         "%APPDATA%\\FileCat 下 Name_backup 与 Extract\\Rollback_Log",
-                        11.0,
+                        12.0,
                         T3,
                         false,
                     )),
