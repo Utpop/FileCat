@@ -168,3 +168,9 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 - 统一 `RULE_CONTROL_WIDTH=300`：属性面板所有 TextInput（A/B/C/步长/锚点/第几次等）及所有中文下拉同宽，标签列112、间距统一，见 dropdown-number-closed.png。
 - 规则链列表仍白底；每条未选中规则容器 F7F7F7 浅灰，选中行仍为 BRAND_SOFT 浅蓝，悬停浅蓝；两规则截图 rules-gray-unselected-blue-selected.png 可见未选中灰、第二条选中蓝。
 - `cargo +nightly test --workspace`：filecat-gpui 35、总196 passed/0 failed，无warning。最终release dist/FileCat.exe 20,028,928B SHA-256 `78931F63D1DEB0DC1828F6ABEB2F4B7A786AE89A13CF9588E84628896F900E6D`；zip 8,407,860B SHA-256 `12C430FFFD91E1F0C41821E29D1E6C604C2C097FC4496569DEBDE31CEF182F75`，GUI子系统2。最终release离屏选下拉第三项成功。
+## 11. 表单标签紧凑对齐与类型胶囊（2026-12-21）
+
+- `prop_row` 标签列 112→90px，右对齐，label-control gap 10→8px；全部规则属性与高级筛选同用。全部控件宽度仍300px，最长规则标签（非法字符替换为7字）仍完整容纳；截图 tight-props-pill.png、tight-advanced.png。
+- 规则属性标题区类型控件改品牌胶囊样式（BRAND_SOFT底、BRAND_OFF边框、BRAND文字、铅笔+arrdown图标），文案「更改类型 + 当前类型」，点击逻辑不变打开24种选择器。
+- 高级筛选popup padding16→14、gap10→8更紧凑；渲染改用deferred(priority15)确保位于叠层。固定窗口关/开逐像素比对x=350列仅底部内容区域变化，卡片/预览几何位置一致，截图 layout-closed.png/layout-open-before-fix.png及tight-advanced.png。
+- 复测 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。最终release：dist/FileCat.exe 20,042,240B SHA-256 `0ED75B3D257CDB9D8A0AF0AE36B2D366EC023BB617806B4F9EED5B0BF98B2FFF`；zip 8,408,307B SHA-256 `56DA8C6C6393B36EEF17356F0358B17EAF6CD9E1E2DB3A118A5F343FB5337D70`。
