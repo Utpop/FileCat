@@ -1,38 +1,17 @@
-# 内联依赖（PySide6 运行时，约 169 MB）：不入库，装依赖见 requirements.txt
-_vendor/
-
-# Python 字节码与缓存
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-
-# 打包产物（build_exe.py 生成，发布时手动上传 Release）
-build/
-dist/
-*.spec
-
-# Rust 构建产物（cargo target 与本地产出的 wheel，不入库；Cargo.lock 要入库）
+# Rust 构建产物（Cargo.lock 入库）
 /target/
 
-# 验证脚本产生的临时目录与截图产物
-# 每个套件用自己的目录：run_tests→_verify_run，test_edges→_verify_edges，
-# ui_smoke→_verify_gui_tmp（跑完各自清理，互不牵连）
+# 本地构建与交付输出：优化 exe / zip 与验证截图均不入库
+/dist/
+
+# 测试/后台验证临时产物
 _verify_tmp/
-_verify_run/
-_verify_bench/
-_verify_gui_tmp/
 _verify_shots/
 
-# 重命名执行日志（含用户真实路径，绝不入库）
+# 重命名/提取运行日志（含用户真实路径，绝不入库）
 _rename_logs/
 Name_backup/
-
-# 文件提取撤销日志与覆盖备份。3.0.2 起改存到 %APPDATA%\FileCat\Extract\Rollback_Log，
-# 这里的忽略规则保留：老版本/从旧位置跑过时，程序目录里仍可能留下这个文件夹。
 Extract/
-
-# 界面偏好落盘的兜底副本（runtime state，含本机绝对路径）
 gui_state.json
 
 # 编辑器 / 系统杂项

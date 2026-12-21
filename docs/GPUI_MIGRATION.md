@@ -1,9 +1,9 @@
 # FileCat · Python GUI → 纯 Rust GPUI 迁移
 
-> 分支：`R_GPUI`。目标：桌面程序完全由 Rust 编写，使用 GPUI 0.3.0 原生渲染，
-> 运行期不加载 Python / PySide6 / PyO3；四页的布局、令牌、文案、交互与 Python 版一致。
+> 分支：`R_GPUI`。桌面程序现由纯 Rust 编写，使用 GPUI 0.3.0 原生渲染，
+> 运行期不加载 Python / PySide6 / PyO3。旧 Python/PySide6/PyO3 源码、脚本、本地构建物已从工作树删除。
 >
-> 本文随迁移进度更新。状态只有三种：`已完成` / `已有基础，待补全` / `未开始`。
+> 本文是迁移过程与具体验证证据的记录；文中出现的 Python 文件名/界面术语仅用于说明历史对照与设计口径，对应源码已不在当前工作树。当前维护事实与已知限制以仓库根 `AGENT.MD` 为准。
 
 ## 1. 为什么是 GPUI 0.3.0
 
@@ -40,8 +40,8 @@ build.rs              winresource：把仓库 assets/app_icon.ico 与版本信�
     llm.rs              供应商配置
 ```
 
-`namecat-core` / `namecat-extract-core` 不做破坏性改动；`namecat-py` 暂时保留给旧版
-Python 入口与既有回归脚本，纯 Rust 二进制不链接它。迁移完成后再决定是否移除 Python 资产。
+`namecat-core` / `namecat-extract-core` 是当前唯一的重命名/提取核心；`namecat-py`、旧
+Python 引擎/界面/适配器/workers/验证脚本及 Python 打包脚本均已移除。工作区只含三个 Rust crate。
 
 ## 3. 运行与验证
 

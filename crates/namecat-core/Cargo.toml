@@ -1,6 +1,6 @@
 [package]
 name = "namecat-core"
-description = "NameCat 重命名引擎核心（纯 Rust，无 Python 依赖）"
+description = "FileCat 重命名与文件管理纯 Rust 核心"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,6 @@ license.workspace = true
 [dependencies]
 thiserror.workspace = true
 fancy-regex.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 unicode-normalization.workspace = true
 md-5.workspace = true

@@ -35,10 +35,10 @@ pub use error::{Error, ErrorKind, Result};
 /// 引擎版本号：唯一来源是 workspace 的 `Cargo.toml`。
 ///
 /// `rust_build.py` 会校验它与 `engine/__init__.py` 的 `APP_VER` 一致，
-/// 因此 `namecat_py.APP_VER` 永远不会和界面显示的版本对不上。
+/// 因此原生界面显示的版本与核心版本永远不会对不上。
 pub const APP_VER: &str = env!("CARGO_PKG_VERSION");
 
-/// 构建信息，供 `namecat_py._hello()` 自检用（不对外承诺任何语义）。
+/// 构建信息，供原生应用与测试自检用（不对外承诺任何语义）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildInfo {
     pub app_name: &'static str,
