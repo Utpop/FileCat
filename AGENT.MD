@@ -4,10 +4,10 @@
 
 ## 1. 项目与工具链
 
-- **FileCat 3.0.14**：Windows 10/11 x64 批量重命名、文件提取、执行记录与 LLM 供应商配置桌面工具，现已迁移为**纯 Rust + 官方 GPUI 0.3**。
+- **FileCat 4.0.0**：Windows 10/11 x64 批量重命名、文件提取、执行记录与 LLM 供应商配置桌面工具，现已迁移为**纯 Rust + 官方 GPUI 0.3**。
 - 唯一可执行入口是 `crates/filecat-gpui`，binary 名 `FileCat`。运行期不依赖 Python、PySide6、PyO3，也不读取外部前端资源：图标、应用图标均由编译期 `include_bytes!` 内嵌。
 - 官方 `gpui` / `gpui_platform` 正式版为 0.3.0。`gpui-macros` 使用未稳定 `trim_prefix_suffix`，根 `rust-toolchain.toml` 固定 nightly；nightly 只影响编译。
-- 版本只在根 `Cargo.toml` 的 `[workspace.package].version` 维护为 `3.0.14`；`namecat_core::APP_VER` 与窗口标题 `FileCat 3.0.14` 使用同一值。`build.rs` 用 `winresource` 嵌入 `assets/app_icon.ico` 与版本资源。
+- 版本只在根 `Cargo.toml` 的 `[workspace.package].version` 维护为 `4.0.0`；`namecat_core::APP_VER` 与窗口标题 `FileCat 4.0.0` 使用同一值。`build.rs` 用 `winresource` 嵌入 `assets/app_icon.ico` 与版本资源。
 - 工作区仅三个成员：`crates/filecat-gpui`、`crates/namecat-core`、`crates/namecat-extract-core`；`Cargo.lock` 不再含 `namecat-py`/`pyo3`。
 
 ## 2. 仓库地图
@@ -56,8 +56,8 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 ```
 
 - 格式化：`cargo +stable fmt --package filecat-gpui`（nightly 未装 rustfmt）。nightly 未装 clippy，`cargo clippy` 不可用。
-- 最新验证（用户反馈修复后）：`cargo +nightly test --workspace` 全部通过，**filecat-gpui 31 passed / 0 failed**，其余 core 测试与 doctest 全部通过，共 192 passed；编译无 warning。
-- 最新纯 Rust 交付包：`dist/gpui/FileCat-3.0.14-gpui-win64.zip`（7.96 MB / 8,346,672字节，SHA-256 `784C83C7ABFDCA8D8D58F770ED63C69874222275F99385056A900E6A5EC9C186`）。`dist/FileCat.exe` 与 `dist/gpui/FileCat-3.0.14-win64-gpui.exe` 为同一份优化单文件（19,851,776字节，SHA-256 `E5103612E54F6E83EA6DEA628A15F729983FD862812F5F4CE7E4596F1392EAFA`）；PE32+ Subsystem=2（Windows GUI，无控制台窗口）。zip 只含 `FileCat.exe` 与该版 `README.md`，无 Python/PySide/PyO3。
+- 最新验证（用户反馈修复后）：`cargo +nightly test --workspace` 全部通过，**filecat-gpui 34 passed / 0 failed**，其余 core 测试与 doctest 全部通过，共 195 passed；编译无 warning。
+- 最新纯 Rust 交付包：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`（7.97 MB / 8,359,722字节，SHA-256 `7A9A2591D497AE0D7DA0586A6CAACDF051C24E54841950AC9E8A7B71BF26700E`）。`dist/FileCat.exe` 与 `dist/gpui/FileCat-4.0.0-win64-gpui.exe` 为同一份优化单文件（19,854,848字节，SHA-256 `89B7FB026489FD118927C0F5EBDE9703D945A5549B57CB294DD611CD3C266D7E`）；PE32+ Subsystem=2（Windows GUI，无控制台窗口）。zip 只含 `FileCat.exe` 与该版 `README.md`，无 Python/PySide/PyO3。
 
 ## 4. 已验证能力（详细证据见 `docs/GPUI_MIGRATION.md`）
 
@@ -66,7 +66,7 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 - 扫描目录/路径拖入、可编辑路径、类型/递归/隐藏/高级筛选；24 种规则与参数；高级 selector/charset/occurrence、编号步长/范围/倒序、skip_ext/keep_sep；A 输入占位提示按规则类型同步。
 - **规则类型选择器（用户反馈修复）**：点「添加规则」不再直接塞入默认「文本替换」，而是打开模态选择器，按 6 组展示核心注册表的全部 24 种规则（增删与替换/切取/修饰与规范化/编号随机日期/模板哈希扩展名/智能）；默认窗口可一次看全，最小窗口可滚动。真实离屏点击「添加规则」→选「正则替换」：规则链1条且右侧显示正则替换参数，状态栏「已添加规则：正则替换」。点右侧规则类型下拉不再循环，打开同一选择器并高亮当前类型；实点「LLM 智能精简」：规则仍1条、类型/参数切换为 LLM，状态栏「已切换规则类型：LLM 智能精简（参数已重置）」。新增单测校验24种无重无漏、Add/Replace/未知/越界语义。
 - 预设：加载内置/自定义、保存当前、编辑名称说明/内置另存、删除/隐藏二次确认、坏 JSON 行与数量汇总、恢复内置、导出与导入真实 rfd 对话框往返、打开预设目录。
-- 预览原生算名/校验/状态/摘要；行勾选真实可点，摘要与执行按勾选排除；未勾选 ok 不落盘。
+- **v4.0.0 规则属性重排（用户反馈）**：按规则类型只显示真正使用的字段（隐藏参数 B/C、无意义的范围/定位/出现次数/扩展名保护），标签与占位提示全中文；枚举设置改为中文选项循环选择并写回核心值（大小写转换方式、插入/编号位置、切取保留/方向、编号范围、校验算法与位置、转换方向、扩展名操作、无法识别时策略、LLM 输出语言与命名风格等），数值/文本仍有明确中文说明。移除底部灰色英文代号说明段；规则链摘要与选择器用途也中文化。`move` 默认改为第2个字符起取1个移到第1位，默认即可见有效变化；编号/序列化倒序改为中文复选。离屏实测：LLM 属性仅整理要求/输出语言(中文)/命名风格(自然可读)/最大长度，点击命名风格显示「尽量简短的关键词」且摘要同步；编号属性中文分组，真实预览 IMG_2024_photo.jpg→1IMG_2024_photo.jpg；最终 release EXE 冒烟同样通过。新增单测覆盖中文选项到核心值循环映射，以及24种规则逐一用界面默认/对应选项对夹具真实变换（含哈希、真实PNG文件头改正扩展名、LLM上下文注入等）；当前共34项应用测试全通过。- 预览原生算名/校验/状态/摘要；行勾选真实可点，摘要与执行按勾选排除；未勾选 ok 不落盘。
 - **真实 GUI/磁盘验证**：规则 a→z 预览/确认/落盘/撤销；模板 `{n}` 预览5项，取消首行勾选后 Ctrl+Enter 确认仅重命名4项；原 cover.jpg 保留，其余落地为 2.jpg/3.txt/4.jpg/5.mp4，生成日志1504B。
 - CSV：真实原生保存框导出678B UTF-8 BOM、8列表头与5行夹具真实数据。
 

@@ -19,8 +19,8 @@ use crate::zhconv;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 // --------------------------------------------------------------------------- //
 // 规则类型表
@@ -73,7 +73,11 @@ pub const RULE_KINDS: &[RuleKind] = &[
     RuleKind {
         id: "regex",
         text: "正则替换",
-        params: &[(A, "正则表达式"), (B, "替换为（\\1 或 {name} 引用）"), (C, "")],
+        params: &[
+            (A, "正则表达式"),
+            (B, "替换为（\\1 或 {name} 引用）"),
+            (C, ""),
+        ],
         note: "非法正则原样返回，不抛异常",
     },
     // 四条「只保留 / 删除 某字符之前 / 之后」原本是四个独立规则，实际只是
@@ -93,7 +97,11 @@ pub const RULE_KINDS: &[RuleKind] = &[
     RuleKind {
         id: "case",
         text: "大小写",
-        params: &[(A, "upper/lower/title/sentence/capitalize"), (B, ""), (C, "")],
+        params: &[
+            (A, "upper/lower/title/sentence/capitalize"),
+            (B, ""),
+            (C, ""),
+        ],
         note: "",
     },
     RuleKind {
@@ -190,13 +198,21 @@ pub const RULE_KINDS: &[RuleKind] = &[
     RuleKind {
         id: "randomize",
         text: "随机化",
-        params: &[(A, "随机串长度"), (B, "字符集（默认 0-9a-z）"), (C, "位置 prefix/suffix")],
+        params: &[
+            (A, "随机串长度"),
+            (B, "字符集（默认 0-9a-z）"),
+            (C, "位置 prefix/suffix"),
+        ],
         note: "",
     },
     RuleKind {
         id: "date_insert",
         text: "插入日期",
-        params: &[(A, "日期风格 yyyy-mm-dd"), (B, ""), (C, "位置 prefix/suffix")],
+        params: &[
+            (A, "日期风格 yyyy-mm-dd"),
+            (B, ""),
+            (C, "位置 prefix/suffix"),
+        ],
         note: "默认取文件修改时间",
     },
     RuleKind {
@@ -221,7 +237,11 @@ pub const RULE_KINDS: &[RuleKind] = &[
     RuleKind {
         id: "llm",
         text: "LLM 智能精简",
-        params: &[(A, "整理要求（留空=用要求文件）"), (B, "输出语言（zh/en…）"), (C, "名字最大长度")],
+        params: &[
+            (A, "整理要求（留空=用要求文件）"),
+            (B, "输出语言（zh/en…）"),
+            (C, "名字最大长度"),
+        ],
         note: "调用大模型把名字里的无意义片段（编号、日期戳、相机前缀、下载站后缀…）\
                精简成可读短语；要求可在 %APPDATA%\\NameCat\\llm_instruction.txt 里改，\
                也可由 --llm-instruction 临时指定；整批一次请求，离线/无 Key 时自动跳过",
@@ -231,25 +251,53 @@ pub const RULE_KINDS: &[RuleKind] = &[
 /// 未知规则种类时的兜底（`--list-rules` 的可用列表也用它）。
 pub const CLI_ALIASES: &[(&str, &str)] = &[
     ("cut", "cut"),
-    ("remove-char", "remove_chars"), ("remove-chars", "remove_chars"),
-    ("remove_char", "remove_chars"), ("strip-chars", "remove_chars"),
-    ("replace", "replace"), ("regex", "regex"), ("regexp", "regex"),
+    ("remove-char", "remove_chars"),
+    ("remove-chars", "remove_chars"),
+    ("remove_char", "remove_chars"),
+    ("strip-chars", "remove_chars"),
+    ("replace", "replace"),
+    ("regex", "regex"),
+    ("regexp", "regex"),
     ("template", "template"),
-    ("ext-fix", "ext_fix"), ("extfix", "ext_fix"), ("filetype", "ext_fix"),
+    ("ext-fix", "ext_fix"),
+    ("extfix", "ext_fix"),
+    ("filetype", "ext_fix"),
     ("insert", "insert"),
-    ("lower", "case_lower"), ("upper", "case_upper"), ("title", "case_title"),
-    ("case-sentence", "case_sentence"), ("sentence", "case_sentence"),
-    ("trim", "trim"), ("insert", "insert"), ("delete", "delete"),
-    ("number", "number"), ("serialize", "number"), ("seq", "number"),
-    ("slug", "slug"), ("translit", "translit"), ("hash", "hash"),
-    ("zh", "zhconv"), ("zhconv", "zhconv"), ("s2t", "zhconv"), ("t2s", "zhconv"),
+    ("lower", "case_lower"),
+    ("upper", "case_upper"),
+    ("title", "case_title"),
+    ("case-sentence", "case_sentence"),
+    ("sentence", "case_sentence"),
+    ("trim", "trim"),
+    ("insert", "insert"),
+    ("delete", "delete"),
+    ("number", "number"),
+    ("serialize", "number"),
+    ("seq", "number"),
+    ("slug", "slug"),
+    ("translit", "translit"),
+    ("hash", "hash"),
+    ("zh", "zhconv"),
+    ("zhconv", "zhconv"),
+    ("s2t", "zhconv"),
+    ("t2s", "zhconv"),
     ("简繁", "zhconv"),
-    ("clean", "filename_clean"), ("filename-clean", "filename_clean"),
-    ("move", "move"), ("pad", "pad_numbers"), ("pad-numbers", "pad_numbers"),
-    ("collapse", "collapse"), ("randomize", "randomize"), ("random", "randomize"),
-    ("date", "date_insert"), ("date-insert", "date_insert"),
-    ("ext", "extension"), ("extension", "extension"),
-    ("llm", "llm"), ("ai", "llm"), ("smart", "llm"), ("llm-clean", "llm"),
+    ("clean", "filename_clean"),
+    ("filename-clean", "filename_clean"),
+    ("move", "move"),
+    ("pad", "pad_numbers"),
+    ("pad-numbers", "pad_numbers"),
+    ("collapse", "collapse"),
+    ("randomize", "randomize"),
+    ("random", "randomize"),
+    ("date", "date_insert"),
+    ("date-insert", "date_insert"),
+    ("ext", "extension"),
+    ("extension", "extension"),
+    ("llm", "llm"),
+    ("ai", "llm"),
+    ("smart", "llm"),
+    ("llm-clean", "llm"),
 ];
 
 pub const INVALID_NAME_CHARS: &str = "\\/:*?\"<>|";
@@ -450,7 +498,11 @@ pub fn normalize(mut rule: Rule) -> Rule {
     // 旧预设与旧命令行照旧得到同样的名字。
     if kind == "prefix" || kind == "suffix" {
         let payload = rule.a.clone();
-        rule.a = if kind == "prefix" { "prefix".to_string() } else { "suffix".to_string() };
+        rule.a = if kind == "prefix" {
+            "prefix".to_string()
+        } else {
+            "suffix".to_string()
+        };
         rule.b = String::new();
         rule.c = payload;
         kind = "insert".to_string();
@@ -481,12 +533,16 @@ pub fn normalize(mut rule: Rule) -> Rule {
             extras_text(&rule.extras, "instruction"),
             non_empty_or(rule.a.clone(), String::new()),
         );
-        let lang = non_empty_or(extras_text(&rule.extras, "lang"), non_empty_or(rule.b.clone(), "zh".into()));
+        let lang = non_empty_or(
+            extras_text(&rule.extras, "lang"),
+            non_empty_or(rule.b.clone(), "zh".into()),
+        );
         let max_len = non_empty_or(
             extras_text(&rule.extras, "max_len"),
             non_empty_or(rule.c.clone(), "24".into()),
         );
-        rule.extras.insert("instruction".into(), Value::String(instruction));
+        rule.extras
+            .insert("instruction".into(), Value::String(instruction));
         rule.extras.insert("lang".into(), Value::String(lang));
         rule.extras.insert("max_len".into(), Value::String(max_len));
     }
@@ -547,10 +603,177 @@ pub fn describe(rule: &Rule) -> String {
         scope.push_str("（不含扩展名）");
     }
 
+    let raw = |s: &str| s.trim().to_lowercase();
+    match rule.kind.as_str() {
+        "insert" => {
+            let where_text = match raw(&rule.a).as_str() {
+                "" | "suffix" => "追加到末尾".to_string(),
+                "prefix" => "添加到开头".to_string(),
+                "before" if !rule.b.is_empty() => format!("插入到「{}」之前", rule.b),
+                "after" if !rule.b.is_empty() => format!("插入到「{}」之后", rule.b),
+                "before" | "after" => "追加到末尾".to_string(),
+                other => other.to_string(),
+            };
+            return format!(
+                "{name}（{where_text}{}）{scope}",
+                if rule.c.is_empty() {
+                    String::new()
+                } else {
+                    format!("「{}」", rule.c)
+                }
+            );
+        }
+        "cut" => {
+            let keep = if matches!(
+                raw(&rule.a).as_str(),
+                "remove" | "del" | "delete" | "去掉" | "删除"
+            ) {
+                "删除切到的一侧"
+            } else {
+                "保留切到的一侧"
+            };
+            if rule.b.is_empty() {
+                return format!("{name}（分隔符留空，只取前一半）{scope}");
+            }
+            let side = match raw(&rule.c).as_str() {
+                "before" | "left" | "之前" | "前" => "从分隔符之前切取",
+                _ => "从分隔符之后切取",
+            };
+            let with_sep = if rule.keep_sep || rule.c == "1" {
+                "，连同分隔符保留"
+            } else {
+                ""
+            };
+            return format!("{name}（{keep}，{side}「{}」{with_sep}）{scope}", rule.b);
+        }
+        "case" => {
+            let mode = raw(&rule.a);
+            let label = match mode.as_str() {
+                "upper" => "全部大写".to_string(),
+                "title" => "每个单词首字母大写".to_string(),
+                "sentence" => "每个句子首字母大写".to_string(),
+                "capitalize" => "整个名字首字母大写".to_string(),
+                "swap" => "大小写互换".to_string(),
+                "" | "lower" => "全部小写".to_string(),
+                other => other.to_string(),
+            };
+            return format!("{name}（{label}）{scope}");
+        }
+        "zhconv" => {
+            let direction = if raw(&rule.a) == "t2s" {
+                "繁体转简体"
+            } else {
+                "简体转繁体"
+            };
+            return format!("{name}（{direction}）{scope}");
+        }
+        "hash" => {
+            let algo = match raw(&rule.a).as_str() {
+                "sha1" => "SHA-1",
+                "sha256" => "SHA-256",
+                "sha512" => "SHA-512",
+                "crc32" => "CRC-32",
+                _ => "MD5",
+            };
+            let digits = rule
+                .b
+                .trim()
+                .parse::<i64>()
+                .ok()
+                .filter(|n| *n > 0)
+                .map(|n| format!("取前{n}位"))
+                .unwrap_or_else(|| "取全部".to_string());
+            let position = if raw(&rule.c) == "prefix" {
+                "添加到开头"
+            } else {
+                "追加到末尾"
+            };
+            return format!("{name}（{algo}，{digits}，{position}）{scope}");
+        }
+        "randomize" => {
+            let position = if raw(&rule.c) == "prefix" {
+                "随机串放开头"
+            } else {
+                "随机串放末尾"
+            };
+            let charset = if rule.b.is_empty() {
+                "数字和小写字母".to_string()
+            } else {
+                format!("字符集「{}」", rule.b)
+            };
+            return format!("{name}（长度{}，{charset}，{position}）{scope}", rule.a);
+        }
+        "date_insert" => {
+            let position = if raw(&rule.c) == "prefix" {
+                "放在开头"
+            } else {
+                "追加到末尾"
+            };
+            let format_text = if rule.a.is_empty() {
+                "yyyy-mm-dd"
+            } else {
+                rule.a.as_str()
+            };
+            return format!("{name}（日期格式 {format_text}，{position}）{scope}");
+        }
+        "ext_fix" => {
+            let fallback = if raw(&rule.a) == "guess" {
+                "无法识别时改成 .bin"
+            } else {
+                "无法识别时保持原扩展名"
+            };
+            return format!("{name}（{fallback}）{scope}");
+        }
+        "extension" => {
+            let mode = match raw(&rule.b).as_str() {
+                "remove" => "删除扩展名".to_string(),
+                "lower" => "扩展名改成小写".to_string(),
+                "upper" => "扩展名改成大写".to_string(),
+                _ if rule.a.is_empty() => "保持扩展名不变".to_string(),
+                _ => format!("替换为扩展名「{}」", rule.a),
+            };
+            return format!("{name}（{mode}）{scope}");
+        }
+        "llm" => {
+            let lang = match extras_text(&rule.extras, "lang").as_str() {
+                "en" => "英文",
+                "ja" => "日文",
+                "ko" => "韩文",
+                "fr" => "法文",
+                "de" => "德文",
+                "" | "zh" => "中文",
+                _ => "自定义语言",
+            };
+            let style = match extras_text(&rule.extras, "style")
+                .trim()
+                .to_lowercase()
+                .as_str()
+            {
+                "short" => "尽量简短",
+                "kebab" => "短横线连接的小写英文",
+                "snake" => "下划线连接的小写英文",
+                "camel" => "驼峰式英文",
+                _ => "自然可读",
+            };
+            let max_len = extras_text(&rule.extras, "max_len");
+            let max_len = if max_len.is_empty() {
+                "24".to_string()
+            } else {
+                max_len
+            };
+            return format!("{name}（{lang}，{style}，最多{max_len}字）{scope}");
+        }
+        _ => {}
+    }
+
     if rule.kind == "number" || rule.kind == "renumber" {
         // 号码的位置才是「编号」的语义；「序列化」整名就是号码
         let head = if rule.kind == "number" {
-            let pos_raw = if rule.c.is_empty() { "prefix".to_string() } else { rule.c.clone() };
+            let pos_raw = if rule.c.is_empty() {
+                "prefix".to_string()
+            } else {
+                rule.c.clone()
+            };
             let pos = match pos_raw.trim().to_lowercase().as_str() {
                 "prefix" => "名字前面",
                 "suffix" => "名字后面",
@@ -558,50 +781,43 @@ pub fn describe(rule: &Rule) -> String {
                 "after" => "锚点之后",
                 _ => "名字前面",
             };
-            format!("{name} @{pos}")
+            format!("{name}（放在{pos}）")
         } else {
             String::new()
         };
         let body = number_bits(rule).join(" ");
-        return format!("{head}{}{scope}", if body.is_empty() { String::new() } else { format!(" {body}") })
-            .trim()
-            .to_string();
+        return format!(
+            "{head}{}{scope}",
+            if body.is_empty() {
+                String::new()
+            } else {
+                format!(" {body}")
+            }
+        )
+        .trim()
+        .to_string();
     }
 
-    let mut head = name.to_string();
-    let mut params: Vec<String>;
-    if rule.kind == "insert" {
-        head = format!(
-            "{name} @{}",
-            if rule.a.is_empty() { "suffix".to_string() } else { rule.a.clone() }
-        );
-        params = [rule.b.clone(), rule.c.clone()]
-            .into_iter()
-            .filter(|p| !p.is_empty())
-            .collect();
-    } else {
-        params = [rule.a.clone(), rule.b.clone(), rule.c.clone()]
-            .into_iter()
-            .filter(|p| !p.is_empty())
-            .collect();
-    }
-    if rule.kind == "zhconv" {
-        // 参数是 s2t/t2s 这种代号，直接摆出来没人看得懂，换成方向文案
-        let mode = if rule.a.is_empty() { "s2t".to_string() } else { rule.a.clone() };
-        head = format!(
-            "{name}（{}）",
-            if mode.trim().to_lowercase() != "t2s" { "简→繁" } else { "繁→简" }
-        );
-        params.clear();
-    }
+    let head = name.to_string();
+    let params: Vec<String> = [rule.a.clone(), rule.b.clone(), rule.c.clone()]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect();
     let body = params
         .iter()
         .map(|p| format!("「{p}」"))
         .collect::<Vec<_>>()
         .join("  ");
-    format!("{head}{}{scope}", if body.is_empty() { String::new() } else { format!(" {body}") })
-        .trim()
-        .to_string()
+    format!(
+        "{head}{}{scope}",
+        if body.is_empty() {
+            String::new()
+        } else {
+            format!(" {body}")
+        }
+    )
+    .trim()
+    .to_string()
 }
 
 /// 发号参数的一串短说明（编号 / 序列化共用）。
@@ -702,15 +918,64 @@ pub fn number_rule(rules: &[Rule]) -> Option<&Rule> {
 // --------------------------------------------------------------------------- //
 
 const TRANSLIT: &[(&str, &str)] = &[
-    ("а", "a"), ("б", "b"), ("в", "v"), ("г", "g"), ("д", "d"), ("е", "e"), ("ё", "yo"),
-    ("ж", "zh"), ("з", "z"), ("и", "i"), ("й", "y"), ("к", "k"), ("л", "l"), ("м", "m"),
-    ("н", "n"), ("о", "o"), ("п", "p"), ("р", "r"), ("с", "s"), ("т", "t"), ("у", "u"),
-    ("ф", "f"), ("х", "kh"), ("ц", "ts"), ("ч", "ch"), ("ш", "sh"), ("щ", "sch"), ("ъ", ""),
-    ("ы", "y"), ("ь", ""), ("э", "e"), ("ю", "yu"), ("я", "ya"),
-    ("α", "a"), ("β", "b"), ("γ", "g"), ("δ", "d"), ("ε", "e"), ("ζ", "z"), ("η", "i"),
-    ("θ", "th"), ("ι", "i"), ("κ", "k"), ("λ", "l"), ("μ", "m"), ("ν", "n"), ("ξ", "x"),
-    ("ο", "o"), ("π", "p"), ("ρ", "r"), ("σ", "s"), ("ς", "s"), ("τ", "t"), ("υ", "y"),
-    ("φ", "f"), ("χ", "ch"), ("ψ", "ps"), ("ω", "o"),
+    ("а", "a"),
+    ("б", "b"),
+    ("в", "v"),
+    ("г", "g"),
+    ("д", "d"),
+    ("е", "e"),
+    ("ё", "yo"),
+    ("ж", "zh"),
+    ("з", "z"),
+    ("и", "i"),
+    ("й", "y"),
+    ("к", "k"),
+    ("л", "l"),
+    ("м", "m"),
+    ("н", "n"),
+    ("о", "o"),
+    ("п", "p"),
+    ("р", "r"),
+    ("с", "s"),
+    ("т", "t"),
+    ("у", "u"),
+    ("ф", "f"),
+    ("х", "kh"),
+    ("ц", "ts"),
+    ("ч", "ch"),
+    ("ш", "sh"),
+    ("щ", "sch"),
+    ("ъ", ""),
+    ("ы", "y"),
+    ("ь", ""),
+    ("э", "e"),
+    ("ю", "yu"),
+    ("я", "ya"),
+    ("α", "a"),
+    ("β", "b"),
+    ("γ", "g"),
+    ("δ", "d"),
+    ("ε", "e"),
+    ("ζ", "z"),
+    ("η", "i"),
+    ("θ", "th"),
+    ("ι", "i"),
+    ("κ", "k"),
+    ("λ", "l"),
+    ("μ", "m"),
+    ("ν", "n"),
+    ("ξ", "x"),
+    ("ο", "o"),
+    ("π", "p"),
+    ("ρ", "r"),
+    ("σ", "s"),
+    ("ς", "s"),
+    ("τ", "t"),
+    ("υ", "y"),
+    ("φ", "f"),
+    ("χ", "ch"),
+    ("ψ", "ps"),
+    ("ω", "o"),
 ];
 
 /// 转写成拉丁字母。表内命中就查表；否则 NFKD 分解后丢掉组合符号。
@@ -756,7 +1021,11 @@ pub fn slugify(text: &str, sep: &str) -> String {
 
 /// Windows 文件名清理：非法字符、尾随空格与点、保留名。
 pub fn clean_filename(text: &str, repl: &str) -> String {
-    let repl: String = if repl.is_empty() { "_".into() } else { repl.to_string() };
+    let repl: String = if repl.is_empty() {
+        "_".into()
+    } else {
+        repl.to_string()
+    };
     let repl_char = repl.chars().next().unwrap_or('_');
     let mut out: String = text
         .chars()
@@ -852,7 +1121,11 @@ pub fn file_digest(path: &str, algo: &str) -> String {
         return format!("{:08x}", hasher.finalize());
     }
     let mut buf = vec![0u8; 1 << 20];
-    fn drain<D: std::io::Read, H: DigestLike>(file: &mut D, buf: &mut [u8], h: &mut H) -> Option<()> {
+    fn drain<D: std::io::Read, H: DigestLike>(
+        file: &mut D,
+        buf: &mut [u8],
+        h: &mut H,
+    ) -> Option<()> {
         loop {
             match file.read(buf) {
                 Ok(0) => return Some(()),
@@ -931,7 +1204,12 @@ fn hex_of(bytes: impl AsRef<[u8]>) -> String {
 }
 
 fn case_convert(text: &str, mode: &str) -> String {
-    let mode = if mode.trim().is_empty() { "lower" } else { mode.trim() }.to_lowercase();
+    let mode = if mode.trim().is_empty() {
+        "lower"
+    } else {
+        mode.trim()
+    }
+    .to_lowercase();
     match mode.as_str() {
         "upper" => text.to_uppercase(),
         "lower" => text.to_lowercase(),
@@ -947,7 +1225,13 @@ fn insert_text(text: &str, where_: &str, anchor: &str, payload: &str) -> String 
     if payload.is_empty() {
         return text.to_string();
     }
-    let where_ = if where_.trim().is_empty() { "suffix" } else { where_ }.trim().to_lowercase();
+    let where_ = if where_.trim().is_empty() {
+        "suffix"
+    } else {
+        where_
+    }
+    .trim()
+    .to_lowercase();
     match where_.as_str() {
         "prefix" => format!("{payload}{text}"),
         "suffix" => format!("{text}{payload}"),
@@ -1009,12 +1293,12 @@ fn compile(pattern: &str) -> Option<fancy_regex::Regex> {
             Ok(re) => {
                 let mut cache = cache.borrow_mut();
                 if cache.len() > 128 {
-                    cache.clear();      // 简单兜底，不给长跑进程留无限增长
+                    cache.clear(); // 简单兜底，不给长跑进程留无限增长
                 }
                 cache.insert(pattern.to_string(), re.clone());
                 Some(re)
             }
-            Err(_) => None,             // 非法正则 → 调用方原样返回
+            Err(_) => None, // 非法正则 → 调用方原样返回
         }
     })
 }
@@ -1162,15 +1446,16 @@ fn group_text(caps: &fancy_regex::Captures<'_, str>, name: &str) -> Option<Strin
 pub fn regex_replace(pattern: &str, repl: &str, text: &str) -> Option<String> {
     let re = compile(pattern)?;
     let mut failed = false;
-    let out = re.replace_all(text, |caps: &fancy_regex::Captures<'_, str>| {
-        match expand_template(repl, caps) {
+    let out = re.replace_all(
+        text,
+        |caps: &fancy_regex::Captures<'_, str>| match expand_template(repl, caps) {
             Some(s) => s,
             None => {
                 failed = true;
                 String::new()
             }
-        }
-    });
+        },
+    );
     if failed {
         return None;
     }
@@ -1219,7 +1504,11 @@ pub fn transform(
     match rule.kind.as_str() {
         "insert" => insert_text(text, a, b, c),
         "delete" => {
-            if a.is_empty() { text.to_string() } else { text.replace(a, "") }
+            if a.is_empty() {
+                text.to_string()
+            } else {
+                text.replace(a, "")
+            }
         }
         "remove_chars" | "strip" => {
             if a.is_empty() {
@@ -1268,7 +1557,15 @@ pub fn transform(
                 // 这里的 start/end 是字节下标且必然落在字符边界上
                 let left = &text[..start];
                 let right = &text[end..];
-                tpl::expand_refs(&expanded, Some(&CapsGroup(caps)), ctx, num, width, left, right)
+                tpl::expand_refs(
+                    &expanded,
+                    Some(&CapsGroup(caps)),
+                    ctx,
+                    num,
+                    width,
+                    left,
+                    right,
+                )
             });
             if failed {
                 return text.to_string();
@@ -1310,7 +1607,11 @@ pub fn transform(
             } else {
                 text.trim_matches(|ch| a.contains(ch)).to_string()
             };
-            if a.is_empty() { out.trim_end_matches('.').to_string() } else { out }
+            if a.is_empty() {
+                out.trim_end_matches('.').to_string()
+            } else {
+                out
+            }
         }
         "collapse" => {
             if a.is_empty() {
@@ -1322,7 +1623,12 @@ pub fn transform(
         "number" => {
             let digits = digits_text(rule, num, width);
             let anchor = rule.charset.trim();
-            let pos = if c.trim().is_empty() { "prefix" } else { c.trim() }.to_lowercase();
+            let pos = if c.trim().is_empty() {
+                "prefix"
+            } else {
+                c.trim()
+            }
+            .to_lowercase();
             match pos.as_str() {
                 "suffix" => format!("{text}{digits}"),
                 "before" => match text.find(anchor) {
@@ -1349,8 +1655,16 @@ pub fn transform(
         "slug" => slugify(text, a),
         "translit" => translit(text),
         "zhconv" => {
-            let mode = if a.trim().is_empty() { "s2t".to_string() } else { a.trim().to_string() };
-            let mode = if mode == "s2t" || mode == "t2s" { mode } else { "s2t".to_string() };
+            let mode = if a.trim().is_empty() {
+                "s2t".to_string()
+            } else {
+                a.trim().to_string()
+            };
+            let mode = if mode == "s2t" || mode == "t2s" {
+                mode
+            } else {
+                "s2t".to_string()
+            };
             zhconv::convert(text, &mode)
         }
         "hash" => {
@@ -1368,8 +1682,14 @@ pub fn transform(
                     h = h.chars().take(n as usize).collect();
                 }
             }
-            let pos = if c.is_empty() { "suffix" } else { c }.trim().to_lowercase();
-            if pos == "prefix" { format!("{h}{text}") } else { format!("{text}{h}") }
+            let pos = if c.is_empty() { "suffix" } else { c }
+                .trim()
+                .to_lowercase();
+            if pos == "prefix" {
+                format!("{h}{text}")
+            } else {
+                format!("{text}{h}")
+            }
         }
         "filename_clean" => clean_filename(text, b),
         "move" => move_chars(
@@ -1390,10 +1710,23 @@ pub fn transform(
                 return text.to_string();
             }
             let who = ctx.map(|x| x.seed_key()).unwrap_or_default();
-            let seed = format!("{who}|{num}|{}", if rule.id.is_empty() { rule.kind.clone() } else { rule.id.clone() });
+            let seed = format!(
+                "{who}|{num}|{}",
+                if rule.id.is_empty() {
+                    rule.kind.clone()
+                } else {
+                    rule.id.clone()
+                }
+            );
             let chunk = crate::template::seeded_pick(&seed, &alpha, n);
-            let pos = if c.is_empty() { "prefix" } else { c }.trim().to_lowercase();
-            if pos == "prefix" { format!("{chunk}{text}") } else { format!("{text}{chunk}") }
+            let pos = if c.is_empty() { "prefix" } else { c }
+                .trim()
+                .to_lowercase();
+            if pos == "prefix" {
+                format!("{chunk}{text}")
+            } else {
+                format!("{text}{chunk}")
+            }
         }
         "date_insert" => {
             let style = if a.is_empty() { "yyyy-mm-dd" } else { a };
@@ -1403,8 +1736,14 @@ pub fn transform(
             if val.is_empty() {
                 return text.to_string();
             }
-            let pos = if c.is_empty() { "prefix" } else { c }.trim().to_lowercase();
-            if pos == "prefix" { format!("{val}{text}") } else { format!("{text}{val}") }
+            let pos = if c.is_empty() { "prefix" } else { c }
+                .trim()
+                .to_lowercase();
+            if pos == "prefix" {
+                format!("{val}{text}")
+            } else {
+                format!("{text}{val}")
+            }
         }
         // 按真实类型改正扩展名：只动「与内容明显不符」的，不猜、不误伤容器格式。
         "ext_fix" => {
@@ -1438,17 +1777,27 @@ pub fn transform(
             }
             if mode == "lower" || mode == "upper" {
                 let (stem, ext) = split_ext(text);
-                let ext = if mode == "lower" { ext.to_lowercase() } else { ext.to_uppercase() };
+                let ext = if mode == "lower" {
+                    ext.to_lowercase()
+                } else {
+                    ext.to_uppercase()
+                };
                 return format!("{stem}{ext}");
             }
             if a.is_empty() {
                 return text.to_string();
             }
-            let want = if a.starts_with('.') { a.to_string() } else { format!(".{a}") };
+            let want = if a.starts_with('.') {
+                a.to_string()
+            } else {
+                format!(".{a}")
+            };
             format!("{}{want}", split_ext(text).0)
         }
         "llm" => {
-            let Some(ctx) = ctx else { return text.to_string() };
+            let Some(ctx) = ctx else {
+                return text.to_string();
+            };
             let mut val = ctx.extra_dict_get("llm_by_rule", &rule.id);
             if val.is_none() {
                 val = ctx.extra("llm");
@@ -1516,7 +1865,11 @@ pub fn apply_rule(
         return tpl::splice(text, &rule.selector, &rule.charset, rule.occurrence, &new);
     }
 
-    let sel = if rule.selector.is_empty() { "text" } else { rule.selector.as_str() };
+    let sel = if rule.selector.is_empty() {
+        "text"
+    } else {
+        rule.selector.as_str()
+    };
     if sel == "text" {
         return transform(rule, text, num, width, ctx);
     }
@@ -1543,7 +1896,9 @@ pub fn apply_rule(
 fn template_mentions_ext(template: &str) -> bool {
     static RE: OnceLock<Mutex<Option<fancy_regex::Regex>>> = OnceLock::new();
     let cell = RE.get_or_init(|| {
-        Mutex::new(fancy_regex::Regex::new(r"(?i)\{[^{}]*(?:\bext\b|extdot|扩展名)[^{}]*\}|\$Ext\b").ok())
+        Mutex::new(
+            fancy_regex::Regex::new(r"(?i)\{[^{}]*(?:\bext\b|extdot|扩展名)[^{}]*\}|\$Ext\b").ok(),
+        )
     });
     match cell.lock() {
         Ok(guard) => guard
@@ -1653,7 +2008,10 @@ pub fn apply_chain(
 // --------------------------------------------------------------------------- //
 
 pub fn rules_to_json(rules: &[Rule]) -> Vec<Value> {
-    rules.iter().map(|r| to_dict(&normalize(r.clone()))).collect()
+    rules
+        .iter()
+        .map(|r| to_dict(&normalize(r.clone())))
+        .collect()
 }
 
 /// 只认真正的映射：脏值（`plan: 3` 之类）一律当空字典。
@@ -1682,7 +2040,11 @@ pub fn rules_from_json(data: &[Value]) -> Vec<Rule> {
         let rule = Rule {
             kind: {
                 let k = text_field("kind");
-                if k.is_empty() { "replace".to_string() } else { k }
+                if k.is_empty() {
+                    "replace".to_string()
+                } else {
+                    k
+                }
             },
             a: text_field("a"),
             b: text_field("b"),
@@ -1723,7 +2085,11 @@ pub fn parse_cli_rule(spec: &str) -> Result<Rule, crate::Error> {
     if let Some(mapped) = alias(&kind) {
         kind = mapped.to_string();
     }
-    let parts: Vec<&str> = if rest.is_empty() { Vec::new() } else { rest.split('=').collect() };
+    let parts: Vec<&str> = if rest.is_empty() {
+        Vec::new()
+    } else {
+        rest.split('=').collect()
+    };
     let mut a = parts.first().map(|s| s.to_string()).unwrap_or_default();
     let mut b = parts.get(1).map(|s| s.to_string()).unwrap_or_default();
     let mut c = parts.get(2).map(|s| s.to_string()).unwrap_or_default();
@@ -1748,12 +2114,19 @@ pub fn parse_cli_rule(spec: &str) -> Result<Rule, crate::Error> {
     }
     if name.eq_ignore_ascii_case("prefix") || name.eq_ignore_ascii_case("suffix") {
         c_override = Some(a.clone());
-        a = if name.eq_ignore_ascii_case("prefix") { "prefix".to_string() } else { "suffix".to_string() };
+        a = if name.eq_ignore_ascii_case("prefix") {
+            "prefix".to_string()
+        } else {
+            "suffix".to_string()
+        };
         b = String::new();
         kind = "insert".to_string();
     }
     if kind == "replace" && a.contains(':') && b.is_empty() {
-        if let Some((left, right)) = a.split_once(':').map(|(l, r)| (l.to_string(), r.to_string())) {
+        if let Some((left, right)) = a
+            .split_once(':')
+            .map(|(l, r)| (l.to_string(), r.to_string()))
+        {
             a = left;
             b = right;
         }
@@ -1778,7 +2151,10 @@ pub fn parse_cli_rule(spec: &str) -> Result<Rule, crate::Error> {
             available.join("、")
         )));
     }
-    if kind == "zhconv" && a.is_empty() && (name.to_lowercase() == "s2t" || name.to_lowercase() == "t2s") {
+    if kind == "zhconv"
+        && a.is_empty()
+        && (name.to_lowercase() == "s2t" || name.to_lowercase() == "t2s")
+    {
         a = name.to_lowercase();
     }
     if let Some(v) = c_override {

@@ -28,26 +28,86 @@ pub const ONLY_LABELS: [&str; 5] = [
 pub fn rule_a_placeholder(kind: &str) -> &'static str {
     match kind {
         "llm" => "留空使用默认整理要求",
-        "regex" => "正则表达式，如 \\d+",
-        "remove_chars" => "要删除的字符集合，如 -_. ",
-        "trim" => "要剥掉的字符，留空为空白",
-        "template" => "{n} {name} {date:yyyy} …",
-        "delete" => "要删除的文字",
-        "replace" => "要查找的文字",
-        "insert" => "prefix/suffix/before/after",
-        "cut" => "keep / remove",
-        "case" => "upper/lower/title/…",
-        "hash" => "md5/sha256/md5_8…",
-        "move" => "起始位置（1 起）",
-        "slug" => "替换字符，默认 _",
-        "randomize" => "随机串长度",
-        "date_insert" => "yyyy-mm-dd",
-        "zhconv" => "s2t 或 t2s",
-        "extension" => "如 .txt",
-        "collapse" => "要合并的字符，如空格",
-        "translit" => "（无需参数）",
-        "pad_numbers" => "补零宽度",
+        "regex" => "例如：\\d+ 或 ^IMG_(\\d+)$",
+        "remove_chars" => "例如：-_. 空格（这些字符会逐个删除）",
+        "trim" => "留空：去除首尾空白和结尾的点",
+        "template" => "例如：{date}-{parent}-{n:03}",
+        "delete" => "输入要删除的完整文字",
+        "replace" => "输入要查找的文字（区分大小写）",
+        "insert" => "请选择插入位置",
+        "cut" => "请选择保留或删除",
+        "case" => "请选择大小写转换方式",
+        "hash" => "请选择校验算法",
+        "move" => "从第几个字符开始（从 1 开始）",
+        "slug" => "单词间的连接符，留空默认下划线 _",
+        "randomize" => "随机串长度（1 到 64，默认 8）",
+        "date_insert" => "日期格式，例如 yyyy-mm-dd 或 yyyyMMdd",
+        "zhconv" => "请选择转换方向",
+        "extension" => "新扩展名，例如 pdf 或 .pdf",
+        "collapse" => "要合并的重复字符，例如空格",
+        "translit" => "此规则无需填写参数",
+        "pad_numbers" => "补零后的总位数，例如 3",
+        "number" => "起始编号，例如 1",
+        "renumber" => "起始编号，例如 1",
+        "filename_clean" => "此规则无需填写此项",
+        "ext_fix" => "请选择无法识别时的处理方式",
         _ => "输入参数…",
+    }
+}
+
+pub fn rule_b_placeholder(kind: &str) -> &'static str {
+    match kind {
+        "insert" => "锚点文字（只有插入到锚点前/后才需要）",
+        "replace" => "替换成什么（留空表示删除查找到的文字）",
+        "regex" => "替换内容，可用 \\1 或 {name} 引用分组",
+        "cut" => "分隔符；留空则按长度取前一半",
+        "hash" => "保留前几位（0 或留空表示全部）",
+        "filename_clean" => "非法字符替换成什么（留空默认 _）",
+        "move" => "要移动几个字符，例如 1",
+        "pad_numbers" => "用什么字符填充（留空默认 0）",
+        "randomize" => "可用字符集合（留空：数字和小写字母）",
+        "number" | "renumber" => "补零后的总位数，例如 4（留空不补零）",
+        _ => "无需填写",
+    }
+}
+
+pub fn rule_c_placeholder(kind: &str) -> &'static str {
+    match kind {
+        "insert" => "输入要插入的文字",
+        "move" => "移动到第几位（从 1 开始）",
+        "llm" => "名字最大字数，例如 24",
+        _ => "无需填写",
+    }
+}
+
+/// 规则选择器卡片上的中文用途说明，不展示参数代号。
+pub fn rule_picker_hint(kind: &str) -> &'static str {
+    match kind {
+        "insert" => "在名字开头、末尾或指定文字前后插入内容",
+        "delete" => "删除名字中所有指定文字",
+        "remove_chars" => "按字符逐个删除，例如去掉连字符、下划线和空格",
+        "replace" => "把指定文字替换为新文字，可留空表示删除",
+        "regex" => "用正则表达式匹配并替换，支持捕获组",
+        "cut" => "按分隔符保留或删除其中一侧",
+        "case" => "全部小写、全部大写、单词首字母大写等",
+        "trim" => "默认去掉首尾空白和结尾的点，也可指定字符",
+        "collapse" => "把连续重复的空格或指定字符合并为一个",
+        "slug" => "转成只含拉丁字母、数字和连接符的小写名称",
+        "translit" => "把西里尔、希腊和带音标字母转成拉丁字母",
+        "zhconv" => "简体中文与繁体中文逐字互转",
+        "hash" => "把文件校验值加到名字里，内容变化名称随之变化",
+        "filename_clean" => "替换非法字符、尾随空格与点，规避系统保留名",
+        "move" => "把指定位置的一段字符移动到另一个位置",
+        "pad_numbers" => "给名字里的连续数字补足位数，例如 1 变 001",
+        "number" => "自动编号，可设起始值、步长、补零位数和位置",
+        "renumber" => "把整个名字换成四位序号，适合照片和音视频",
+        "randomize" => "在名字前后加入随机字符，预览与落盘结果一致",
+        "date_insert" => "把文件修改日期插入名字",
+        "ext_fix" => "读取文件头判断真实格式，只改明显错误的扩展名",
+        "extension" => "替换扩展名、删除扩展名或调整扩展名大小写",
+        "llm" => "调用大语言模型精简名称，需先配置供应商",
+        "template" => "用变量组合新名字，例如日期、序号和原名称",
+        _ => "按规则属性配置参数",
     }
 }
 
@@ -90,7 +150,7 @@ pub fn default_rule(kind: &str) -> Rule {
         "zhconv" => ("s2t", "", ""),
         "pad_numbers" => ("3", "", ""),
         "hash" => ("md5", "8", "suffix"),
-        "move" => ("1", "2", "1"),
+        "move" => ("2", "1", "1"),
         "randomize" => ("8", "", "prefix"),
         "date_insert" => ("yyyy-mm-dd", "", "suffix"),
         "slug" => ("_", "", ""),
@@ -113,7 +173,7 @@ pub fn default_rule(kind: &str) -> Rule {
             ),
         );
         rule.extras
-            .insert("reverse".into(), Value::String(String::new()));
+            .insert("reverse".into(), Value::String("0".into()));
     }
     // KIND_FLAGS 中不支持 skip_ext 的 kind：template/llm/extension/renumber/ext_fix。
     rule.skip_ext = !matches!(
@@ -289,8 +349,11 @@ mod tests {
     #[test]
     fn placeholders_follow_rule_kind_and_llm_does_not_say_find_text() {
         assert_eq!(rule_a_placeholder("llm"), "留空使用默认整理要求");
-        assert_eq!(rule_a_placeholder("replace"), "要查找的文字");
-        assert_eq!(rule_a_placeholder("regex"), "正则表达式，如 \\d+");
+        assert_eq!(
+            rule_a_placeholder("replace"),
+            "输入要查找的文字（区分大小写）"
+        );
+        assert!(rule_a_placeholder("regex").contains("\\d+"));
         assert_ne!(rule_a_placeholder("llm"), rule_a_placeholder("replace"));
         assert_eq!(rule_a_placeholder("unknown"), "输入参数…");
         for kind in rules::RULE_KINDS {
@@ -299,7 +362,104 @@ mod tests {
                 "kind {} should have a hint",
                 kind.id
             );
+            assert!(!rule_b_placeholder(kind.id).is_empty());
+            assert!(!rule_c_placeholder(kind.id).is_empty());
         }
+    }
+
+    #[test]
+    fn chinese_choice_controls_map_to_core_values_and_cycle_without_losing_current() {
+        for (options, expected_first) in [
+            (INSERT_POSITION, "suffix"),
+            (CUT_KEEP, "keep"),
+            (CUT_SIDE, "after"),
+            (CASE_MODE, "lower"),
+            (NUMBER_POSITION, "prefix"),
+            (NUMBER_SCOPE, "global"),
+            (ZHCONV_DIRECTION, "s2t"),
+            (HASH_ALGORITHM, "md5"),
+            (PREFIX_SUFFIX, "suffix"),
+            (EXTENSION_MODE, ""),
+            (EXT_FIX_FALLBACK, "keep"),
+            (LLM_LANGUAGE, "zh"),
+            (LLM_STYLE, "natural"),
+            (SCOPE_CHOICES, "text"),
+        ] {
+            assert_eq!(options[0].0, expected_first);
+            for (value, label) in options {
+                assert!(!label.is_empty(), "{value} 应有中文标签");
+                assert_eq!(choice_label(options, value), *label);
+                for raw in [
+                    "prefix", "suffix", "before", "after", "natural", "kebab", "snake",
+                ] {
+                    assert!(
+                        !label.eq_ignore_ascii_case(raw),
+                        "界面不能直接展示原始代号 {raw}"
+                    );
+                }
+            }
+        }
+        // 每种选择器都从当前值走到下一个选项，走到末尾回到第一项。
+        for options in [
+            CASE_MODE,
+            EXTENSION_MODE,
+            NUMBER_SCOPE,
+            SCOPE_CHOICES,
+            LLM_STYLE,
+        ] {
+            let mut chain = vec![default_rule("case")];
+            let field = RuleChoiceField::A;
+            chain[0].a = options[0].0.to_string();
+            for index in 1..options.len() {
+                assert!(cycle_rule_choice(&mut chain, 0, field, options));
+                assert_eq!(chain[0].a, options[index].0);
+            }
+            assert!(cycle_rule_choice(&mut chain, 0, field, options));
+            assert_eq!(chain[0].a, options[0].0, "循环回到第一项");
+        }
+        // extras 字段（编号范围 / LLM 风格）也直接写回核心配置。
+        let mut chain = vec![default_rule("llm")];
+        assert!(cycle_rule_choice(
+            &mut chain,
+            0,
+            RuleChoiceField::Extra("style"),
+            LLM_STYLE
+        ));
+        assert_eq!(
+            chain[0].extras.get("style").and_then(Value::as_str),
+            Some("short")
+        );
+        assert!(
+            cycle_rule_choice(&mut chain, 9, RuleChoiceField::Extra("style"), LLM_STYLE) == false
+        );
+    }
+
+    #[test]
+    fn only_relevant_attributes_are_shown_and_old_raw_footer_is_gone() {
+        assert!(!supports_scope("extension"));
+        assert!(!supports_scope("ext_fix"));
+        assert!(!supports_scope("number"));
+        assert!(!supports_scope("renumber"));
+        assert!(!supports_scope("llm"));
+        for kind in TEXT_RULE_KINDS {
+            if !matches!(
+                kind,
+                "extension" | "ext_fix" | "number" | "renumber" | "llm"
+            ) {
+                assert!(supports_scope(kind), "{kind} 应可使用作用范围");
+            }
+        }
+        assert!(needs_occurrence("cut", "text"));
+        assert!(!needs_occurrence("replace", "text"));
+        assert!(needs_occurrence("replace", "after"));
+        assert!(!needs_occurrence("replace", "range"));
+        assert!(needs_scope_charset("replace", "range"));
+        assert!(needs_scope_charset("hash", "before"));
+        assert!(!needs_scope_charset("replace", "text"));
+        assert!(!needs_scope_charset("number", "before"));
+        let src = include_str!("workspace.rs");
+        let removed_footer = ["已开放全部 24 种规则", "；LLM 精简的 A/B/C"].concat();
+        assert!(!src.contains(&removed_footer));
     }
 
     #[test]
@@ -374,6 +534,157 @@ mod tests {
         ));
         assert_eq!(chain.len(), 2);
         assert_eq!(selected, Some(0));
+    }
+
+    struct UiRuleTestCtx {
+        path: String,
+    }
+
+    impl namecat_core::ctx::VarSource for UiRuleTestCtx {
+        fn var(&self, key: &str) -> Option<String> {
+            key.starts_with("date:").then(|| "2024-06-07".to_string())
+        }
+        fn seed_key(&self) -> String {
+            "seed".to_string()
+        }
+        fn path(&self) -> Option<String> {
+            Some(self.path.clone())
+        }
+        fn is_dir(&self) -> Option<bool> {
+            Some(false)
+        }
+        fn num(&self) -> Option<i64> {
+            None
+        }
+        fn width(&self) -> Option<i64> {
+            None
+        }
+        fn extra(&self, key: &str) -> Option<String> {
+            (key == "llm").then(|| "海边日落".to_string())
+        }
+    }
+
+    #[test]
+    fn all_24_ui_default_and_localized_options_produce_real_transformations() {
+        let base = std::env::temp_dir().join(format!("filecat_gpui_rules_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("create isolated rule fixture");
+        let image_path = base.join("photo.jpg");
+        // 真实 PNG 文件头，故意用 .jpg 扩展名供“按真实类型改正扩展名”识别。
+        std::fs::write(
+            &image_path,
+            [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A],
+        )
+        .expect("write image fixture");
+        let ctx = UiRuleTestCtx {
+            path: image_path.to_string_lossy().into_owned(),
+        };
+        let run = |kind: &str, text: &str, configure: &dyn Fn(&mut Rule)| -> String {
+            let mut rule = default_rule(kind);
+            configure(&mut rule);
+            rules::transform(&rule, text, 7, 3, Some(&ctx))
+        };
+        let unchanged = |_: &mut Rule| {};
+        for kind in TEXT_RULE_KINDS {
+            let desc = rules::describe(&default_rule(kind));
+            assert!(!desc.contains(" @"), "{kind} 摘要不应含 @ 代号：{desc}");
+            for raw in [
+                "natural", "kebab", "snake", "prefix", "suffix", "keep", "remove",
+            ] {
+                assert!(
+                    !desc
+                        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+                        .any(|word| word.eq_ignore_ascii_case(raw)),
+                    "{kind} 摘要仍显示原始代号 {raw}：{desc}"
+                );
+            }
+        }
+        assert_eq!(run("insert", "abc", &unchanged), "abc补充");
+        assert_eq!(run("insert", "abc", &|r| r.a = "prefix".into()), "补充abc");
+        assert_eq!(
+            run("insert", "a-b", &|r| {
+                r.a = "before".into();
+                r.b = "-".into();
+                r.c = "X".into();
+            }),
+            "aX-b"
+        );
+        assert_eq!(run("delete", "a-b-c", &|r| r.a = "-".into()), "abc");
+        assert_eq!(run("remove_chars", "a-b_c", &|r| r.a = "-_".into()), "abc");
+        assert_eq!(
+            run("replace", "a-a", &|r| {
+                r.a = "a".into();
+                r.b = "X".into();
+            }),
+            "X-X"
+        );
+        assert_eq!(
+            run("regex", "ab12cd", &|r| {
+                r.a = "\\d+".into();
+                r.b = "N".into();
+            }),
+            "abNcd"
+        );
+        assert_eq!(run("cut", "abc-def", &unchanged), "def");
+        assert_eq!(
+            run("cut", "abc-def", &|r| {
+                r.a = "keep".into();
+                r.c = "before".into();
+            }),
+            "abc"
+        );
+        assert_eq!(
+            run("cut", "abc-def", &|r| {
+                r.a = "remove".into();
+                r.c = "after".into();
+            }),
+            "abc"
+        );
+        assert_eq!(run("case", "AbC", &unchanged), "abc");
+        assert_eq!(run("case", "AbC", &|r| r.a = "upper".into()), "ABC");
+        assert_eq!(run("case", "ab cd", &|r| r.a = "title".into()), "Ab Cd");
+        assert_eq!(run("trim", " abc. ", &unchanged), "abc");
+        assert_eq!(run("collapse", "a   b", &unchanged), "a b");
+        let numbered = run("number", "abc", &unchanged);
+        assert!(numbered.contains('7') && numbered != "abc");
+        assert_eq!(run("renumber", "任意长文件名", &unchanged), "0007");
+        assert_eq!(run("template", "abc", &unchanged), "007");
+        assert_eq!(run("slug", "Hello, World!", &unchanged), "hello_world");
+        assert_eq!(run("translit", "Привет", &unchanged), "Privet");
+        assert_eq!(run("zhconv", "汉字", &unchanged), "漢字");
+        let hashed = run("hash", "abc", &unchanged);
+        assert!(hashed.starts_with("abc") && hashed.len() == 11, "{hashed}");
+        assert_eq!(run("filename_clean", "a:b?c", &unchanged), "a_b_c");
+        assert_eq!(run("move", "abcd", &unchanged), "bacd");
+        assert_eq!(run("pad_numbers", "a1", &unchanged), "a001");
+        let randomized = run("randomize", "abc", &unchanged);
+        assert!(randomized != "abc" && randomized.ends_with("abc"));
+        assert_eq!(run("date_insert", "abc", &unchanged), "abc2024-06-07");
+        assert_eq!(run("ext_fix", "photo.jpg", &unchanged), "photo.png");
+        assert_eq!(run("extension", "a.jpg", &unchanged), "a.txt");
+        assert_eq!(
+            run("extension", "a.JPG", &|r| r.b = "lower".into()),
+            "a.jpg"
+        );
+        assert_eq!(run("extension", "a.jpg", &|r| r.b = "remove".into()), "a");
+        assert_eq!(
+            run("extension", "a.JPG", &|r| r.b = "upper".into()),
+            "a.JPG"
+        );
+        let unknown_path = base.join("plain.unknown");
+        std::fs::write(&unknown_path, b"not a recognized file format")
+            .expect("write unknown fixture");
+        let unknown_ctx = UiRuleTestCtx {
+            path: unknown_path.to_string_lossy().into_owned(),
+        };
+        let mut guess = default_rule("ext_fix");
+        guess.a = "guess".into();
+        assert_eq!(
+            rules::transform(&guess, "photo.unknown", 7, 3, Some(&unknown_ctx)),
+            "photo.bin"
+        );
+        assert_eq!(run("llm", "IMG_001", &unchanged), "海边日落");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
 
@@ -471,6 +782,162 @@ pub const RULE_PICKER_GROUPS: [(&str, &[&str]); 6] = [
 pub enum RulePickerMode {
     Add,
     Replace(usize),
+}
+
+/// 属性面板里可循环切换的中文选项（值为核心识别的参数，界面只展示中文标签）。
+pub type RuleChoice = &'static [(&'static str, &'static str)];
+
+pub const INSERT_POSITION: RuleChoice = &[
+    ("suffix", "追加到名字末尾"),
+    ("prefix", "添加到名字开头"),
+    ("before", "插入到锚点文字之前"),
+    ("after", "插入到锚点文字之后"),
+];
+pub const CUT_KEEP: RuleChoice = &[("keep", "保留切到的一侧"), ("remove", "删除切到的一侧")];
+pub const CUT_SIDE: RuleChoice = &[
+    ("after", "从分隔符之后切取"),
+    ("before", "从分隔符之前切取"),
+];
+pub const CASE_MODE: RuleChoice = &[
+    ("lower", "全部改成小写"),
+    ("upper", "全部改成大写"),
+    ("title", "每个单词首字母大写"),
+    ("sentence", "每个句子的首字母大写"),
+    ("capitalize", "整个名字的首字母大写"),
+    ("swap", "大写与小写互换"),
+];
+pub const NUMBER_POSITION: RuleChoice = &[
+    ("prefix", "编号放在名字开头"),
+    ("suffix", "编号放在名字末尾"),
+    ("before", "编号放在锚点文字之前"),
+    ("after", "编号放在锚点文字之后"),
+];
+pub const NUMBER_SCOPE: RuleChoice = &[
+    ("global", "所有对象连续编号"),
+    ("folder", "每个文件夹分别编号"),
+    ("kind", "每种类型分别编号"),
+    ("folder_kind", "每个文件夹内按类型分别编号"),
+];
+pub const ZHCONV_DIRECTION: RuleChoice =
+    &[("s2t", "简体中文转繁体中文"), ("t2s", "繁体中文转简体中文")];
+pub const HASH_ALGORITHM: RuleChoice = &[
+    ("md5", "MD5 校验值"),
+    ("sha1", "SHA-1 校验值"),
+    ("sha256", "SHA-256 校验值"),
+    ("crc32", "CRC-32 校验值"),
+];
+pub const PREFIX_SUFFIX: RuleChoice = &[("suffix", "追加到名字末尾"), ("prefix", "添加到名字开头")];
+pub const EXTENSION_MODE: RuleChoice = &[
+    ("", "替换为指定的新扩展名"),
+    ("remove", "删除扩展名"),
+    ("lower", "扩展名改成小写"),
+    ("upper", "扩展名改成大写"),
+];
+pub const EXT_FIX_FALLBACK: RuleChoice = &[
+    ("keep", "保持原扩展名不变"),
+    ("guess", "无法识别时改成 .bin"),
+];
+pub const LLM_LANGUAGE: RuleChoice = &[
+    ("zh", "中文"),
+    ("en", "英文"),
+    ("ja", "日文"),
+    ("ko", "韩文"),
+    ("fr", "法文"),
+    ("de", "德文"),
+];
+pub const LLM_STYLE: RuleChoice = &[
+    ("natural", "自然可读（默认）"),
+    ("short", "尽量简短的关键词"),
+    ("kebab", "短横线连接的小写英文"),
+    ("snake", "下划线连接的小写英文"),
+    ("camel", "驼峰式英文"),
+];
+pub const SCOPE_CHOICES: RuleChoice = &[
+    ("text", "整个名字"),
+    ("after", "只处理某段文字之后"),
+    ("before", "只处理某段文字之前"),
+    ("from", "从某段文字开始（包含它）"),
+    ("until", "到某段文字为止（包含它）"),
+    ("range", "只处理指定字符区间"),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleChoiceField {
+    A,
+    B,
+    C,
+    Selector,
+    Extra(&'static str),
+}
+
+fn rule_choice_value(rule: &Rule, field: RuleChoiceField) -> String {
+    match field {
+        RuleChoiceField::A => rule.a.clone(),
+        RuleChoiceField::B => rule.b.clone(),
+        RuleChoiceField::C => rule.c.clone(),
+        RuleChoiceField::Selector => rule.selector.clone(),
+        RuleChoiceField::Extra(key) => rule
+            .extras
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+    }
+}
+
+/// 当前值对应的中文标签；旧预设里的别名/未知值也回退成可读中文。
+pub fn choice_label(options: RuleChoice, current: &str) -> &'static str {
+    let normalized = current.trim().to_lowercase();
+    let pos = options
+        .iter()
+        .position(|(value, _)| value.eq_ignore_ascii_case(&normalized));
+    options[pos.unwrap_or(0)].1
+}
+
+/// 将指定字段切换为下一个中文选项；返回是否发生变化。
+pub fn cycle_rule_choice(
+    rules: &mut [Rule],
+    index: usize,
+    field: RuleChoiceField,
+    options: RuleChoice,
+) -> bool {
+    let Some(rule) = rules.get_mut(index) else {
+        return false;
+    };
+    let current = rule_choice_value(rule, field);
+    let pos = options
+        .iter()
+        .position(|(value, _)| value.eq_ignore_ascii_case(current.trim()));
+    let next = options[(pos.map_or(0, |p| p + 1)) % options.len()].0;
+    match field {
+        RuleChoiceField::A => rule.a = next.to_string(),
+        RuleChoiceField::B => rule.b = next.to_string(),
+        RuleChoiceField::C => rule.c = next.to_string(),
+        RuleChoiceField::Selector => rule.selector = next.to_string(),
+        RuleChoiceField::Extra(key) => {
+            rule.extras
+                .insert(key.to_string(), Value::String(next.to_string()));
+        }
+    }
+    true
+}
+
+/// 某类规则是否真正使用「作用范围（selector）」及其定位字符/第几次出现。
+pub fn supports_scope(kind: &str) -> bool {
+    !matches!(
+        kind,
+        "extension" | "ext_fix" | "renumber" | "number" | "llm"
+    )
+}
+
+/// 只有规则本身或选中的高级范围需要时，才显示「第几次出现」。
+pub fn needs_occurrence(kind: &str, selector: &str) -> bool {
+    kind == "cut" || matches!(selector, "after" | "before" | "from" | "until")
+}
+
+/// 只有「定位到某段文字」的高级范围才需要填写定位字符/区间。
+pub fn needs_scope_charset(kind: &str, selector: &str) -> bool {
+    supports_scope(kind) && matches!(selector, "after" | "before" | "from" | "until" | "range")
 }
 
 /// 应用一次规则类型选择；未知类型或失效的替换索引不修改规则链。
@@ -849,6 +1316,11 @@ impl WorkspacePage {
                         let selected = self.selected_rule == Some(i);
                         let title = rules::rule_kind_text(&rule.kind).unwrap_or("规则");
                         let desc = rules::describe(rule);
+                        let summary = desc
+                            .strip_prefix(title)
+                            .map(str::trim)
+                            .filter(|text| !text.is_empty())
+                            .unwrap_or(desc.as_str());
                         div()
                             .id(SharedString::from(format!("ws-rule-{i}")))
                             .h(px(36.0))
@@ -901,7 +1373,7 @@ impl WorkspacePage {
                                     .font_family(FONT)
                                     .text_size(px(11.0))
                                     .text_color(rgb(T2))
-                                    .child(desc),
+                                    .child(summary.to_string()),
                             )
                             .child(
                                 div()
@@ -996,244 +1468,7 @@ impl WorkspacePage {
             )
             .child(
                 if let Some(rule) = self.selected_rule.and_then(|i| self.rules.get(i)) {
-                    div()
-                        .id("ws-rule-props")
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .gap(px(10.0))
-                        .child(
-                            select_box(
-                                "ws-rule-kind",
-                                rules::rule_kind_text(&rule.kind).unwrap_or("规则"),
-                                180.0,
-                                30.0,
-                            )
-                            .on_click(cx.listener(
-                                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                                    let Some(i) = this.workspace.selected_rule else { return; };
-                                    this.workspace.rule_picker =
-                                        Some(RulePickerMode::Replace(i));
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(12.0))
-                                .child(div().w(px(84.0)).flex_none().child(text(
-                                    match rule.kind.as_str() {
-                                        "replace" => "查找文字",
-                                        "regex" => "正则表达式",
-                                        "remove_chars" => "要删除的字符",
-                                        "delete" => "要删除的文字",
-                                        "case" => "upper/lower/…",
-                                        "trim" => "要剥掉的字符",
-                                        "collapse" => "要合并的字符",
-                                        "zhconv" => "s2t / t2s",
-                                        "number" => "起始值",
-                                        "renumber" => "起始值",
-                                        "randomize" => "随机串长度",
-                                        "date_insert" => "日期风格",
-                                        "extension" => "新扩展名",
-                                        "llm" => "整理要求",
-                                        "template" => "模板原文",
-                                        "insert" => "位置 prefix/…",
-                                        "cut" => "keep / remove",
-                                        "hash" => "md5/sha256/…",
-                                        "move" => "起始位置",
-                                        "slug" => "替换成什么",
-                                        _ => "参数 A",
-                                    },
-                                    12.0,
-                                    T2,
-                                    false,
-                                )))
-                                .child(self.rule_a_input.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(12.0))
-                                .child(div().w(px(84.0)).flex_none().child(text(
-                                    match rule.kind.as_str() {
-                                        "filename_clean" | "template" | "date_insert" => "（不使用）",
-                                        "number" => "补零宽度",
-                                        "renumber" => "补零宽度",
-                                        "randomize" => "字符集（默认0-9a-z）",
-                                        "extension" => "remove/lower/upper",
-                                        "llm" => "输出语言 zh/en…",
-                                        "insert" => "锚点字符",
-                                        "cut" => "分隔符",
-                                        "hash" => "取前 N 位",
-                                        "move" => "取几个字符",
-                                        "pad_numbers" => "补零宽度",
-                                        _ => "替换为 / 选项",
-                                    },
-                                    12.0,
-                                    T2,
-                                    false,
-                                )))
-                                .child(self.rule_b_input.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(12.0))
-                                .child(div().w(px(84.0)).flex_none().child(text(
-                                    match rule.kind.as_str() {
-                                        "insert" => "要插入的文字",
-                                        "cut" => "after / before",
-                                        "hash" => "prefix / suffix",
-                                        "move" => "插到第几位",
-                                        "randomize" | "date_insert" => "位置 prefix/suffix",
-                                        "extension" | "renumber" => "（不使用）",
-                                        "llm" => "名字最大长度",
-                                        _ => "参数 C（不使用）",
-                                    },
-                                    12.0,
-                                    T2,
-                                    false,
-                                )))
-                                .child(self.rule_c_input.clone()),
-                        )
-                        .when(matches!(rule.kind.as_str(), "number" | "renumber"), |d| {
-                            d.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(12.0))
-                                    .child(div().w(px(84.0)).flex_none().child(text("步长", 12.0, T2, false)))
-                                    .child(self.rule_step_input.clone()),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(12.0))
-                                    .child(div().w(px(84.0)).flex_none().child(text("编号范围", 12.0, T2, false)))
-                                    .child(self.rule_scope_input.clone()),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(12.0))
-                                    .child(div().w(px(84.0)).flex_none().child(text("倒序", 12.0, T2, false)))
-                                    .child(self.rule_reverse_input.clone()),
-                            )
-                        })
-                        .when(
-                            !matches!(rule.kind.as_str(), "extension" | "ext_fix" | "number" | "renumber"),
-                            |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(12.0))
-                                        .child(div().w(px(84.0)).flex_none().child(text("作用范围", 12.0, T2, false)))
-                                        .child(self.rule_selector_input.clone()),
-                                )
-                            },
-                        )
-                        .when(!matches!(rule.kind.as_str(), "extension" | "ext_fix" | "renumber"), |d| {
-                            d.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(12.0))
-                                    .child(div().w(px(84.0)).flex_none().child(text(
-                                        if rule.kind == "number" { "锚点字符" } else { "选择器字符" },
-                                        12.0,
-                                        T2,
-                                        false,
-                                    )))
-                                    .child(self.rule_charset_input.clone()),
-                            )
-                        })
-                        .when(!matches!(rule.kind.as_str(), "extension" | "ext_fix"), |d| {
-                            d.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(12.0))
-                                    .child(div().w(px(84.0)).flex_none().child(text("第几次", 12.0, T2, false)))
-                                    .child(self.rule_occurrence_input.clone()),
-                            )
-                        })
-                        .when(
-                            !matches!(
-                                rule.kind.as_str(),
-                                "template" | "llm" | "extension" | "renumber" | "ext_fix"
-                            ),
-                            |d| {
-                                d.child(
-                                    div()
-                                        .id("ws-rule-skip-ext")
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(8.0))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(
-                                            |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                                                let Some(i) = this.workspace.selected_rule else { return; };
-                                                if let Some(r) = this.workspace.rules.get_mut(i) {
-                                                    r.skip_ext = !r.skip_ext;
-                                                    this.workspace.plan = None;
-                                                }
-                                                cx.notify();
-                                            },
-                                        ))
-                                        .child(checkbox(rule.skip_ext))
-                                        .child(text("不作用于扩展名（skip_ext）", 12.0, T1, false)),
-                                )
-                            },
-                        )
-                        .when(rule.kind == "cut", |d| {
-                            d.child(
-                                div()
-                                    .id("ws-rule-keep-sep")
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(
-                                        |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                                            let Some(i) = this.workspace.selected_rule else { return; };
-                                            if let Some(r) = this.workspace.rules.get_mut(i) {
-                                                r.keep_sep = !r.keep_sep;
-                                                this.workspace.plan = None;
-                                            }
-                                            cx.notify();
-                                        },
-                                    ))
-                                    .child(checkbox(rule.keep_sep))
-                                    .child(text("连同分隔符保留（keep_sep，仅 cut）", 12.0, T1, false)),
-                            )
-                        })
-                        .when(rule.kind == "llm", |d| {
-                            d.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(12.0))
-                                    .child(div().w(px(84.0)).flex_none().child(text("名字风格", 12.0, T2, false)))
-                                    .child(self.rule_style_input.clone()),
-                            )
-                        })
-                        .child(text(
-                            "已开放全部 24 种规则；LLM 精简的 A/B/C 为要求原文（留空用要求文件）/输出语言/最大长度，点「预览变更」后台请求；作用范围与选择器/锚点/第几次同步生效。",
-                            11.0,
-                            T3,
-                            false,
-                        ))
-                        .into_any_element()
+                    self.rule_properties(rule, cx)
                 } else {
                     empty_state(
                         "pencil",
@@ -1863,7 +2098,7 @@ impl WorkspacePage {
     }
 
     fn sync_rule_fields(&mut self, cx: &mut Context<FileCatApp>) {
-        let (a, b, c, step, scope, reverse, selector, charset, occurrence, style) = self
+        let (a, b, c, step, scope, reverse, _selector, charset, occurrence, style) = self
             .selected_rule
             .and_then(|i| self.rules.get(i))
             .map(|r| {
@@ -1912,6 +2147,31 @@ impl WorkspacePage {
             .update(cx, |input, cx| input.set_text(b, cx));
         self.rule_c_input
             .update(cx, |input, cx| input.set_text(c, cx));
+        let kind = self
+            .selected_rule
+            .and_then(|i| self.rules.get(i))
+            .map(|rule| rule.kind.clone())
+            .unwrap_or_default();
+        let b_hint = rule_b_placeholder(&kind);
+        self.rule_b_input
+            .update(cx, |input, cx| input.set_placeholder(b_hint, cx));
+        let c_hint = rule_c_placeholder(&kind);
+        self.rule_c_input
+            .update(cx, |input, cx| input.set_placeholder(c_hint, cx));
+        let selector = self
+            .selected_rule
+            .and_then(|i| self.rules.get(i))
+            .map(|rule| rule.selector.clone())
+            .unwrap_or_default();
+        let charset_hint = if kind == "number" {
+            "锚点文字（只有编号放在锚点前/后才需要）"
+        } else if selector == "range" {
+            "字符区间，例如 2-4（从 1 开始）"
+        } else {
+            "定位文字，例如 - 或 _（区分大小写）"
+        };
+        self.rule_charset_input
+            .update(cx, |input, cx| input.set_placeholder(charset_hint, cx));
         self.rule_step_input
             .update(cx, |input, cx| input.set_text(step, cx));
         self.rule_scope_input
@@ -2066,6 +2326,514 @@ impl WorkspacePage {
         }
     }
 
+    fn prop_row(label: &'static str, control: AnyElement) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .w(px(112.0))
+                    .flex_none()
+                    .child(text(label, 12.0, T2, false)),
+            )
+            .child(control)
+            .into_any_element()
+    }
+
+    fn choice_row(
+        &self,
+        cx: &mut Context<FileCatApp>,
+        id: &'static str,
+        label: &'static str,
+        current: &str,
+        field: RuleChoiceField,
+        options: RuleChoice,
+        width: f32,
+    ) -> AnyElement {
+        let Some(index) = self.selected_rule else {
+            return div().into_any_element();
+        };
+        let shown = choice_label(options, current);
+        Self::prop_row(
+            label,
+            select_box(id, shown, width, 30.0)
+                .on_click(cx.listener(
+                    move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        if cycle_rule_choice(&mut this.workspace.rules, index, field, options) {
+                            this.workspace.plan = None;
+                            this.workspace.sync_rule_fields(cx);
+                        }
+                        cx.notify();
+                    },
+                ))
+                .into_any_element(),
+        )
+    }
+
+    fn text_row(label: &'static str, input: Entity<TextInput>) -> AnyElement {
+        Self::prop_row(label, input.into_any_element())
+    }
+
+    fn rule_properties(&self, rule: &Rule, cx: &mut Context<FileCatApp>) -> AnyElement {
+        let Some(index) = self.selected_rule else {
+            return empty_state(
+                "pencil",
+                "还没有选中规则",
+                "在左边点一条规则，这里就会展示它的参数。",
+            )
+            .into_any_element();
+        };
+        let kind = rule.kind.as_str();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        rows.push(
+            select_box(
+                "ws-rule-kind",
+                rules::rule_kind_text(kind).unwrap_or("规则"),
+                260.0,
+                30.0,
+            )
+            .on_click(cx.listener(
+                move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.workspace.rule_picker = Some(RulePickerMode::Replace(index));
+                    cx.notify();
+                },
+            ))
+            .into_any_element(),
+        );
+
+        match kind {
+            "insert" => {
+                rows.push(self.choice_row(
+                    cx,
+                    "ws-rule-insert-position",
+                    "插入位置",
+                    &rule.a,
+                    RuleChoiceField::A,
+                    INSERT_POSITION,
+                    280.0,
+                ));
+                if matches!(rule.a.trim().to_lowercase().as_str(), "before" | "after") {
+                    rows.push(Self::text_row("锚点文字", self.rule_b_input.clone()));
+                }
+                rows.push(Self::text_row("要插入的文字", self.rule_c_input.clone()));
+            }
+            "delete" => rows.push(Self::text_row("要删除的文字", self.rule_a_input.clone())),
+            "remove_chars" => rows.push(Self::text_row("要删除的字符", self.rule_a_input.clone())),
+            "replace" => {
+                rows.push(Self::text_row("查找文字", self.rule_a_input.clone()));
+                rows.push(Self::text_row("替换为", self.rule_b_input.clone()));
+            }
+            "regex" => {
+                rows.push(Self::text_row("正则表达式", self.rule_a_input.clone()));
+                rows.push(Self::text_row("替换内容", self.rule_b_input.clone()));
+            }
+            "cut" => {
+                rows.push(self.choice_row(
+                    cx,
+                    "ws-rule-cut-keep",
+                    "切到后怎么办",
+                    &rule.a,
+                    RuleChoiceField::A,
+                    CUT_KEEP,
+                    260.0,
+                ));
+                rows.push(Self::text_row("分隔符", self.rule_b_input.clone()));
+                if rule.b.trim().is_empty() {
+                    rows.push(Self::prop_row(
+                        "取多长",
+                        div()
+                            .h(px(30.0))
+                            .flex()
+                            .items_center()
+                            .child(text("分隔符留空时只保留前一半字符", 12.0, T2, false))
+                            .into_any_element(),
+                    ));
+                } else {
+                    rows.push(self.choice_row(
+                        cx,
+                        "ws-rule-cut-side",
+                        "切取方向",
+                        &rule.c,
+                        RuleChoiceField::C,
+                        CUT_SIDE,
+                        260.0,
+                    ));
+                }
+            }
+            "case" => rows.push(self.choice_row(
+                cx,
+                "ws-rule-case-mode",
+                "转换方式",
+                &rule.a,
+                RuleChoiceField::A,
+                CASE_MODE,
+                300.0,
+            )),
+            "trim" => rows.push(Self::text_row("要剥掉的字符", self.rule_a_input.clone())),
+            "collapse" => rows.push(Self::text_row("要合并的字符", self.rule_a_input.clone())),
+            "number" => {
+                rows.push(Self::text_row("起始编号", self.rule_a_input.clone()));
+                rows.push(Self::text_row("递增步长", self.rule_step_input.clone()));
+                rows.push(Self::text_row("补零位数", self.rule_b_input.clone()));
+                rows.push(Self::prop_row(
+                    "编号范围",
+                    div()
+                        .w(px(300.0))
+                        .child(
+                            select_box(
+                                "ws-number-scope",
+                                choice_label(
+                                    NUMBER_SCOPE,
+                                    rule.extras
+                                        .get("scope")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("global"),
+                                ),
+                                300.0,
+                                30.0,
+                            )
+                            .on_click(cx.listener(
+                                move |this: &mut FileCatApp,
+                                      _: &gpui::ClickEvent,
+                                      _window: &mut Window,
+                                      cx| {
+                                    if cycle_rule_choice(
+                                        &mut this.workspace.rules,
+                                        index,
+                                        RuleChoiceField::Extra("scope"),
+                                        NUMBER_SCOPE,
+                                    ) {
+                                        this.workspace.plan = None;
+                                        this.workspace.sync_rule_fields(cx);
+                                    }
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .into_any_element(),
+                ));
+                rows.push(self.choice_row(
+                    cx,
+                    "ws-rule-number-position",
+                    "编号位置",
+                    &rule.c,
+                    RuleChoiceField::C,
+                    NUMBER_POSITION,
+                    280.0,
+                ));
+                if matches!(rule.c.trim().to_lowercase().as_str(), "before" | "after") {
+                    rows.push(Self::text_row("锚点文字", self.rule_charset_input.clone()));
+                }
+            }
+            "template" => rows.push(Self::text_row("模板内容", self.rule_a_input.clone())),
+            "slug" => rows.push(Self::text_row("单词连接符", self.rule_a_input.clone())),
+            "translit" => rows.push(Self::prop_row(
+                "参数",
+                text("无需填写，自动转成拉丁字母；中文保持原样", 12.0, T2, false)
+                    .into_any_element(),
+            )),
+            "zhconv" => rows.push(self.choice_row(
+                cx,
+                "ws-rule-zhconv-direction",
+                "转换方向",
+                &rule.a,
+                RuleChoiceField::A,
+                ZHCONV_DIRECTION,
+                300.0,
+            )),
+            "hash" => {
+                rows.push(self.choice_row(
+                    cx,
+                    "ws-rule-hash-algorithm",
+                    "校验算法",
+                    &rule.a,
+                    RuleChoiceField::A,
+                    HASH_ALGORITHM,
+                    260.0,
+                ));
+                rows.push(Self::text_row("保留前几位", self.rule_b_input.clone()));
+                rows.push(self.choice_row(
+                    cx,
+                    "ws-rule-hash-position",
+                    "校验值位置",
+                    &rule.c,
+                    RuleChoiceField::C,
+                    PREFIX_SUFFIX,
+                    260.0,
+                ));
+            }
+            "filename_clean" => {
+                rows.push(Self::text_row("非法字符替换为", self.rule_b_input.clone()))
+            }
+            "move" => {
+                rows.push(Self::text_row("起始位置", self.rule_a_input.clone()));
+                rows.push(Self::text_row("取几个字符", self.rule_b_input.clone()));
+                rows.push(Self::text_row("移到第几位", self.rule_c_input.clone()));
+            }
+            "pad_numbers" => {
+                rows.push(Self::text_row("补零到几位", self.rule_a_input.clone()));
+                rows.push(Self::text_row("用什么填充", self.rule_b_input.clone()));
+            }
+            "renumber" => {
+                rows.push(Self::text_row("起始编号", self.rule_a_input.clone()));
+                rows.push(Self::text_row("递增步长", self.rule_step_input.clone()));
+                rows.push(Self::text_row("补零位数", self.rule_b_input.clone()));
+                rows.push(Self::prop_row(
+                    "编号范围",
+                    div()
+                        .w(px(300.0))
+                        .child(
+                            select_box(
+                                "ws-renumber-scope",
+                                choice_label(
+                                    NUMBER_SCOPE,
+                                    rule.extras
+                                        .get("scope")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("folder"),
+                                ),
+                                300.0,
+                                30.0,
+                            )
+                            .on_click(cx.listener(
+                                move |this: &mut FileCatApp,
+                                      _: &gpui::ClickEvent,
+                                      _window: &mut Window,
+                                      cx| {
+                                    if cycle_rule_choice(
+                                        &mut this.workspace.rules,
+                                        index,
+                                        RuleChoiceField::Extra("scope"),
+                                        NUMBER_SCOPE,
+                                    ) {
+                                        this.workspace.plan = None;
+                                        this.workspace.sync_rule_fields(cx);
+                                    }
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .into_any_element(),
+                ));
+            }
+            "randomize" => {
+                rows.push(Self::text_row("随机串长度", self.rule_a_input.clone()));
+                rows.push(Self::text_row("可用字符集", self.rule_b_input.clone()));
+                rows.push(self.choice_row(
+                    cx,
+                    "ws-rule-random-position",
+                    "随机串位置",
+                    &rule.c,
+                    RuleChoiceField::C,
+                    PREFIX_SUFFIX,
+                    260.0,
+                ));
+            }
+            "date_insert" => {
+                rows.push(Self::text_row("日期格式", self.rule_a_input.clone()));
+                rows.push(self.choice_row(
+                    cx,
+                    "ws-rule-date-position",
+                    "日期位置",
+                    &rule.c,
+                    RuleChoiceField::C,
+                    PREFIX_SUFFIX,
+                    260.0,
+                ));
+            }
+            "ext_fix" => rows.push(self.choice_row(
+                cx,
+                "ws-rule-ext-fix-fallback",
+                "无法识别时",
+                &rule.a,
+                RuleChoiceField::A,
+                EXT_FIX_FALLBACK,
+                300.0,
+            )),
+            "extension" => {
+                rows.push(self.choice_row(
+                    cx,
+                    "ws-rule-extension-mode",
+                    "扩展名操作",
+                    &rule.b,
+                    RuleChoiceField::B,
+                    EXTENSION_MODE,
+                    280.0,
+                ));
+                if !matches!(
+                    rule.b.trim().to_lowercase().as_str(),
+                    "remove" | "lower" | "upper"
+                ) {
+                    rows.push(Self::text_row("新扩展名", self.rule_a_input.clone()));
+                }
+            }
+            "llm" => {
+                rows.push(Self::text_row("整理要求", self.rule_a_input.clone()));
+                rows.push(
+                    self.choice_row(
+                        cx,
+                        "ws-rule-llm-language",
+                        "输出语言",
+                        rule.extras
+                            .get("lang")
+                            .and_then(Value::as_str)
+                            .unwrap_or("zh"),
+                        RuleChoiceField::Extra("lang"),
+                        LLM_LANGUAGE,
+                        260.0,
+                    ),
+                );
+                rows.push(
+                    self.choice_row(
+                        cx,
+                        "ws-rule-llm-style",
+                        "命名风格",
+                        rule.extras
+                            .get("style")
+                            .and_then(Value::as_str)
+                            .unwrap_or("natural"),
+                        RuleChoiceField::Extra("style"),
+                        LLM_STYLE,
+                        300.0,
+                    ),
+                );
+                rows.push(Self::text_row("名字最大长度", self.rule_c_input.clone()));
+            }
+            _ => {}
+        }
+
+        if matches!(kind, "number" | "renumber") {
+            let reversed = rule.extras.get("reverse").is_some_and(rules::truthy);
+            rows.push(
+                div()
+                    .id("ws-rule-reverse-number")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .cursor_pointer()
+                    .on_click(cx.listener(
+                        move |this: &mut FileCatApp,
+                              _: &gpui::ClickEvent,
+                              _window: &mut Window,
+                              cx| {
+                            let Some(rule) = this.workspace.rules.get_mut(index) else {
+                                return;
+                            };
+                            let current = rule.extras.get("reverse").is_some_and(rules::truthy);
+                            rule.extras.insert(
+                                "reverse".into(),
+                                Value::String(if current { "0" } else { "1" }.into()),
+                            );
+                            this.workspace.plan = None;
+                            this.workspace.sync_rule_fields(cx);
+                            cx.notify();
+                        },
+                    ))
+                    .child(div().w(px(120.0)))
+                    .child(checkbox(reversed))
+                    .child(text("倒序编号（从大到小）", 12.0, T1, false))
+                    .into_any_element(),
+            );
+        }
+
+        if supports_scope(kind) {
+            rows.push(self.choice_row(
+                cx,
+                "ws-rule-selector",
+                "作用范围",
+                &rule.selector,
+                RuleChoiceField::Selector,
+                SCOPE_CHOICES,
+                300.0,
+            ));
+            if needs_scope_charset(kind, &rule.selector) {
+                rows.push(Self::text_row(
+                    if rule.selector == "range" {
+                        "字符区间"
+                    } else {
+                        "定位文字"
+                    },
+                    self.rule_charset_input.clone(),
+                ));
+            }
+            if needs_occurrence(kind, &rule.selector) {
+                rows.push(Self::text_row(
+                    "第几次出现",
+                    self.rule_occurrence_input.clone(),
+                ));
+            }
+        }
+        if kind == "cut" && !rule.b.trim().is_empty() {
+            rows.push(
+                div()
+                    .id("ws-rule-keep-sep")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .cursor_pointer()
+                    .on_click(cx.listener(
+                        move |this: &mut FileCatApp,
+                              _: &gpui::ClickEvent,
+                              _window: &mut Window,
+                              cx| {
+                            if let Some(r) = this.workspace.rules.get_mut(index) {
+                                r.keep_sep = !r.keep_sep;
+                                this.workspace.plan = None;
+                                this.workspace.sync_rule_fields(cx);
+                            }
+                            cx.notify();
+                        },
+                    ))
+                    .child(div().w(px(120.0)))
+                    .child(checkbox(rule.keep_sep))
+                    .child(text("连同分隔符一起保留", 12.0, T1, false))
+                    .into_any_element(),
+            );
+        }
+        if !matches!(
+            kind,
+            "template" | "llm" | "extension" | "renumber" | "ext_fix"
+        ) {
+            rows.push(
+                div()
+                    .id("ws-rule-skip-ext")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .cursor_pointer()
+                    .on_click(cx.listener(
+                        move |this: &mut FileCatApp,
+                              _: &gpui::ClickEvent,
+                              _window: &mut Window,
+                              cx| {
+                            if let Some(r) = this.workspace.rules.get_mut(index) {
+                                r.skip_ext = !r.skip_ext;
+                                this.workspace.plan = None;
+                                this.workspace.sync_rule_fields(cx);
+                            }
+                            cx.notify();
+                        },
+                    ))
+                    .child(div().w(px(120.0)))
+                    .child(checkbox(rule.skip_ext))
+                    .child(text("保留扩展名不变，只处理文件名主干", 12.0, T1, false))
+                    .into_any_element(),
+            );
+        }
+
+        div()
+            .id("ws-rule-props")
+            .flex_1()
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(9.0))
+            .children(rows)
+            .into_any_element()
+    }
+
     pub fn render(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
         let load = button(
             "ws-load",
@@ -2188,9 +2956,7 @@ impl WorkspacePage {
                                                     .children(kinds.iter().map(|kind| {
                                                         let label = rules::rule_kind_text(kind)
                                                             .unwrap_or(kind);
-                                                        let hint = rules::rule_note(kind)
-                                                            .filter(|note| !note.is_empty())
-                                                            .unwrap_or("按规则属性配置参数");
+                                                        let hint = rule_picker_hint(kind);
                                                         let active = current_kind
                                                             .is_some_and(|current| current == *kind);
                                                         div()

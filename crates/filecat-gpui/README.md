@@ -1,6 +1,6 @@
 # FileCat · 原生 Rust GPUI 桌面端
 
-版本 `3.0.14`。单个 `FileCat.exe` 使用 GPUI 0.3 原生渲染，仅链接工作区内纯 Rust 的 `namecat-core`、`namecat-extract-core` 及 GPUI/网络等 Rust 依赖；不加载 Python、PySide6 或 PyO3。
+版本 `4.0.0`。单个 `FileCat.exe` 使用 GPUI 0.3 原生渲染，仅链接工作区内纯 Rust 的 `namecat-core`、`namecat-extract-core` 及 GPUI/网络等 Rust 依赖；不加载 Python、PySide6 或 PyO3。
 
 ## 运行
 

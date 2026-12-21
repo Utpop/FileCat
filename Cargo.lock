@@ -1254,7 +1254,7 @@ dependencies = [
 
 [[package]]
 name = "filecat-gpui"
-version = "3.0.14"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2910,7 +2910,7 @@ dependencies = [
 
 [[package]]
 name = "namecat-core"
-version = "3.0.14"
+version = "4.0.0"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -2927,7 +2927,7 @@ dependencies = [
 
 [[package]]
 name = "namecat-extract-core"
-version = "3.0.14"
+version = "4.0.0"
 dependencies = [
  "chrono",
  "serde",

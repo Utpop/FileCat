@@ -1,4 +1,4 @@
-# FileCat v3.0.14
+# FileCat v4.0.0
 
 FileCat 是 Windows 10/11 64 位的批量重命名、文件提取与执行记录管理工具。当前仓库是**纯 Rust 原生桌面应用**：界面由官方 GPUI 0.3 渲染，业务、网络、密钥与日志全部在 Rust 内完成；运行期不依赖 Python、PySide6 或 PyO3。
 
@@ -14,7 +14,7 @@ cargo +nightly build --release -p filecat-gpui
 powershell -File tools/build_gpui_release.ps1
 ```
 
-仓库根 `rust-toolchain.toml` 固定 nightly（GPUI 0.3 的宏需要 nightly 编译，产物仍是普通 Windows exe）。优化输出在 `target/release/FileCat.exe`，打包脚本生成 `dist/gpui/FileCat-3.0.14-gpui-win64.zip` 并打印 SHA-256。
+仓库根 `rust-toolchain.toml` 固定 nightly（GPUI 0.3 的宏需要 nightly 编译，产物仍是普通 Windows exe）。优化输出在 `target/release/FileCat.exe`，打包脚本生成 `dist/gpui/FileCat-4.0.0-gpui-win64.zip` 并打印 SHA-256。
 
 ## 功能
 
