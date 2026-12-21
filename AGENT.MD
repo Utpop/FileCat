@@ -57,7 +57,7 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 
 - 格式化：`cargo +stable fmt --package filecat-gpui`（nightly 未装 rustfmt）。nightly 未装 clippy，`cargo clippy` 不可用。
 - 最新验证（用户反馈修复后）：`cargo +nightly test --workspace` 全部通过，**filecat-gpui 35 passed / 0 failed**，其余 core 测试与 doctest 全部通过，共 196 passed；编译无 warning。
-- 最新纯 Rust 交付包：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`（8.02 MB / 8,437,816字节，SHA-256 `057FB33BD04A53E09F6194404B637026B1650B9923E3166C730A8386C27C3B8D`）。`dist/FileCat.exe` 与 `dist/gpui/FileCat-4.0.0-win64-gpui.exe` 为同一份优化单文件（20,141,056字节，SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`）；PE32+ Subsystem=2（Windows GUI，无控制台窗口）。zip 只含 `FileCat.exe` 与该版 `README.md`，无 Python/PySide/PyO3。
+- 最新纯 Rust 交付包：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`（8.02 MB / 8,437,788字节，SHA-256 `DBC2EA97094545885032D565E40E57A94BE7F17109B0F1759B61744EB107690D`）。`dist/FileCat.exe` 与 `dist/gpui/FileCat-4.0.0-win64-gpui.exe` 为同一份优化单文件（20,141,056字节，SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`）；PE32+ Subsystem=2（Windows GUI，无控制台窗口）。zip 只含 `FileCat.exe` 与该版 `README.md`，无 Python/PySide/PyO3。
 
 ## 4. 已验证能力（详细证据见 `docs/GPUI_MIGRATION.md`）
 
@@ -125,4 +125,6 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 - **标签列对齐审查**：编号/序列化紧凑首行的「起始值」不再用自然宽度靠左，而是放进与下方所有属性相同的 ule_label_width(kind)=62px 右对齐标签列；首个数字输入左缘用 RULE_PROP_GAP=14，与下方「编号范围」等控件左缘完全对齐。步长/补零宽度作为同行内联字段紧随其后。其余所有规则属性本来统一经 prop_row/rule_text_row/choice_row 使用同一动态标签列，已逐类审查无其他旁路；截图 
 umber-labels-aligned.png 可见起始值与编号范围右缘同线、首个输入与下拉左缘同线。
 
-- **标签左留白统一与极小滚动条清除（最终微调）**：移除rule_label_width旧62px下限，改为最长标签字数×11+7：4字规则(replace/case/date等)=51px，5字(randomize/hash/move/pad/ext等)=62px，6字=73px，7字(filename_clean)=84px；右对齐后所有规则标签左留白一致约7px（与用户示意随机化规则相同），控件仍统一左列起点+RULE_PROP_GAP14并铺满。规则属性区域总高240→252px：使随机化/哈希/切取/插入/移动等最多5行内容184px完整显示，不出现只有几像素可滚的极小滚动条；仅真正超出（如编号锚点前/后六行）才显示。属性滚动容器增加pr10px滚动条专用槽，输入框/下拉右缘整体左收，滚动条不再覆盖控件。截图 rules-uniform-randomize.png、rules-uniform-replace.png。最终exe 20,141,056B SHA256 BF59B285...E6BEAB；zip 8,437,816B SHA256 057FB33B...C3B8D。交付时用户正运行旧dist/FileCat.exe导致该路径被锁，新版同时放在dist/FileCat-4.0.0.exe及dist/gpui/FileCat-4.0.0-win64-gpui.exe；关闭旧进程后可替换dist/FileCat.exe。
+- **标签左留白统一与极小滚动条清除（最终微调）**：移除rule_label_width旧62px下限，改为最长标签字数×11+7：4字规则(replace/case/date等)=51px，5字(randomize/hash/move/pad/ext等)=62px，6字=73px，7字(filename_clean)=84px；右对齐后所有规则标签左留白一致约7px（与用户示意随机化规则相同），控件仍统一左列起点+RULE_PROP_GAP14并铺满。规则属性区域总高240→252px：使随机化/哈希/切取/插入/移动等最多5行内容184px完整显示，不出现只有几像素可滚的极小滚动条；仅真正超出（如编号锚点前/后六行）才显示。属性滚动容器增加pr10px滚动条专用槽，输入框/下拉右缘整体左收，滚动条不再覆盖控件。截图 rules-uniform-randomize.png、rules-uniform-replace.png。最终exe 20,141,056B SHA256 BF59B285...E6BEAB；zip 8,437,788B SHA256 057FB33B...C3B8D。交付时用户正运行旧dist/FileCat.exe导致该路径被锁，新版同时放在dist/FileCat-4.0.0.exe及dist/gpui/FileCat-4.0.0-win64-gpui.exe；关闭旧进程后可替换dist/FileCat.exe。
+
+- **4.0.0 正式发布与 README 重写**：用户授权将 GitHub 默认分支改为 R_GPUI 并发布4.0.0 Release。根 README 与 crates/filecat-gpui/README 重写为纯 Rust 4.0.0 使用/功能/数据/构建/验证文档；打包脚本重跑使 zip 内 README 更新（1959字节）。最终zip 8,437,788B SHA-256 DBC2EA97094545885032D565E40E57A94BE7F17109B0F1759B61744EB107690D；exe不变20,141,056B SHA-256 BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB。
