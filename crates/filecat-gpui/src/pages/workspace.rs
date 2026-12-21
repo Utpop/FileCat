@@ -40,7 +40,7 @@ pub fn rule_a_placeholder(kind: &str) -> &'static str {
         "delete" => "输入要删除的完整文字",
         "replace" => "输入要查找的文字（区分大小写）",
         "insert" => "请选择插入位置",
-        "cut" => "请选择保留或删除",
+        "cut" => "请在上方选择保留哪部分",
         "case" => "请选择大小写转换方式",
         "hash" => "请选择校验算法",
         "move" => "从第几个字符开始（从 1 开始）",
@@ -65,11 +65,11 @@ pub fn rule_b_placeholder(kind: &str) -> &'static str {
         "insert" => "锚点文字（只有插入到锚点前/后才需要）",
         "replace" => "替换成什么（留空表示删除查找到的文字）",
         "regex" => "替换内容，可用 \\1 或 {name} 引用分组",
-        "cut" => "分隔符；留空则按长度取前一半",
+        "cut" => "完整分隔符，区分大小写（留空则取前一半）",
         "hash" => "保留前几位（0 或留空表示全部）",
-        "filename_clean" => "非法字符替换成什么（留空默认 _）",
+        "filename_clean" => "非法字符替换成哪个字符（只取第一个，留空默认 _）",
         "move" => "要移动几个字符，例如 1",
-        "pad_numbers" => "用什么字符填充（留空默认 0）",
+        "pad_numbers" => "填充字符（只取第一个，留空默认 0）",
         "randomize" => "可用字符集合（留空：数字和小写字母）",
         "number" | "renumber" => "自动",
         _ => "无需填写",
@@ -93,7 +93,7 @@ pub fn rule_picker_hint(kind: &str) -> &'static str {
         "remove_chars" => "按字符逐个删除，例如去掉连字符、下划线和空格",
         "replace" => "把指定文字替换为新文字，可留空表示删除",
         "regex" => "用正则表达式匹配并替换，支持捕获组",
-        "cut" => "按分隔符保留或删除其中一侧",
+        "cut" => "按完整文字切开名字，只保留前面或后面",
         "case" => "全部小写、全部大写、单词首字母大写等",
         "trim" => "默认去掉首尾空白和结尾的点，也可指定字符",
         "collapse" => "把连续重复的空格或指定字符合并为一个",
@@ -376,7 +376,6 @@ mod tests {
     fn chinese_choice_controls_map_to_core_values_and_cycle_without_losing_current() {
         for (options, expected_first) in [
             (INSERT_POSITION, "suffix"),
-            (CUT_KEEP, "keep"),
             (CUT_SIDE, "after"),
             (CASE_MODE, "lower"),
             (NUMBER_POSITION, "prefix"),
@@ -466,6 +465,7 @@ mod tests {
         assert_eq!(rule_label_width("filename_clean"), 91.0);
         assert_eq!(rule_label_width("llm"), 79.0);
         assert_eq!(rule_label_width("delete"), 79.0);
+        assert_eq!(rule_label_width("cut"), 67.0);
         for kind in TEXT_RULE_KINDS {
             assert!(rule_label_width(kind) >= 55.0);
         }
@@ -493,6 +493,19 @@ mod tests {
         let src = include_str!("workspace.rs");
         let removed_footer = ["已开放全部 24 种规则", "；LLM 精简的 A/B/C"].concat();
         assert!(!src.contains(&removed_footer));
+        // 切取属性只保留两个直白选项，旧术语不再出现在界面源码。
+        assert_eq!(choice_label(CUT_SIDE, "after"), "只保留分隔符后面的内容");
+        assert_eq!(choice_label(CUT_SIDE, "before"), "只保留分隔符前面的内容");
+        assert_eq!(CUT_SIDE.len(), 2, "切取只保留前/后两个直白选项");
+        let mut cut = default_rule("cut");
+        assert_eq!((cut.a.as_str(), cut.c.as_str()), ("keep", "after"));
+        assert!(set_rule_choice(
+            std::slice::from_mut(&mut cut),
+            0,
+            RuleChoiceField::C,
+            "before"
+        ));
+        assert_eq!((cut.a.as_str(), cut.c.as_str()), ("keep", "before"));
     }
 
     #[test]
@@ -827,10 +840,10 @@ pub const RULE_PROP_GAP: f32 = 14.0;
 /// 文字右对齐、控件左对齐。
 pub fn rule_label_width(kind: &str) -> f32 {
     let chars = match kind {
-        "insert" | "delete" | "remove_chars" | "trim" | "collapse" | "cut" | "llm" => 6,
+        "insert" | "delete" | "remove_chars" | "trim" | "collapse" | "llm" => 6,
         "filename_clean" => 7,
         "regex" | "slug" | "hash" | "move" | "pad_numbers" | "randomize" | "ext_fix"
-        | "extension" => 5,
+        | "extension" | "cut" => 5,
         _ => 4,
     };
     (chars as f32) * 12.0 + 7.0
@@ -854,10 +867,9 @@ pub const INSERT_POSITION: RuleChoice = &[
     ("before", "插入到锚点文字之前"),
     ("after", "插入到锚点文字之后"),
 ];
-pub const CUT_KEEP: RuleChoice = &[("keep", "保留切到的一侧"), ("remove", "删除切到的一侧")];
 pub const CUT_SIDE: RuleChoice = &[
-    ("after", "从分隔符之后切取"),
-    ("before", "从分隔符之前切取"),
+    ("after", "只保留分隔符后面的内容"),
+    ("before", "只保留分隔符前面的内容"),
 ];
 pub const CASE_MODE: RuleChoice = &[
     ("lower", "全部改成小写"),
@@ -1015,13 +1027,13 @@ pub fn supports_scope(kind: &str) -> bool {
     )
 }
 
-/// 只有规则本身或选中的高级范围需要时，才显示「第几次出现」。
+/// 只有选中的高级范围需要时，才显示「第几次出现」。
 pub fn needs_occurrence(kind: &str, selector: &str) -> bool {
     let _ = kind;
     matches!(selector, "after" | "before" | "from" | "until")
 }
 
-/// 只有「定位到某段文字」的高级范围才需要填写定位字符/区间。
+/// 只有「定位到某段文字」的高级范围才需要填写定位文字/区间。
 pub fn needs_scope_charset(kind: &str, selector: &str) -> bool {
     supports_scope(kind) && matches!(selector, "after" | "before" | "from" | "until" | "range")
 }
@@ -2464,7 +2476,7 @@ impl WorkspacePage {
         } else if selector == "range" {
             "字符区间，例如 2-4（从 1 开始）"
         } else {
-            "定位文字，例如 - 或 _（区分大小写）"
+            "要定位的完整文字，区分大小写，例如 .The"
         };
         self.rule_charset_input
             .update(cx, |input, cx| input.set_placeholder(charset_hint, cx));
@@ -2848,37 +2860,28 @@ impl WorkspacePage {
                 rows.push(self.rule_text_row("替换内容", self.rule_b_input.clone()));
             }
             "cut" => {
-                rows.push(self.choice_row(
-                    cx,
-                    "ws-rule-cut-keep",
-                    "切到后怎么办",
-                    &rule.a,
-                    RuleChoiceField::A,
-                    CUT_KEEP,
-                    260.0,
-                ));
                 rows.push(self.rule_text_row("分隔符", self.rule_b_input.clone()));
                 if rule.b.trim().is_empty() {
                     rows.push(Self::prop_row(
-                        "取多长",
+                        "留空时",
                         rule_label_width(kind),
                         RULE_PROP_GAP,
                         div()
                             .h(px(30.0))
                             .flex()
                             .items_center()
-                            .child(text("分隔符留空时只保留前一半字符", 12.0, T2, false))
+                            .child(text("只保留前一半文字（按字符数对半）", 12.0, T2, false))
                             .into_any_element(),
                     ));
                 } else {
                     rows.push(self.choice_row(
                         cx,
                         "ws-rule-cut-side",
-                        "切取方向",
+                        "保留哪部分",
                         &rule.c,
                         RuleChoiceField::C,
                         CUT_SIDE,
-                        260.0,
+                        320.0,
                     ));
                 }
             }
@@ -3165,7 +3168,7 @@ impl WorkspacePage {
                         },
                     ))
                     .child(checkbox(rule.keep_sep))
-                    .child(text("连同分隔符一起保留", 12.0, T1, false))
+                    .child(text("保留分隔符本身", 12.0, T1, false))
                     .into_any_element(),
             );
         }

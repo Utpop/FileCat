@@ -50,7 +50,7 @@ pub const RULE_KINDS: &[RuleKind] = &[
             (B, "锚点字符（before/after 用）"),
             (C, "要插入的文字"),
         ],
-        note: "prefix=名字前，suffix=名字后，before/after=某字符之前/之后",
+        note: "prefix=名字前，suffix=名字后，before/after=某段完整文字之前/之后",
     },
     RuleKind {
         id: "delete",
@@ -91,8 +91,8 @@ pub const RULE_KINDS: &[RuleKind] = &[
             (B, "分隔符"),
             (C, "after/before（切哪一边）"),
         ],
-        note: "keep+after=只保留其后，remove+before=删除其前；分隔符留空则按长度对半截断；\
-               keep_sep=1 时连同分隔符一起保留",
+        note: "分隔符按完整文字匹配（区分大小写）；只保留它前面或后面的内容，可选择保留分隔符本身；\
+               分隔符留空则只保留前一半文字",
     },
     RuleKind {
         id: "case",
@@ -515,6 +515,29 @@ pub fn normalize(mut rule: Rule) -> Rule {
         kind = "replace".to_string();
     }
     rule.kind = kind;
+    // 切取规则内部统一成「保留哪一侧」两种结果：
+    // 旧的 keep/remove × before/after 四种写法里，keep+before 与 remove+after 等价，
+    // keep+after 与 remove+before 等价。这里折叠成 a=keep、c=before/after，
+    // 旧预设与命令行仍按原语义工作，界面只需要一个「保留哪部分」下拉。
+    if rule.kind == "cut" {
+        let raw_a = rule.a.trim().to_lowercase();
+        let raw_c = rule.c.trim().to_lowercase();
+        let remove = matches!(
+            raw_a.as_str(),
+            "remove" | "del" | "delete" | "去掉" | "删除"
+        );
+        let mut keep_right = !matches!(raw_c.as_str(), "before" | "left" | "之前" | "前");
+        // 旧参数把 keep_sep 写在 c="1" 里，搬进独立布尔字段再折叠。
+        if raw_c == "1" {
+            rule.keep_sep = true;
+            keep_right = true;
+        }
+        if remove {
+            keep_right = !keep_right;
+        }
+        rule.a = "keep".to_string();
+        rule.c = if keep_right { "after" } else { "before" }.to_string();
+    }
     if rule.id.is_empty() {
         rule.id = new_id(&format!("{}{}{}{}", rule.kind, rule.a, rule.b, rule.c));
     }
@@ -624,27 +647,26 @@ pub fn describe(rule: &Rule) -> String {
             );
         }
         "cut" => {
-            let keep = if matches!(
+            if rule.b.is_empty() {
+                return format!("{name}（未填分隔符：只保留前一半文字）{scope}");
+            }
+            let remove = matches!(
                 raw(&rule.a).as_str(),
                 "remove" | "del" | "delete" | "去掉" | "删除"
-            ) {
-                "删除切到的一侧"
-            } else {
-                "保留切到的一侧"
+            );
+            let side_after = !matches!(
+                raw(&rule.c).as_str(),
+                "before" | "left" | "之前" | "前"
+            );
+            let keep_right = side_after != remove;
+            let with_sep = rule.keep_sep || raw(&rule.c) == "1";
+            let action = match (keep_right, with_sep) {
+                (true, false) => format!("保留「{}」后面的内容", rule.b),
+                (true, true) => format!("保留「{}」及其后面的内容", rule.b),
+                (false, false) => format!("保留「{}」前面的内容", rule.b),
+                (false, true) => format!("保留「{}」及其前面的内容", rule.b),
             };
-            if rule.b.is_empty() {
-                return format!("{name}（分隔符留空，只取前一半）{scope}");
-            }
-            let side = match raw(&rule.c).as_str() {
-                "before" | "left" | "之前" | "前" => "从分隔符之前切取",
-                _ => "从分隔符之后切取",
-            };
-            let with_sep = if rule.keep_sep || rule.c == "1" {
-                "，连同分隔符保留"
-            } else {
-                ""
-            };
-            return format!("{name}（{keep}，{side}「{}」{with_sep}）{scope}", rule.b);
+            return format!("{name}（{action}）{scope}");
         }
         "case" => {
             let mode = raw(&rule.a);
@@ -1016,7 +1038,16 @@ pub fn slugify(text: &str, sep: &str) -> String {
     out = out.nfkd().filter(|c| !is_combining_mark(*c)).collect();
     out = regex_replace("[^0-9A-Za-z]+", &escape_regex(sep), &out).unwrap_or(out);
     out = regex_replace(&format!("{}{{2,}}", escape_regex(sep)), sep, &out).unwrap_or(out);
-    out.trim_matches(|c| sep.contains(c)).to_lowercase()
+    // 连接符按完整文字去掉首尾，而不是把连接符里的每个字符都当成可裁剪字符。
+    // 否则连接符为 `ab` 时，`apple pie` 会被误裁掉开头的 a。
+    let mut trimmed = out.as_str();
+    while let Some(rest) = trimmed.strip_prefix(sep) {
+        trimmed = rest;
+    }
+    while let Some(rest) = trimmed.strip_suffix(sep) {
+        trimmed = rest;
+    }
+    trimmed.to_lowercase()
 }
 
 /// Windows 文件名清理：非法字符、尾随空格与点、保留名。
@@ -1580,17 +1611,21 @@ pub fn transform(
                 // 这里保持一致：改语义会让用户已有的规则链产出不同的名字。
                 return tpl::split_half(text);
             }
-            let idx = tpl::cut_index(text, b, rule.occurrence);
-            if idx < 0 {
-                // 找不到分隔符：原样返回，不做"猜一个位置"的处理
+            let Some((idx, sep_len)) = tpl::cut_span(text, b, rule.occurrence) else {
+                // 找不到完整分隔符：原样返回，不做"猜一个位置"的处理
                 return text.to_string();
-            }
+            };
             let with_sep = rule.keep_sep || c == "1";
-            let out = match (keep_side, side) {
-                ("keep", "before") => chars_take(text, if with_sep { idx + 1 } else { idx }),
-                ("keep", _) => chars_from(text, if with_sep { idx } else { idx + 1 }),
-                ("remove", "before") => chars_from(text, if with_sep { idx } else { idx + 1 }),
-                _ => chars_take(text, if with_sep { idx + 1 } else { idx }),
+            let cut_before = if with_sep { idx + sep_len } else { idx };
+            let cut_after = if with_sep { idx } else { idx + sep_len };
+            let take_left = matches!(
+                (keep_side, side),
+                ("keep", "before") | ("remove", "after")
+            );
+            let out = if take_left {
+                chars_take(text, cut_before as i64)
+            } else {
+                chars_from(text, cut_after as i64)
             };
             // 切点两侧的空白必须削掉。例：按 "[" 取左段时，
             // "NO.032 White Rabbit [91P-327MB]" 会留下末尾的空格；Windows 不允许
@@ -2218,4 +2253,231 @@ pub fn describe_rules_table() -> String {
         }
     }
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod cut_literal_tests {
+    use super::*;
+
+    const NAME: &str = "Twin.Peaks.S03E01.The.Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC";
+
+    fn run(kind: &str, text: &str, a: &str, b: &str, c: &str) -> String {
+        let rule = make_rule(kind, a, b, c);
+        apply_rule(&rule, text, 1, 1, None)
+    }
+
+    #[test]
+    fn cut_multi_char_delimiter_is_literal_not_char_set() {
+        // 真实截图回归：原实现把 `.The` 当字符集合，命中开头的 T，输出变成 `win.Peaks...`。
+        assert_eq!(
+            run("cut", NAME, "keep", ".The", "after"),
+            ".Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+        assert_eq!(run("cut", NAME, "keep", ".The", "before"), "Twin.Peaks.S03E01");
+        assert_eq!(run("cut", NAME, "remove", ".The", "after"), "Twin.Peaks.S03E01");
+        assert_eq!(
+            run("cut", NAME, "remove", ".The", "before"),
+            ".Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+        // 把分隔符写成 `.The.` 时，其后才是完整的 `Return...`。
+        assert_eq!(
+            run("cut", NAME, "keep", ".The.", "after"),
+            "Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+    }
+
+    #[test]
+    fn cut_keep_sep_includes_whole_multi_char_delimiter() {
+        let mut rule = make_rule("cut", "keep", ".The", "after");
+        rule.keep_sep = true;
+        assert_eq!(
+            apply_rule(&rule, NAME, 1, 1, None),
+            ".The.Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+        rule.c = "before".into();
+        assert_eq!(apply_rule(&rule, NAME, 1, 1, None), "Twin.Peaks.S03E01.The");
+        rule.a = "remove".into();
+        // remove + before：删掉分隔符之前的一侧，保留分隔符及其后内容。
+        assert_eq!(
+            apply_rule(&rule, NAME, 1, 1, None),
+            ".The.Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+        rule.c = "after".into();
+        // remove + after：删掉分隔符之后的一侧，保留分隔符之前及分隔符本身。
+        assert_eq!(apply_rule(&rule, NAME, 1, 1, None), "Twin.Peaks.S03E01.The");
+        // 分隔符带结尾点时，保留分隔符会保留完整的 `.The.`。
+        let dot = make_rule("cut", "keep", ".The.", "after");
+        let mut with_sep = dot.clone();
+        with_sep.keep_sep = true;
+        assert_eq!(
+            apply_rule(&dot, NAME, 1, 1, None),
+            "Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+        assert_eq!(
+            apply_rule(&with_sep, NAME, 1, 1, None),
+            ".The.Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+    }
+
+    #[test]
+    fn cut_uses_literal_case_sensitive_matching_and_occurrences() {
+        // 大小写不同不算匹配：原样返回，不能误切。
+        assert_eq!(run("cut", NAME, "keep", ".the", "after"), NAME);
+        // 找不到完整分隔符：原样返回。
+        assert_eq!(run("cut", NAME, "keep", ".Missing.", "after"), NAME);
+        // 正则元字符按字面处理。
+        assert_eq!(run("cut", "ab[x]cd[x]ef", "keep", "[x]", "after"), "cd[x]ef");
+        assert_eq!(run("cut", "ab[x]cd[x]ef", "keep", "[x]", "before"), "ab");
+        let mut second = make_rule("cut", "keep", ".The", "after");
+        second.occurrence = 2;
+        assert_eq!(apply_rule(&second, "a.Theb.Thec", 1, 1, None), "c");
+        second.occurrence = -1;
+        assert_eq!(apply_rule(&second, "a.Theb.Thec", 1, 1, None), "c");
+        // 多字节分隔符按码点切，不按字节。
+        assert_eq!(
+            run("cut", "第三季【高清】第01集", "keep", "【高清】", "after"),
+            "第01集"
+        );
+        assert_eq!(
+            run("cut", "第三季【高清】第01集", "keep", "【高清】", "before"),
+            "第三季"
+        );
+        // 分隔符留空保持旧行为：按码点对半。
+        assert_eq!(run("cut", "abcdef", "keep", "", "after"), "abc");
+        // 单字符分隔符行为不变。
+        assert_eq!(run("cut", "abc-def", "keep", "-", "after"), "def");
+    }
+
+    #[test]
+    fn advanced_scope_locator_is_literal_multi_char_text() {
+        // 高级作用范围同样使用完整文字定位，而不是逐字符命中。
+        let mut scoped = make_rule("replace", "Part", "PART", "");
+        scoped.selector = "after".into();
+        scoped.charset = ".The".into();
+        scoped.occurrence = 1;
+        assert_eq!(
+            apply_rule(&scoped, NAME, 1, 1, None),
+            "Twin.Peaks.S03E01.The.Return.PART.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+        // 第二段定位：只改第二次 `.The` 之后的文字。
+        let text = "One.TheTwo.TheThree";
+        let mut second = make_rule("replace", "Three", "THREE", "");
+        second.selector = "after".into();
+        second.charset = ".The".into();
+        second.occurrence = 2;
+        assert_eq!(apply_rule(&second, text, 1, 1, None), "One.TheTwo.TheTHREE");
+        // 定位不到时整条规则原样返回，不能破坏原文。
+        let mut missing = make_rule("replace", "Two", "TWO", "");
+        missing.selector = "after".into();
+        missing.charset = ".the".into();
+        assert_eq!(apply_rule(&missing, text, 1, 1, None), text);
+    }
+
+    #[test]
+    fn cut_legacy_axes_collapse_to_two_plain_choices() {
+        // 旧的四种写法折叠成等价的两侧，预设/命令行行为不变。
+        let keep_before = make_rule("cut", "keep", ".The", "before");
+        let remove_after = make_rule("cut", "remove", ".The", "after");
+        assert_eq!((keep_before.a.as_str(), keep_before.c.as_str()), ("keep", "before"));
+        assert_eq!((remove_after.a.as_str(), remove_after.c.as_str()), ("keep", "before"));
+        assert_eq!(
+            apply_rule(&keep_before, NAME, 1, 1, None),
+            apply_rule(&remove_after, NAME, 1, 1, None)
+        );
+        let keep_after = make_rule("cut", "keep", ".The", "after");
+        let remove_before = make_rule("cut", "remove", ".The", "before");
+        assert_eq!((keep_after.a.as_str(), keep_after.c.as_str()), ("keep", "after"));
+        assert_eq!((remove_before.a.as_str(), remove_before.c.as_str()), ("keep", "after"));
+        assert_eq!(
+            apply_rule(&keep_after, NAME, 1, 1, None),
+            apply_rule(&remove_before, NAME, 1, 1, None)
+        );
+        // 旧 c="1" 表示保留分隔符，折叠时搬进 keep_sep。
+        let legacy_sep = make_rule("cut", "keep", "-", "1");
+        assert!(legacy_sep.keep_sep);
+        assert_eq!((legacy_sep.a.as_str(), legacy_sep.c.as_str()), ("keep", "after"));
+    }
+
+    #[test]
+    fn cut_describe_reads_like_plain_chinese() {
+        assert_eq!(
+            describe(&make_rule("cut", "keep", ".The", "after")),
+            "按分隔符切取（保留「.The」后面的内容）"
+        );
+        assert_eq!(
+            describe(&make_rule("cut", "keep", ".The", "before")),
+            "按分隔符切取（保留「.The」前面的内容）"
+        );
+        let mut with_sep = make_rule("cut", "keep", ".The", "after");
+        with_sep.keep_sep = true;
+        assert_eq!(
+            describe(&with_sep),
+            "按分隔符切取（保留「.The」及其后面的内容）"
+        );
+        with_sep.c = "before".into();
+        assert_eq!(
+            describe(&with_sep),
+            "按分隔符切取（保留「.The」及其前面的内容）"
+        );
+        assert_eq!(
+            describe(&make_rule("cut", "keep", "", "after")),
+            "按分隔符切取（未填分隔符：只保留前一半文字）"
+        );
+        // 旧规则直接构造时说明也按等价结果输出。
+        let legacy = Rule {
+            kind: "cut".into(),
+            a: "remove".into(),
+            b: "-".into(),
+            c: "before".into(),
+            ..Rule::default()
+        };
+        assert_eq!(describe(&legacy), "按分隔符切取（保留「-」后面的内容）");
+    }
+}
+
+#[cfg(test)]
+mod literal_parameter_tests {
+    use super::*;
+
+    const NAME: &str = "Twin.Peaks.S03E01.The.Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC";
+
+    fn run(kind: &str, text: &str, a: &str, b: &str, c: &str) -> String {
+        let rule = make_rule(kind, a, b, c);
+        apply_rule(&rule, text, 1, 1, None)
+    }
+
+    #[test]
+    fn other_text_parameters_match_complete_literal_text() {
+        // 插入锚点、删除、替换、合并重复串都按完整文字处理，不能被首字符误命中。
+        assert_eq!(
+            run("insert", NAME, "before", ".The", "X"),
+            "Twin.Peaks.S03E01X.The.Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+        assert_eq!(
+            run("insert", NAME, "after", ".The", "X"),
+            "Twin.Peaks.S03E01.TheX.Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+        assert_eq!(
+            run("delete", NAME, ".The", "", ""),
+            "Twin.Peaks.S03E01.Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+        assert_eq!(
+            run("replace", NAME, ".The.", ".S03.", ""),
+            "Twin.Peaks.S03E01.S03.Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
+        );
+        assert_eq!(run("collapse", "ababab-tail", "ab", "", ""), "ab-tail");
+        assert_eq!(run("collapse", "aaaa", "aa", "", ""), "aa");
+        // 明确是字符集合的参数保持原语义：remove_chars/trim 逐字符处理。
+        assert_eq!(run("remove_chars", "a-b_c", "-_", "", ""), "abc");
+        assert_eq!(run("trim", "ab--ba", "ab", "", ""), "--");
+    }
+
+    #[test]
+    fn slug_separator_is_complete_text_when_trimming_edges() {
+        assert_eq!(slugify("Hello, World!", "_"), "hello_world");
+        assert_eq!(slugify("Hello, World!", "--"), "hello--world");
+        // 旧实现按字符裁剪，会把 apple 开头的 a 当成连接符字符误删。
+        assert_eq!(slugify("apple pie", "ab"), "appleabpie");
+        assert_eq!(slugify("  ---Hello---  ", "-"), "hello");
+    }
 }

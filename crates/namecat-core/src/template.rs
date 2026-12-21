@@ -17,10 +17,10 @@ pub const SELECTOR_KINDS: &[&str] = &["text", "after", "before", "from", "until"
 
 pub const SELECTOR_TEXT: &[(&str, &str)] = &[
     ("text", "整个名字"),
-    ("after", "某字符之后"),
-    ("before", "某字符之前"),
-    ("from", "从某字符起（含）"),
-    ("until", "到某字符止（含）"),
+    ("after", "某段文字之后"),
+    ("before", "某段文字之前"),
+    ("from", "从某段文字起（含）"),
+    ("until", "到某段文字止（含）"),
     ("range", "字符区间（如 2-4）"),
 ];
 
@@ -56,32 +56,49 @@ pub fn py_slice(chars: &[char], start: i64, end: i64) -> String {
     chars[s as usize..e as usize].iter().collect()
 }
 
-/// 找分隔符位置（**码点**下标）。occurrence：1=第一次，-1=最后一次，N=第 N 次。
-pub fn cut_index(text: &str, charset: &str, occurrence: i64) -> i64 {
-    let hits: Vec<i64> = text
-        .chars()
-        .enumerate()
-        .filter(|(_, c)| charset.contains(*c))
-        .map(|(i, _)| i as i64)
+/// 按完整文字查找分隔符（区分大小写、按非重叠出现计数）。
+///
+/// 返回 `(起始码点下标, 分隔符码点数)`；找不到或分隔符为空返回 `None`。
+/// occurrence：1=第一次，-1=最后一次，N=第 N 次，-N=倒数第 N 次。
+///
+/// 注意：这里必须按**完整子串**匹配，而不是把分隔符当成字符集合。
+/// 旧实现用 `charset.contains(c)` 逐字符判断，用户填 `.The` 时会匹配到名字
+/// 开头的 `T`，把 `Twin.Peaks...` 切掉首字母变成 `win.Peaks...`。
+pub fn cut_span(text: &str, delimiter: &str, occurrence: i64) -> Option<(usize, usize)> {
+    if delimiter.is_empty() {
+        return None;
+    }
+    // `match_indices` 按字节给出非重叠匹配位置；转换为码点下标，切片统一按码点。
+    let hits: Vec<usize> = text
+        .match_indices(delimiter)
+        .map(|(byte_idx, _)| text[..byte_idx].chars().count())
         .collect();
     if hits.is_empty() {
-        return -1;
+        return None;
     }
-    let occ = occurrence;          // 调用方已把 None 归一成 1
-    if occ == -1 {
-        return *hits.last().unwrap();
-    }
-    if occ < -1 {
-        let idx = hits.len() as i64 + occ;      // Python 的 hits[occ]（负下标）
-        return if idx >= 0 { hits[idx as usize] } else { -1 };
-    }
-    if occ <= 1 {
-        return hits[0];
-    }
-    if occ <= hits.len() as i64 {
-        return hits[(occ - 1) as usize];
-    }
-    -1
+    let idx = if occurrence == -1 {
+        hits.len() - 1
+    } else if occurrence < -1 {
+        let i = hits.len() as i64 + occurrence;
+        if i < 0 {
+            return None;
+        }
+        i as usize
+    } else if occurrence <= 1 {
+        0
+    } else if (occurrence as usize) <= hits.len() {
+        occurrence as usize - 1
+    } else {
+        return None;
+    };
+    Some((hits[idx], delimiter.chars().count()))
+}
+
+/// 找分隔符起始位置（**码点**下标），找不到返回 -1。语义同 [`cut_span`]。
+pub fn cut_index(text: &str, delimiter: &str, occurrence: i64) -> i64 {
+    cut_span(text, delimiter, occurrence)
+        .map(|(idx, _)| idx as i64)
+        .unwrap_or(-1)
 }
 
 /// `'2-4'` / `'-3'` / `'5-'` / `'3'` → (lo, hi) 闭区间，越界夹紧。
@@ -148,16 +165,14 @@ pub fn select(text: &str, mode: &str, charset: &str, occurrence: i64) -> String 
         let (lo, hi) = parse_range(charset, chars.len() as i64);
         return py_slice(&chars, lo - 1, hi);
     }
-    let idx = cut_index(text, charset, occurrence);
-    if idx < 0 {
+    let Some((idx, sep_len)) = cut_span(text, charset, occurrence) else {
         return text.to_string();
-    }
-    let i = idx as usize;
+    };
     match mode.as_str() {
-        "after" => chars[i + 1..].iter().collect(),
-        "before" => chars[..i].iter().collect(),
-        "from" => chars[i..].iter().collect(),
-        "until" => chars[..i + 1].iter().collect(),
+        "after" => chars[idx + sep_len..].iter().collect(),
+        "before" => chars[..idx].iter().collect(),
+        "from" => chars[idx..].iter().collect(),
+        "until" => chars[..idx + sep_len].iter().collect(),
         _ => text.to_string(),
     }
 }
@@ -175,29 +190,27 @@ pub fn splice(text: &str, mode: &str, charset: &str, occurrence: i64, new: &str)
         let tail = py_slice(&chars, hi, chars.len() as i64);
         return format!("{head}{new}{tail}");
     }
-    let idx = cut_index(text, charset, occurrence);
-    if idx < 0 {
+    let Some((idx, sep_len)) = cut_span(text, charset, occurrence) else {
         return text.to_string();
-    }
-    let i = idx as usize;
+    };
     match mode.as_str() {
         "after" => {
-            let head: String = chars[..=i].iter().collect();
+            let head: String = chars[..idx + sep_len].iter().collect();
             format!("{head}{new}")
         }
         "before" => {
-            let tail: String = chars[i..].iter().collect();
+            let tail: String = chars[idx..].iter().collect();
             format!("{new}{tail}")
         }
         // until 选中的是「含分隔符的头部」，拼回时必须是「新片段 + 分隔符之后」。
         // 这里曾抄成 after 的公式，把整段尾部丢掉了。
         "until" => {
-            let tail: String = chars[i + 1..].iter().collect();
+            let tail: String = chars[idx + sep_len..].iter().collect();
             format!("{new}{tail}")
         }
         // from：选中的是「从这里到结尾」，拼回时尾部整段被替换掉
         _ => {
-            let head: String = chars[..i].iter().collect();
+            let head: String = chars[..idx].iter().collect();
             format!("{head}{new}")
         }
     }
@@ -826,6 +839,45 @@ mod tests {
     }
 
     #[test]
+    fn cut_matches_literal_multi_char_delimiter() {
+        // 真实回归样例：分隔符 `.The` 必须按完整文字匹配，不能把开头的 T 当成分隔符。
+        let name = "Twin.Peaks.S03E01.The.Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC";
+        assert_eq!(cut_span(name, ".The", 1), Some((17, 4)));
+        assert_eq!(cut_index(name, ".The", 1), 17);
+        assert_eq!(cut_span(name, ".the", 1), None, "区分大小写");
+        assert_eq!(cut_span(name, "Twin", 1), Some((0, 4)));
+        assert_eq!(cut_span(name, "Return.Part.1", 1), Some((22, 13)));
+
+        // 正则元字符在分隔符里只按字面匹配。
+        assert_eq!(cut_span("Show [1080p] E01 [WEB]", "[1080p]", 1), Some((5, 7)));
+        assert_eq!(cut_span("a.b", "a.b", 1), Some((0, 3)));
+        assert_eq!(cut_span("axb", "a.b", 1), None);
+
+        // 多字节文字：返回的是码点下标与码点长度，不是字节下标。
+        let chinese = "第三季【高清】第01集【完结】";
+        assert_eq!(cut_span(chinese, "【", 2), Some((11, 1)));
+        assert_eq!(cut_span(chinese, "【完结】", 1), Some((11, 4)));
+        assert_eq!(cut_span(chinese, "第二季", 1), None);
+    }
+
+    #[test]
+    fn cut_span_occurrences_for_literal_delimiters() {
+        let text = "a.Theb.Thec.TheD";
+        assert_eq!(cut_span(text, ".The", 1), Some((1, 4)));
+        assert_eq!(cut_span(text, ".The", 2), Some((6, 4)));
+        assert_eq!(cut_span(text, ".The", 3), Some((11, 4)));
+        assert_eq!(cut_span(text, ".The", -1), Some((11, 4)));
+        assert_eq!(cut_span(text, ".The", -2), Some((6, 4)));
+        assert_eq!(cut_span(text, ".The", -4), None);
+        assert_eq!(cut_span(text, ".The", 4), None);
+        // 按非重叠出现计数。
+        assert_eq!(cut_span("aaaa", "aa", 1), Some((0, 2)));
+        assert_eq!(cut_span("aaaa", "aa", 2), Some((2, 2)));
+        assert_eq!(cut_span("aaaa", "aa", 3), None);
+        assert_eq!(cut_span(text, "", 1), None);
+    }
+
+    #[test]
     fn parse_range_cases() {
         assert_eq!(parse_range("2-4", 10), (2, 4));
         assert_eq!(parse_range("-3", 10), (1, 3));
@@ -848,6 +900,32 @@ mod tests {
         assert_eq!(splice(text, "until", "-", 1, "SHOW-"), "SHOW-2026-10-19");
         assert_eq!(splice(text, "after", "-", 1, "X"), "show-X");
         assert_eq!(splice(text, "range", "1-4", 1, "SHOW"), "SHOW-2026-10-19");
+    }
+
+    #[test]
+    fn select_and_splice_literal_multi_char_delimiter() {
+        let text = "show--2026--10--19";
+        assert_eq!(select(text, "after", "--", 1), "2026--10--19");
+        assert_eq!(select(text, "before", "--", 1), "show");
+        assert_eq!(select(text, "until", "--", 1), "show--");
+        assert_eq!(select(text, "from", "--", 2), "--10--19");
+        // 分隔符两码点：after/until 不能只吞一个字符，from/before 的拼接位置也不能错。
+        assert_eq!(splice(text, "after", "--", 1, "X"), "show--X");
+        assert_eq!(splice(text, "before", "--", 1, "SHOW"), "SHOW--2026--10--19");
+        assert_eq!(splice(text, "until", "--", 1, "SHOW--"), "SHOW--2026--10--19");
+        assert_eq!(splice(text, "from", "--", 2, "MID--"), "show--2026MID--");
+        // 多字节分隔符同样按完整文字保留/定位。
+        let chinese = "第三季【高清】第01集";
+        assert_eq!(select(chinese, "after", "【高清】", 1), "第01集");
+        // until 选中的是含分隔符的整个头部，new 是替换后的完整头部。
+        assert_eq!(
+            splice(chinese, "until", "【高清】", 1, "第三季【标清】"),
+            "第三季【标清】第01集"
+        );
+        assert_eq!(
+            splice(chinese, "after", "【高清】", 1, "特别篇"),
+            "第三季【高清】特别篇"
+        );
     }
 
     #[test]

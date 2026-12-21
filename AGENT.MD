@@ -51,8 +51,8 @@ cargo +nightly build --release -p filecat-gpui
 powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 ```
 
-- 最新优化产物：`dist/FileCat.exe` / `dist/gpui/FileCat-4.0.0-win64-gpui.exe`，20,142,592B，SHA-256 `145D015A6A31EC7C77D2071AE38B8DC1FCC1061CE59C2CAF2F350A0964450DF3`，PE Subsystem=2。
-- 最新 zip：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`，8,437,595B，SHA-256 `6DAE1AD3D36A4CB647129034CC25D443FB7F11C8B627BA2929132B3EECFAA33E`，只含 exe 与 1681B README。
+- 最新优化产物：`dist/FileCat.exe` / `dist/gpui/FileCat-4.0.0-win64-gpui.exe`，20,144,640B，SHA-256 `32123B09F02FCA0C26993BD26A890D875B1C505E99D410C2CB7E0CC815413867`，PE Subsystem=2。
+- 最新 zip：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`，8,438,377B，SHA-256 `86E38416A3EA1BCA80AF33118BDB1C8E1CDDE687D4B0A67E9731B8F3BEF9509C`，只含 exe 与 1681B README。
 - GitHub 默认分支 `R_GPUI`；Release `v4.0.0` 已发布并设为 Latest，标签 commit `84869b6`，zip/exe digest 与上表一致；后续 README 元数据提交在分支 HEAD，不在 tag 内。
 - 只提交源码/文档；`target/`、`dist/`、临时截图不入库。中文提交，推送 `origin R_GPUI`，不强制推送、不改写历史。
 
@@ -108,3 +108,6 @@ powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 1 (2).txt、p1 (2).jpg，根目录旧文件未替换。修复：ExtractPage::invalidate_plan 清空 plan/options/items/统计/进度并提示「选项已改动，请重新扫描预览」；搬运方式/深度/冲突策略变更、类型切换、清理空文件夹切换、排除目录/扩展名编辑均走该失效逻辑；运行中不打断。真实可见GUI复测新release：选覆盖后立即显示已扫描0/清单空/开始提取禁用；重扫显示冲突项可执行、说明危险将覆盖；确认后实际替换根目录 n1.txt=SOURCE-N1、p1.jpg=JPEGDATA，备份旧11B/12B目标；撤销恢复旧目标与原 docs/photos 文件。35应用测试通过，新exe CB5E…015F、zip 6DAE…A33E。
 
 - **字体显示优化（整数倍率字号）**：全应用字号统一到 12 / 16 / 24px 整数阶梯（原 10/11/13/14/15/22px 等），在 Windows 125% 缩放（如 1920×1080）下对应 15/20/30 物理像素，避免 11/13/15px 等产生 13.75/16.25/18.75 非整数物理像素导致发虚。文本辅助行高 ceil(size*1.35) 仍为整数；同步调整显式行高（弹窗正文 24px、按钮/输入外壳 20px、标签/徽标/状态栏 16px）和普通/主/行动按钮字号 16px。规则标签列宽公式改为 字数×12+7（4字55、5字67、6字79、7字91），编号首行与复选项仍对齐；按钮字体表：Normal/Primary/Cta=16px，Sm/Mid=12px。全仓 font_size/text_size/text() 扫描无小数、无 .5 字号。真实 release 窗口离屏/可见截图 + Windows OCR 核对工作台/规则属性/提取/执行记录/供应商四页标题与正文完整显示，规则预览正常。
+
+- **真实GUI回归发现并修复（按分隔符切取把分隔符当字符集合）**：用户填 `.The`、选从分隔符之后切取时，`tpl::cut_index` 用 `charset.contains(c)` 逐字符判断，命中名字开头 `Twin...` 的 `T`，结果变成 `win.Peaks...`。修复：`template::cut_span` 用 `str::match_indices` 按完整子串匹配（区分大小写、非重叠计数、返回码点起点与码点长度）；cut 四种旧组合、`keep_sep`、多字节分隔符、高级作用范围 select/splice 均按完整分隔符定位/保留。`normalize` 将旧 keep/remove×before/after 折叠成 a=keep、c=before/after 两种等价结果（旧预设/CLI 兼容，旧 c=1 搬进 keep_sep）；`slug` 首尾连接符也改为按完整文字裁剪，避免 `ab` 误删 `apple` 开头。`describe` 重写为「保留「.The」后面的内容」等直白中文。
+- **按分隔符切取属性重写（简化易懂）**：移除「切到后怎么办/保留或删除切到的一侧/切取方向」两个抽象下拉；现在属性只有「分隔符」输入 + 「保留哪部分」下拉（只保留分隔符后面的内容 / 只保留分隔符前面的内容）+「作用范围」+ 复选「保留扩展名不变，只处理文件名主干」「保留分隔符本身」。分隔符留空时隐藏下拉并显示「留空时：只保留前一半文字（按字符数对半）」。规则链说明同步为「按分隔符切取（保留「.The」后面的内容）」「…及其前面的内容」；切取标签列宽改为 5 字=67px。真实 release 隐藏离屏实例（独立 NAMECAT_LOG_DIR）实测：输入 `.The` 后选「只保留分隔符后面的内容」→ 预览 `.Return.Part.1…`（`.The` 后紧跟的点保留，若要干净 `Return…` 可把分隔符写成 `.The.`），选「只保留分隔符前面的内容」→ `Twin.Peaks.S03E01.mkv`；勾选「保留分隔符本身」后说明变「及其前面的内容」且预览含完整 `.The`；清空分隔符显示留空提示与对半截断说明。`cargo +nightly test --workspace` 全通过（app 35、core 123、总 207），无 warning；最新 exe 20,144,640B SHA256 `32123B09…13867`，zip 8,438,377B SHA256 `86E38416…9509C`。
