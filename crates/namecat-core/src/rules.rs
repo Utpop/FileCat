@@ -305,9 +305,9 @@ pub const MAX_NAME_LEN: i64 = 255;
 pub const MAX_RANDOM: i64 = 64;
 
 const SCOPE_SHORT: &[(&str, &str)] = &[
-    ("folder", "每文件夹重新编号"),
-    ("kind", "每类型重新编号"),
-    ("folder_kind", "每文件夹每类型"),
+    ("folder", "每个文件夹单独编号"),
+    ("kind", "每种类型单独编号"),
+    ("folder_kind", "每个文件夹内再按类型编号"),
 ];
 
 /// 规则种类中文名（`RULE_KIND_TEXT`）。
@@ -538,6 +538,11 @@ pub fn normalize(mut rule: Rule) -> Rule {
         rule.a = "keep".to_string();
         rule.c = if keep_right { "after" } else { "before" }.to_string();
     }
+    // 旧的 sentence 模式与 capitalize 结果完全相同（都是开头字母大写、其余小写），
+    // 合并成一个选项，避免下拉里出现两个看起来不同但结果一样的改法。
+    if rule.kind == "case" && rule.a.trim().eq_ignore_ascii_case("sentence") {
+        rule.a = "capitalize".to_string();
+    }
     if rule.id.is_empty() {
         rule.id = new_id(&format!("{}{}{}{}", rule.kind, rule.a, rule.b, rule.c));
     }
@@ -672,14 +677,95 @@ pub fn describe(rule: &Rule) -> String {
             let mode = raw(&rule.a);
             let label = match mode.as_str() {
                 "upper" => "全部大写".to_string(),
-                "title" => "每个单词首字母大写".to_string(),
-                "sentence" => "每个句子首字母大写".to_string(),
-                "capitalize" => "整个名字首字母大写".to_string(),
-                "swap" => "大小写互换".to_string(),
+                "title" => "每个英文单词首字母大写".to_string(),
+                "sentence" | "capitalize" => "开头字母大写，其余变小写".to_string(),
+                "swap" => "大写和小写互换".to_string(),
                 "" | "lower" => "全部小写".to_string(),
                 other => other.to_string(),
             };
             return format!("{name}（{label}）{scope}");
+        }
+        "delete" => {
+            return if rule.a.is_empty() {
+                format!("{name}（还没有填写要删除的文字）{scope}")
+            } else {
+                format!("{name}（删掉所有「{}」）{scope}", rule.a)
+            };
+        }
+        "remove_chars" | "strip" => {
+            return if rule.a.is_empty() {
+                format!("{name}（还没有填写要删除的字符）{scope}")
+            } else {
+                format!("{name}（逐个删掉这些字符：「{}」）{scope}", rule.a)
+            };
+        }
+        "replace" => {
+            if rule.a.is_empty() {
+                return format!("{name}（还没有填写要查找的文字）{scope}");
+            }
+            let action = if rule.b.is_empty() {
+                format!("删掉找到的「{}」", rule.a)
+            } else {
+                format!("把「{}」换成「{}」", rule.a, rule.b)
+            };
+            return format!("{name}（{action}）{scope}");
+        }
+        "regex" => {
+            if rule.a.is_empty() {
+                return format!("{name}（还没有填写正则表达式）{scope}");
+            }
+            let action = if rule.b.is_empty() {
+                format!("按正则「{}」查找并删掉", rule.a)
+            } else {
+                format!("按正则「{}」查找并换成「{}」", rule.a, rule.b)
+            };
+            return format!("{name}（{action}）{scope}");
+        }
+        "trim" => {
+            let action = if rule.a.is_empty() {
+                "去掉首尾空白和结尾的点".to_string()
+            } else {
+                format!("去掉首尾的「{}」", rule.a)
+            };
+            return format!("{name}（{action}）{scope}");
+        }
+        "collapse" => {
+            return if rule.a.is_empty() {
+                format!("{name}（还没有填写要合并的内容）{scope}")
+            } else {
+                format!("{name}（把连续重复的「{}」合并成一个）{scope}", rule.a)
+            };
+        }
+        "slug" => {
+            let sep = if rule.a.is_empty() { "_" } else { rule.a.as_str() };
+            return format!("{name}（只留英文字母和数字，用「{sep}」连接）{scope}");
+        }
+        "translit" => {
+            return format!("{name}（转成拉丁字母，中文保持不变）{scope}");
+        }
+        "filename_clean" => {
+            let repl = if rule.b.is_empty() { "_" } else { rule.b.as_str() };
+            return format!("{name}（不允许的字符换成「{repl}」，去掉结尾空格和点）{scope}");
+        }
+        "move" => {
+            return format!(
+                "{name}（从第 {} 位起取 {} 个字，移到第 {} 位）{scope}",
+                rule.a, rule.b, rule.c
+            );
+        }
+        "pad_numbers" => {
+            let fill = if rule.b.is_empty() { "0" } else { rule.b.as_str() };
+            return format!(
+                "{name}（每段连续数字补到 {} 位，不够时前面补「{fill}」）{scope}",
+                rule.a
+            );
+        }
+        "template" => {
+            return if rule.a.is_empty() {
+                format!("{name}（还没有填写名字怎么写）{scope}")
+            } else {
+                format!("{name}（按「{}」拼出新名字）{scope}", rule.a)
+            };
         }
         "zhconv" => {
             let direction = if raw(&rule.a) == "t2s" {
@@ -703,40 +789,40 @@ pub fn describe(rule: &Rule) -> String {
                 .parse::<i64>()
                 .ok()
                 .filter(|n| *n > 0)
-                .map(|n| format!("取前{n}位"))
+                .map(|n| format!("只取前{n}位"))
                 .unwrap_or_else(|| "取全部".to_string());
             let position = if raw(&rule.c) == "prefix" {
-                "添加到开头"
+                "放到名字开头"
             } else {
-                "追加到末尾"
+                "放到名字末尾"
             };
-            return format!("{name}（{algo}，{digits}，{position}）{scope}");
+            return format!("{name}（按 {algo} 计算，{digits}，{position}）{scope}");
         }
         "randomize" => {
             let position = if raw(&rule.c) == "prefix" {
-                "随机串放开头"
+                "放在名字开头"
             } else {
-                "随机串放末尾"
+                "放在名字末尾"
             };
             let charset = if rule.b.is_empty() {
-                "数字和小写字母".to_string()
+                "只用数字和小写字母".to_string()
             } else {
-                format!("字符集「{}」", rule.b)
+                format!("只用这些字符「{}」", rule.b)
             };
-            return format!("{name}（长度{}，{charset}，{position}）{scope}", rule.a);
+            return format!("{name}（长度 {}，{charset}，{position}）{scope}", rule.a);
         }
         "date_insert" => {
             let position = if raw(&rule.c) == "prefix" {
                 "放在开头"
             } else {
-                "追加到末尾"
+                "放到末尾"
             };
             let format_text = if rule.a.is_empty() {
                 "yyyy-mm-dd"
             } else {
                 rule.a.as_str()
             };
-            return format!("{name}（日期格式 {format_text}，{position}）{scope}");
+            return format!("{name}（把文件修改日期按 {format_text} {position}）{scope}");
         }
         "ext_fix" => {
             let fallback = if raw(&rule.a) == "guess" {
@@ -797,15 +883,15 @@ pub fn describe(rule: &Rule) -> String {
                 rule.c.clone()
             };
             let pos = match pos_raw.trim().to_lowercase().as_str() {
-                "prefix" => "名字前面",
-                "suffix" => "名字后面",
-                "before" => "锚点之前",
-                "after" => "锚点之后",
-                _ => "名字前面",
+                "prefix" => "名字最前面",
+                "suffix" => "名字最后面",
+                "before" => "指定文字前面",
+                "after" => "指定文字后面",
+                _ => "名字最前面",
             };
-            format!("{name}（放在{pos}）")
+            format!("{name}（编号放在{pos}）")
         } else {
-            String::new()
+            format!("{name}（整个名字换成序号）")
         };
         let body = number_bits(rule).join(" ");
         return format!(
@@ -846,14 +932,14 @@ pub fn describe(rule: &Rule) -> String {
 pub fn number_bits(rule: &Rule) -> Vec<String> {
     let mut bits = Vec::new();
     if !rule.a.is_empty() {
-        bits.push(format!("起始 {}", rule.a));
+        bits.push(format!("从 {} 开始", rule.a));
     }
     let step = extras_text(&rule.extras, "step").trim().to_string();
     if !step.is_empty() && step != "1" {
-        bits.push(format!("步长 {step}"));
+        bits.push(format!("每次加 {step}"));
     }
     if !rule.b.is_empty() && rule.b != "0" {
-        bits.push(format!("补零 {} 位", rule.b));
+        bits.push(format!("数字补到 {} 位", rule.b));
     }
     let scope = extras_text(&rule.extras, "scope").trim().to_string();
     if !scope.is_empty() && scope != "global" {
@@ -866,7 +952,7 @@ pub fn number_bits(rule: &Rule) -> Vec<String> {
     }
     let reverse = extras_text(&rule.extras, "reverse").trim().to_lowercase();
     if !["", "0", "false"].contains(&reverse.as_str()) {
-        bits.push("倒序".to_string());
+        bits.push("倒序编号（从大到小）".to_string());
     }
     bits
 }
@@ -2479,5 +2565,104 @@ mod literal_parameter_tests {
         // 旧实现按字符裁剪，会把 apple 开头的 a 当成连接符字符误删。
         assert_eq!(slugify("apple pie", "ab"), "appleabpie");
         assert_eq!(slugify("  ---Hello---  ", "-"), "hello");
+    }
+}
+
+#[cfg(test)]
+mod plain_language_tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_sentence_case_mode_folds_to_capitalize() {
+        // 旧预设/命令行里的 sentence 与 capitalize 结果相同，统一成一个选项。
+        for raw in ["sentence", "Sentence", " sentence "] {
+            let folded = make_rule("case", raw, "", "");
+            assert_eq!(folded.a, "capitalize");
+            assert_eq!(describe(&folded), "大小写（开头字母大写，其余变小写）");
+        }
+        assert_eq!(
+            transform(&make_rule("case", "sentence", "", ""), "hELLO wORLD", 1, 1, None),
+            transform(&make_rule("case", "capitalize", "", ""), "hELLO wORLD", 1, 1, None)
+        );
+    }
+
+    #[test]
+    fn every_rule_description_speaks_plain_chinese() {
+        assert_eq!(
+            describe(&make_rule("delete", ".tmp", "", "")),
+            "删除文字（删掉所有「.tmp」）"
+        );
+        assert_eq!(
+            describe(&make_rule("remove_chars", "-_. ", "", "")),
+            "删除指定字符集（逐个删掉这些字符：「-_. 」）"
+        );
+        assert_eq!(
+            describe(&make_rule("replace", "foo", "bar", "")),
+            "文本替换（把「foo」换成「bar」）"
+        );
+        assert_eq!(
+            describe(&make_rule("replace", "foo", "", "")),
+            "文本替换（删掉找到的「foo」）"
+        );
+        assert_eq!(
+            describe(&make_rule("regex", "\\d+", "N", "")),
+            "正则替换（按正则「\\d+」查找并换成「N」）"
+        );
+        assert_eq!(
+            describe(&make_rule("trim", "", "", "")),
+            "去首尾空格与尾点（去掉首尾空白和结尾的点）"
+        );
+        assert_eq!(
+            describe(&make_rule("trim", "ab", "", "")),
+            "去首尾空格与尾点（去掉首尾的「ab」）"
+        );
+        assert_eq!(
+            describe(&make_rule("collapse", " ", "", "")),
+            "合并重复字符（把连续重复的「 」合并成一个）"
+        );
+        assert_eq!(
+            describe(&make_rule("slug", "", "", "")),
+            "规范化为 URL 安全名（只留英文字母和数字，用「_」连接）"
+        );
+        assert_eq!(
+            describe(&make_rule("translit", "", "", "")),
+            "转写（转拉丁字母）（转成拉丁字母，中文保持不变）"
+        );
+        assert_eq!(
+            describe(&make_rule("filename_clean", "", "", "")),
+            "Windows 文件名清理（不允许的字符换成「_」，去掉结尾空格和点）"
+        );
+        assert_eq!(
+            describe(&make_rule("move", "2", "1", "1")),
+            "移动字符位置（从第 2 位起取 1 个字，移到第 1 位）"
+        );
+        assert_eq!(
+            describe(&make_rule("pad_numbers", "3", "", "")),
+            "数字补零（每段连续数字补到 3 位，不够时前面补「0」）"
+        );
+        assert_eq!(
+            describe(&make_rule("template", "{name}-{n:02}", "", "")),
+            "模板（按「{name}-{n:02}」拼出新名字）"
+        );
+        assert_eq!(
+            describe(&make_rule("hash", "md5", "8", "suffix")),
+            "追加文件校验值（按 MD5 计算，只取前8位，放到名字末尾）"
+        );
+        assert_eq!(
+            describe(&make_rule("randomize", "8", "", "prefix")),
+            "随机化（长度 8，只用数字和小写字母，放在名字开头）"
+        );
+        assert_eq!(
+            describe(&make_rule("date_insert", "yyyy-mm-dd", "", "suffix")),
+            "插入日期（把文件修改日期按 yyyy-mm-dd 放到末尾）"
+        );
+        assert_eq!(
+            describe(&make_rule("number", "1", "", "prefix")),
+            "编号（编号放在名字最前面） 从 1 开始"
+        );
+        assert_eq!(
+            describe(&make_rule("renumber", "1", "4", "")),
+            "音视频文件序列化（整个名字换成序号） 从 1 开始 数字补到 4 位"
+        );
     }
 }
