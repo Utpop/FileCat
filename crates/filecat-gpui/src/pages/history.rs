@@ -1,7 +1,7 @@
 //! 执行记录页（纯 Rust GPUI）：真实读取两类撤销日志，列宽与对齐逐项对齐 Python 版。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, SharedString, Window, div, px, rgb};
+use gpui::{AnyElement, Context, ScrollHandle, SharedString, Window, div, px, rgb};
 
 use crate::app::FileCatApp;
 use crate::backend::history::{HistoryFileDetail, HistoryRow, RecordKind, load_details, load_rows};
@@ -88,6 +88,7 @@ pub struct HistoryPage {
     pub loaded: bool,
     pub expanded: std::collections::HashSet<String>,
     pub details: std::collections::HashMap<String, Vec<HistoryFileDetail>>,
+    pub rows_scroll: ScrollHandle,
 }
 
 impl HistoryPage {
@@ -99,6 +100,7 @@ impl HistoryPage {
             loaded: false,
             expanded: std::collections::HashSet::new(),
             details: std::collections::HashMap::new(),
+            rows_scroll: ScrollHandle::new(),
         }
     }
 
@@ -652,17 +654,28 @@ impl HistoryPage {
                 .into_any_element()
         } else {
             div()
-                .id("hist-rows")
+                .relative()
                 .flex_1()
                 .min_h(px(0.0))
                 .w_full()
-                .overflow_y_scroll()
-                .children(
-                    self.rows
-                        .iter()
-                        .enumerate()
-                        .map(|(i, r)| self.row(i, r, res_w, cx)),
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id("hist-rows")
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .w_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.rows_scroll)
+                        .children(
+                            self.rows
+                                .iter()
+                                .enumerate()
+                                .map(|(i, r)| self.row(i, r, res_w, cx)),
+                        ),
                 )
+                .child(crate::scrollbar::vertical(&self.rows_scroll))
                 .into_any_element()
         };
 

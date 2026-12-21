@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, Entity, SharedString, Window, div, px, rgb};
+use gpui::{AnyElement, App, Context, Entity, ScrollHandle, SharedString, Window, div, px, rgb};
 
 use namecat_core::llm;
 use namecat_core::provider::{self, Config};
@@ -34,10 +34,11 @@ fn build_instruction_lines(cx: &mut Context<FileCatApp>, text: &str) -> Vec<Enti
                 cx,
                 line.to_string(),
                 "整理要求（可留空行）",
-                300.0,
+                0.0,
                 28.0,
                 12.0,
             )
+            .flexible_framed()
         });
         cx.observe(&input, |this: &mut FileCatApp, _, cx| {
             this.llm.instruction_dirty = true;
@@ -48,7 +49,9 @@ fn build_instruction_lines(cx: &mut Context<FileCatApp>, text: &str) -> Vec<Enti
         lines.push(input);
     }
     if lines.is_empty() {
-        let input = cx.new(|cx| TextInput::new(cx, "", "整理要求（可留空行）", 300.0, 28.0, 12.0));
+        let input = cx.new(|cx| {
+            TextInput::new(cx, "", "整理要求（可留空行）", 0.0, 28.0, 12.0).flexible_framed()
+        });
         cx.observe(&input, |this: &mut FileCatApp, _, cx| {
             this.llm.instruction_dirty = true;
             this.llm.last_test = None;
@@ -130,6 +133,9 @@ pub struct LlmPage {
     pub fetch_generation: u64,
     pub probe_cancel: Arc<AtomicBool>,
     pub fetch_cancel: Arc<AtomicBool>,
+    pub instruction_scroll: ScrollHandle,
+    pub headers_scroll: ScrollHandle,
+    pub left_scroll: ScrollHandle,
 }
 
 impl LlmPage {
@@ -210,6 +216,9 @@ impl LlmPage {
             fetch_generation: 0,
             probe_cancel: Arc::new(AtomicBool::new(false)),
             fetch_cancel: Arc::new(AtomicBool::new(false)),
+            instruction_scroll: ScrollHandle::new(),
+            headers_scroll: ScrollHandle::new(),
+            left_scroll: ScrollHandle::new(),
         }
     }
 
@@ -425,12 +434,14 @@ impl LlmPage {
 
     fn require_card(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
         let lines = self.instruction_lines.len();
-        let editor = div()
+        let editor_body = div()
             .id("llm-instruction")
             .flex_1()
             .min_h(px(0.0))
             .overflow_y_scroll()
+            .track_scroll(&self.instruction_scroll)
             .p(px(8.0))
+            .pr(px(10.0))
             .rounded(px(R_XS))
             .border(px(1.0))
             .border_color(rgb(LINE))
@@ -466,6 +477,14 @@ impl LlmPage {
                             .child(icon("trash", T3, 13.0)),
                     )
             }));
+        let editor = div()
+            .relative()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .child(editor_body)
+            .child(crate::scrollbar::vertical(&self.instruction_scroll));
         div()
             .flex_1()
             .min_h(px(0.0))
@@ -1157,13 +1176,19 @@ impl LlmPage {
                 ))
                 .child(
                     div()
-                        .id("llm-header-lines")
-                        .max_h(px(180.0))
-                        .overflow_y_scroll()
+                        .relative()
                         .flex()
                         .flex_col()
-                        .gap(px(5.0))
-                        .children(self.header_lines.iter().enumerate().map(|(i, line)| {
+                        .child(
+                            div()
+                                .id("llm-header-lines")
+                                .max_h(px(180.0))
+                                .overflow_y_scroll()
+                                .track_scroll(&self.headers_scroll)
+                                .flex()
+                                .flex_col()
+                                .gap(px(5.0))
+                                .children(self.header_lines.iter().enumerate().map(|(i, line)| {
                             div()
                                 .flex()
                                 .items_center()
@@ -1187,7 +1212,9 @@ impl LlmPage {
                                         ))
                                         .child(icon("trash", T3, 13.0)),
                                 )
-                        })),
+                                })),
+                        )
+                        .child(crate::scrollbar::vertical(&self.headers_scroll)),
                 )
                 .child(
                     button("llm-header-add", "加一条请求头", ButtonKind::Sm, Some("plus"), false).on_click(
@@ -1203,12 +1230,11 @@ impl LlmPage {
                 )
                 .into_any_element(),
         ]);
-        let left = div()
+        let left_body = div()
             .id("llm-left")
-            .flex_1()
-            .min_w(px(0.0))
-            .min_h(px(0.0))
+            .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.left_scroll)
             .pr(px(12.0))
             .flex()
             .flex_col()
@@ -1216,6 +1242,15 @@ impl LlmPage {
             .child(Self::section("供应商", provider_card))
             .child(Self::section("供应商模型", model_card))
             .child(Self::section("高级", advanced_card));
+        let left = div()
+            .relative()
+            .flex_1()
+            .min_w(px(0.0))
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .child(left_body)
+            .child(crate::scrollbar::vertical(&self.left_scroll));
         let right = div()
             .w(px(392.0))
             .flex_none()

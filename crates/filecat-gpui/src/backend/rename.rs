@@ -59,6 +59,101 @@ pub fn scan_root_selected(
     selected: Option<Vec<String>>,
     strict_selected: bool,
 ) -> ScanResult {
+    scan_root_selected_filtered(
+        root,
+        only_idx,
+        recursive,
+        include_hidden,
+        sort_idx,
+        selected,
+        strict_selected,
+        &AdvancedScanFilter::default(),
+    )
+}
+
+/// 工作台「高级筛选」：只暴露核心扫描真正支持的过滤条件。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AdvancedScanFilter {
+    pub only_match: String,
+    pub exclude_match: String,
+    pub include_exts: Vec<String>,
+    pub exclude_exts: Vec<String>,
+    pub verify_content: bool,
+    pub max_depth: Option<i64>,
+}
+
+impl AdvancedScanFilter {
+    /// 从界面草稿构造；扩展名可用逗号/分号/空格分隔，自动转小写并统一补上前导点。
+    /// 最大深度留空使用核心默认值；填写时必须是 1 到 64 的整数。
+    pub fn from_inputs(
+        only_match: &str,
+        exclude_match: &str,
+        include_exts: &str,
+        exclude_exts: &str,
+        verify_content: bool,
+        max_depth: &str,
+    ) -> Result<Self, String> {
+        let depth_text = max_depth.trim();
+        let depth = if depth_text.is_empty() {
+            None
+        } else {
+            let value = depth_text
+                .parse::<i64>()
+                .map_err(|_| "最大深度必须是 1 到 64 的整数".to_string())?;
+            if !(1..=64).contains(&value) {
+                return Err("最大深度必须是 1 到 64 的整数".to_string());
+            }
+            Some(value)
+        };
+        Ok(Self {
+            only_match: only_match.trim().to_string(),
+            exclude_match: exclude_match.trim().to_string(),
+            include_exts: parse_ext_filter(include_exts),
+            exclude_exts: parse_ext_filter(exclude_exts),
+            verify_content,
+            max_depth: depth,
+        })
+    }
+
+    pub fn active_count(&self) -> usize {
+        usize::from(!self.only_match.is_empty())
+            + usize::from(!self.exclude_match.is_empty())
+            + usize::from(!self.include_exts.is_empty())
+            + usize::from(!self.exclude_exts.is_empty())
+            + usize::from(self.verify_content)
+            + usize::from(self.max_depth.is_some())
+    }
+}
+
+fn parse_ext_filter(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for part in
+        raw.split(|c: char| c == ',' || c == '，' || c == ';' || c == '；' || c.is_whitespace())
+    {
+        let raw_ext = part.trim().trim_start_matches('.').to_lowercase();
+        let ext = if raw_ext.is_empty() {
+            String::new()
+        } else {
+            format!(".{raw_ext}")
+        };
+        if !ext.is_empty() && !out.contains(&ext) {
+            out.push(ext);
+        }
+    }
+    out
+}
+
+/// 与 [`scan_root_selected`] 相同，并附加高级筛选；类型/递归/隐藏项仍由主工具栏提供。
+pub fn scan_root_selected_filtered(
+    root: &str,
+    only_idx: usize,
+    recursive: bool,
+    include_hidden: bool,
+    sort_idx: usize,
+    selected: Option<Vec<String>>,
+    strict_selected: bool,
+    filters: &AdvancedScanFilter,
+) -> ScanResult {
     let modes = scan::sort_modes();
     let sort_mode = modes.get(sort_idx).map(|m| m.0).unwrap_or("path_asc");
     let opts = ScanOptions {
@@ -66,6 +161,12 @@ pub fn scan_root_selected(
         kinds: kinds_for(only_idx),
         recursive,
         include_hidden,
+        only_match: filters.only_match.clone(),
+        exclude_match: filters.exclude_match.clone(),
+        include_exts: (!filters.include_exts.is_empty()).then(|| filters.include_exts.clone()),
+        exclude_exts: (!filters.exclude_exts.is_empty()).then(|| filters.exclude_exts.clone()),
+        verify_content: filters.verify_content,
+        max_depth: filters.max_depth.unwrap_or(scan::MAX_DEPTH),
         sort_mode: sort_mode.to_string(),
         selected,
         strict_selected,
@@ -1072,6 +1173,79 @@ mod tests {
         );
         assert!(text.contains("P_a,b.jpg") || text.contains("\"P_a,b.jpg\""));
         assert!(text.contains("待重命名"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn advanced_filter_parses_chinese_inputs_validates_depth_and_filters_real_scan() {
+        let parsed = AdvancedScanFilter::from_inputs(
+            "  IMG_ ",
+            " 副本 ",
+            "JPG，png .jpg; WEBP",
+            " .tmp, log；TMP ",
+            true,
+            " 3 ",
+        )
+        .expect("valid advanced filter");
+        assert_eq!(parsed.only_match, "IMG_");
+        assert_eq!(parsed.exclude_match, "副本");
+        assert_eq!(parsed.include_exts, vec![".jpg", ".png", ".webp"]);
+        assert_eq!(parsed.exclude_exts, vec![".tmp", ".log"]);
+        assert!(parsed.verify_content);
+        assert_eq!(parsed.max_depth, Some(3));
+        assert_eq!(parsed.active_count(), 6);
+        for bad in ["0", "65", "-1", "abc"] {
+            assert!(AdvancedScanFilter::from_inputs("", "", "", "", false, bad).is_err());
+        }
+        let empty =
+            AdvancedScanFilter::from_inputs(" ", "", ",.", " ; ", false, "").expect("empty valid");
+        assert_eq!(empty.active_count(), 0);
+        assert_eq!(empty.max_depth, None);
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "filecat_gpui_advfilter_{}_{}",
+            std::process::id(),
+            stamp
+        ));
+        fs::create_dir_all(&base).expect("create temp dir");
+        fs::write(base.join("IMG_keep.jpg"), b"fake-jpeg").expect("fixture");
+        fs::write(base.join("IMG_skip.tmp"), b"tmp").expect("fixture");
+        fs::write(base.join("IMG_copy.jpg"), b"fake-jpeg").expect("fixture");
+        fs::write(base.join("other.png"), b"png").expect("fixture");
+        let root = base.to_string_lossy().into_owned();
+        let all = scan_root(&root, 0, false, false, 8);
+        assert_eq!(all.total(), 4);
+        let filter = AdvancedScanFilter::from_inputs("IMG_", "copy", "jpg;png", "tmp", false, "")
+            .expect("filter");
+        let hits = scan_root_selected_filtered(&root, 0, false, false, 8, None, false, &filter);
+        assert_eq!(hits.total(), 1);
+        assert_eq!(hits.items[0].name, "IMG_keep.jpg");
+        for n in 1..=30 {
+            fs::write(base.join(format!("IMG_{n:03}.jpg")), b"fake-jpeg").expect("fixture");
+        }
+        let digits = AdvancedScanFilter::from_inputs("IMG_00", "", "jpg", "", false, "").unwrap();
+        assert_eq!(digits.only_match, "IMG_00");
+        assert_eq!(digits.include_exts, vec![".jpg"]);
+        let first_nine =
+            scan_root_selected_filtered(&root, 0, true, false, 8, None, false, &digits);
+        assert_eq!(first_nine.total(), 9, "IMG_001..IMG_009 共 9 个");
+        let all_prefix =
+            AdvancedScanFilter::from_inputs("IMG_0", "", "jpg", "", false, "").unwrap();
+        assert_eq!(
+            scan_root_selected_filtered(&root, 0, true, false, 8, None, false, &all_prefix).total(),
+            30,
+            "IMG_001..IMG_030 都含有子串 IMG_0"
+        );
+        // 名为 jpg 的文本夹具不是合法图片：内容校验必须跳过它。
+        let bad_filter =
+            AdvancedScanFilter::from_inputs("IMG_keep", "", "jpg", "", true, "").unwrap();
+        let checked =
+            scan_root_selected_filtered(&root, 0, true, false, 8, None, false, &bad_filter);
+        assert_eq!(checked.total(), 0, "伪装扩展名的非图片文件应被内容校验跳过");
         let _ = fs::remove_dir_all(&base);
     }
 }

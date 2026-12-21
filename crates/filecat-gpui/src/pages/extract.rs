@@ -2,7 +2,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Entity, ExternalPaths, SharedString, Window, div, px, relative, rgb,
+    AnyElement, Context, Entity, ExternalPaths, ScrollHandle, SharedString, Window, div, px,
+    relative, rgb,
 };
 
 use namecat_extract_core::execute;
@@ -89,6 +90,7 @@ pub struct ExtractPage {
     pub progress_detail: String,
     pub stop_flag: Option<Arc<StopFlag>>,
     pub run_started: Option<std::time::Instant>,
+    pub rows_scroll: ScrollHandle,
 }
 
 impl ExtractPage {
@@ -145,6 +147,7 @@ impl ExtractPage {
             progress_detail: String::new(),
             stop_flag: None,
             run_started: None,
+            rows_scroll: ScrollHandle::new(),
         }
     }
 
@@ -689,6 +692,7 @@ impl ExtractPage {
             .flex_1()
             .min_h(px(0.0))
             .overflow_y_scroll()
+            .track_scroll(&self.rows_scroll)
             .children({
                 let mut elems: Vec<AnyElement> = Vec::new();
                 let mut last_group: Option<String> = None;
@@ -798,7 +802,16 @@ impl ExtractPage {
             .flex()
             .flex_col()
             .child(header)
-            .child(rows)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .child(rows)
+                    .child(crate::scrollbar::vertical(&self.rows_scroll)),
+            )
             .into_any_element()
     }
 

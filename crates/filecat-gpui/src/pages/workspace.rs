@@ -1,11 +1,15 @@
 //! 文件重命名工作台（纯 Rust GPUI）：布局、令牌、文案与 Python `ui/pages/workspace.py` 对照。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Entity, ExternalPaths, SharedString, Window, div, px, rgb, rgba};
+use gpui::{
+    AnyElement, Context, Entity, ExternalPaths, ScrollHandle, SharedString, Window, div, px, rgb,
+    rgba,
+};
 
 use crate::app::FileCatApp;
 use crate::backend::rename::{
-    PlannedItem, compute_plan_with_item_llm, compute_plan_with_llm_rules, scan_root_selected,
+    AdvancedScanFilter, PlannedItem, compute_plan_with_item_llm, compute_plan_with_llm_rules,
+    scan_root_selected_filtered,
 };
 use crate::input::TextInput;
 use crate::theme::*;
@@ -979,6 +983,19 @@ pub struct WorkspacePage {
     pub rules: Vec<Rule>,
     pub selected_rule: Option<usize>,
     pub rule_picker: Option<RulePickerMode>,
+    pub rule_list_scroll: ScrollHandle,
+    pub preview_scroll: ScrollHandle,
+    pub props_scroll: ScrollHandle,
+    pub picker_scroll: ScrollHandle,
+    pub presets_scroll: ScrollHandle,
+    pub advanced_open: bool,
+    pub advanced_filter: AdvancedScanFilter,
+    pub adv_only_input: Entity<TextInput>,
+    pub adv_exclude_input: Entity<TextInput>,
+    pub adv_include_exts_input: Entity<TextInput>,
+    pub adv_exclude_exts_input: Entity<TextInput>,
+    pub adv_depth_input: Entity<TextInput>,
+    pub adv_verify_draft: bool,
     pub plan: Option<Vec<PlannedItem>>,
     pub unchecked: std::collections::HashSet<usize>,
     pub drop_selected: Option<Vec<String>>,
@@ -1031,6 +1048,33 @@ impl WorkspacePage {
             rules: Vec::new(),
             selected_rule: None,
             rule_picker: None,
+            rule_list_scroll: ScrollHandle::new(),
+            preview_scroll: ScrollHandle::new(),
+            props_scroll: ScrollHandle::new(),
+            picker_scroll: ScrollHandle::new(),
+            presets_scroll: ScrollHandle::new(),
+            advanced_open: false,
+            advanced_filter: AdvancedScanFilter::default(),
+            adv_only_input: cx
+                .new(|cx| TextInput::new(cx, "", "例如 IMG_ 或 2024", 300.0, 30.0, 12.0)),
+            adv_exclude_input: cx
+                .new(|cx| TextInput::new(cx, "", "例如 副本 或 .tmp", 300.0, 30.0, 12.0)),
+            adv_include_exts_input: cx.new(|cx| {
+                TextInput::new(cx, "", "例如 jpg, png（留空不限扩展名）", 300.0, 30.0, 12.0)
+            }),
+            adv_exclude_exts_input: cx.new(|cx| {
+                TextInput::new(
+                    cx,
+                    "",
+                    "例如 tmp, log, bak（留空不排除）",
+                    300.0,
+                    30.0,
+                    12.0,
+                )
+            }),
+            adv_depth_input: cx
+                .new(|cx| TextInput::new(cx, "", "留空=最多12层；可填 1 到 64", 300.0, 30.0, 12.0)),
+            adv_verify_draft: false,
             plan: None,
             unchecked: std::collections::HashSet::new(),
             drop_selected: None,
@@ -1203,6 +1247,7 @@ impl WorkspacePage {
             ))
             .child(checkbox(self.include_hidden))
             .child(text("包含隐藏项", 12.0, T1, false));
+        let active_filters = self.advanced_filter.active_count();
         let advanced = div()
             .id("ws-advanced")
             .flex()
@@ -1211,8 +1256,39 @@ impl WorkspacePage {
             .gap(px(4.0))
             .cursor_pointer()
             .hover(|s| s.opacity(0.75))
-            .child(text("高级筛选", 12.0, T2, false))
-            .child(icon("right", T2, 12.0));
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    if this.workspace.advanced_open {
+                        this.workspace.discard_advanced_drafts(cx);
+                    } else {
+                        this.workspace.open_advanced(cx);
+                    }
+                    cx.notify();
+                },
+            ))
+            .child(text(
+                "高级筛选",
+                12.0,
+                if active_filters > 0 { BRAND } else { T2 },
+                active_filters > 0,
+            ))
+            .when(active_filters > 0, |d| {
+                d.child(text(
+                    format!("已设 {active_filters} 项"),
+                    11.0,
+                    BRAND,
+                    false,
+                ))
+            })
+            .child(icon(
+                if self.advanced_open {
+                    "arrdown"
+                } else {
+                    "right"
+                },
+                T2,
+                12.0,
+            ));
 
         let row2 = div()
             .flex()
@@ -1277,6 +1353,7 @@ impl WorkspacePage {
                              _window: &mut Window,
                              cx| {
                                 this.workspace.rule_picker = Some(RulePickerMode::Add);
+                                this.workspace.advanced_open = false;
                                 cx.notify();
                             },
                         )),
@@ -1300,28 +1377,36 @@ impl WorkspacePage {
                     .into_any_element()
             } else {
                 div()
-                    .id("ws-rule-list")
+                    .relative()
                     .flex_1()
                     .min_h(px(0.0))
-                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
-                    .p(px(6.0))
-                    .bg(rgb(0xF7F7F7))
-                    .border(px(1.0))
-                    .border_color(rgb(LINE))
-                    .rounded(px(8.0))
-                    .children(self.rules.iter().enumerate().map(|(i, rule)| {
-                        let selected = self.selected_rule == Some(i);
-                        let title = rules::rule_kind_text(&rule.kind).unwrap_or("规则");
-                        let desc = rules::describe(rule);
-                        let summary = desc
-                            .strip_prefix(title)
-                            .map(str::trim)
-                            .filter(|text| !text.is_empty())
-                            .unwrap_or(desc.as_str());
+                    .child(
                         div()
+                            .id("ws-rule-list")
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.rule_list_scroll)
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .p(px(6.0))
+                            .bg(rgb(WHITE))
+                            .border(px(1.0))
+                            .border_color(rgb(LINE))
+                            .rounded(px(8.0))
+                            .children(self.rules.iter().enumerate().map(|(i, rule)| {
+                                let selected = self.selected_rule == Some(i);
+                                let title = rules::rule_kind_text(&rule.kind).unwrap_or("规则");
+                                let desc = rules::describe(rule);
+                                let summary = desc
+                                    .strip_prefix(title)
+                                    .map(str::trim)
+                                    .filter(|text| !text.is_empty())
+                                    .unwrap_or(desc.as_str());
+                                div()
                             .id(SharedString::from(format!("ws-rule-{i}")))
                             .h(px(36.0))
                             .flex_none()
@@ -1443,7 +1528,9 @@ impl WorkspacePage {
                                     ))
                                     .child(icon("trash", T3, 13.0)),
                             )
-                    }))
+                            })),
+                    )
+                    .child(crate::scrollbar::vertical(&self.rule_list_scroll))
                     .into_any_element()
             });
 
@@ -1672,6 +1759,7 @@ impl WorkspacePage {
             .min_h(px(0.0))
             .w_full()
             .overflow_y_scroll()
+            .track_scroll(&self.preview_scroll)
             .children(result.items.iter().enumerate().map(|(i, it)| {
                 let folder = std::path::Path::new(&it.path)
                     .parent()
@@ -1800,7 +1888,16 @@ impl WorkspacePage {
             .gap(px(0.0))
             .child(head)
             .child(hline(LINE))
-            .child(rows)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .child(rows)
+                    .child(crate::scrollbar::vertical(&self.preview_scroll)),
+            )
             .into_any_element()
     }
 
@@ -1964,7 +2061,7 @@ impl WorkspacePage {
             self.unchecked.clear();
             return;
         }
-        let result = scan_root_selected(
+        let result = scan_root_selected_filtered(
             &root,
             self.only_idx,
             self.recursive,
@@ -1972,6 +2069,7 @@ impl WorkspacePage {
             self.sort_idx,
             self.drop_selected.clone(),
             self.drop_strict,
+            &self.advanced_filter,
         );
         self.scanned = result.total();
         self.scan_result = Some(result);
@@ -2823,14 +2921,212 @@ impl WorkspacePage {
         }
 
         div()
-            .id("ws-rule-props")
+            .relative()
             .flex_1()
             .min_h(px(0.0))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(px(9.0))
-            .children(rows)
+            .child(
+                div()
+                    .id("ws-rule-props")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.props_scroll)
+                    .flex()
+                    .flex_col()
+                    .gap(px(9.0))
+                    .children(rows),
+            )
+            .child(crate::scrollbar::vertical(&self.props_scroll))
+            .into_any_element()
+    }
+
+    fn fill_advanced_inputs(&mut self, cx: &mut Context<FileCatApp>) {
+        let f = self.advanced_filter.clone();
+        self.adv_only_input
+            .update(cx, |input, cx| input.set_text(f.only_match, cx));
+        self.adv_exclude_input
+            .update(cx, |input, cx| input.set_text(f.exclude_match, cx));
+        self.adv_include_exts_input.update(cx, |input, cx| {
+            input.set_text(f.include_exts.join(", "), cx)
+        });
+        self.adv_exclude_exts_input.update(cx, |input, cx| {
+            input.set_text(f.exclude_exts.join(", "), cx)
+        });
+        self.adv_depth_input.update(cx, |input, cx| {
+            input.set_text(f.max_depth.map(|d| d.to_string()).unwrap_or_default(), cx)
+        });
+        self.adv_verify_draft = f.verify_content;
+    }
+
+    fn open_advanced(&mut self, cx: &mut Context<FileCatApp>) {
+        self.advanced_open = true;
+        self.fill_advanced_inputs(cx);
+    }
+
+    fn discard_advanced_drafts(&mut self, cx: &mut Context<FileCatApp>) {
+        self.advanced_open = false;
+        self.fill_advanced_inputs(cx);
+    }
+
+    fn advanced_panel(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
+        div()
+            .id("ws-advanced-popup")
+            .absolute()
+            .top(px(94.0))
+            .right(px(24.0))
+            .w(px(560.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(16.0))
+            .rounded(px(8.0))
+            .bg(rgb(WHITE))
+            .border(px(1.0))
+            .border_color(rgb(LINE2))
+            .shadow_lg()
+            .occlude()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(text("高级筛选", 15.0, T1, true))
+                    .child(text("只保留符合条件的文件或文件夹", 11.0, T3, false)),
+            )
+            .child(Self::text_row("文件名包含", self.adv_only_input.clone()))
+            .child(Self::text_row("文件名不含", self.adv_exclude_input.clone()))
+            .child(Self::text_row(
+                "只扫描扩展名",
+                self.adv_include_exts_input.clone(),
+            ))
+            .child(Self::text_row(
+                "排除扩展名",
+                self.adv_exclude_exts_input.clone(),
+            ))
+            .child(Self::text_row("最大深度", self.adv_depth_input.clone()))
+            .child(
+                div()
+                    .id("ws-adv-verify")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .cursor_pointer()
+                    .on_click(cx.listener(
+                        |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                            this.workspace.adv_verify_draft = !this.workspace.adv_verify_draft;
+                            cx.notify();
+                        },
+                    ))
+                    .child(checkbox(self.adv_verify_draft))
+                    .child(text(
+                        "校验文件内容：跳过扩展名与真实格式不符的文件",
+                        12.0,
+                        T1,
+                        false,
+                    )),
+            )
+            .child(text(
+                "包含子文件夹、隐藏项和扫描类型由上方主工具栏控制。",
+                11.0,
+                T3,
+                false,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        button("ws-adv-clear", "清空条件", ButtonKind::Normal, None, false)
+                            .on_click(cx.listener(
+                                |this: &mut FileCatApp,
+                                 _: &gpui::ClickEvent,
+                                 _window: &mut Window,
+                                 cx| {
+                                    for input in [
+                                        &this.workspace.adv_only_input,
+                                        &this.workspace.adv_exclude_input,
+                                        &this.workspace.adv_include_exts_input,
+                                        &this.workspace.adv_exclude_exts_input,
+                                        &this.workspace.adv_depth_input,
+                                    ] {
+                                        input.update(cx, |input, cx| input.set_text("", cx));
+                                    }
+                                    this.workspace.adv_verify_draft = false;
+                                    cx.notify();
+                                },
+                            )),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        button("ws-adv-cancel", "取消", ButtonKind::Normal, None, false).on_click(
+                            cx.listener(
+                                |this: &mut FileCatApp,
+                                 _: &gpui::ClickEvent,
+                                 _window: &mut Window,
+                                 cx| {
+                                    this.workspace.discard_advanced_drafts(cx);
+                                    cx.notify();
+                                },
+                            ),
+                        ),
+                    )
+                    .child(
+                        button(
+                            "ws-adv-apply",
+                            "应用并扫描",
+                            ButtonKind::Primary,
+                            None,
+                            false,
+                        )
+                        .on_click(cx.listener(
+                            |this: &mut FileCatApp,
+                             _: &gpui::ClickEvent,
+                             _window: &mut Window,
+                             cx| {
+                                let only = this.workspace.adv_only_input.read(cx).text();
+                                let exclude = this.workspace.adv_exclude_input.read(cx).text();
+                                let inc = this.workspace.adv_include_exts_input.read(cx).text();
+                                let exc = this.workspace.adv_exclude_exts_input.read(cx).text();
+                                let depth = this.workspace.adv_depth_input.read(cx).text();
+                                match AdvancedScanFilter::from_inputs(
+                                    &only,
+                                    &exclude,
+                                    &inc,
+                                    &exc,
+                                    this.workspace.adv_verify_draft,
+                                    &depth,
+                                ) {
+                                    Ok(filter) => {
+                                        let count = filter.active_count();
+                                        this.workspace.advanced_filter = filter;
+                                        this.workspace.advanced_open = false;
+                                        let had_root = !this.workspace.root.trim().is_empty();
+                                        if had_root {
+                                            this.workspace.scan_current();
+                                            this.status = format!(
+                                                "已应用高级筛选（{count} 项条件），扫描到 {} 项",
+                                                this.workspace.scanned
+                                            )
+                                            .into();
+                                        } else {
+                                            this.status = format!(
+                                                "高级筛选已设置（{count} 项条件），选择目录后生效"
+                                            )
+                                            .into();
+                                        }
+                                    }
+                                    Err(err) => {
+                                        this.status = format!("高级筛选条件无效：{err}").into();
+                                    }
+                                }
+                                cx.notify();
+                            },
+                        )),
+                    ),
+            )
             .into_any_element()
     }
 
@@ -2845,6 +3141,7 @@ impl WorkspacePage {
         .on_click(cx.listener(
             |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                 this.workspace.presets_open = true;
+                this.workspace.advanced_open = false;
                 cx.notify();
             },
         ));
@@ -2858,6 +3155,7 @@ impl WorkspacePage {
         .on_click(cx.listener(
             |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                 this.workspace.save_preset_open = true;
+                this.workspace.advanced_open = false;
                 cx.notify();
             },
         ));
@@ -2932,15 +3230,23 @@ impl WorkspacePage {
                         )
                         .child(
                             div()
-                                .id("ws-rule-picker-list")
+                                .relative()
                                 .flex_1()
                                 .min_h(px(0.0))
-                                .overflow_y_scroll()
                                 .flex()
                                 .flex_col()
-                                .gap(px(8.0))
-                                .pr(px(4.0))
-                                .children(RULE_PICKER_GROUPS.iter().map(
+                                .child(
+                                    div()
+                                        .id("ws-rule-picker-list")
+                                        .flex_1()
+                                        .min_h(px(0.0))
+                                        .overflow_y_scroll()
+                                        .track_scroll(&self.picker_scroll)
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(8.0))
+                                        .pr(px(8.0))
+                                        .children(RULE_PICKER_GROUPS.iter().map(
                                     |(group_name, kinds)| {
                                         div()
                                             .flex_none()
@@ -3049,7 +3355,9 @@ impl WorkspacePage {
                                                     }))
                                             )
                                     },
-                                )),
+                                        )),
+                                )
+                                .child(crate::scrollbar::vertical(&self.picker_scroll)),
                         )
                         .child(
                             div()
@@ -3458,13 +3766,19 @@ impl WorkspacePage {
                         )
                         .child(
                             div()
-                                .id("ws-preset-list")
-                                .max_h(px(360.0))
-                                .overflow_y_scroll()
+                                .relative()
                                 .flex()
                                 .flex_col()
-                                .gap(px(6.0))
-                                .children(entries.into_iter().enumerate().map(|(i, (p, custom_path))| {
+                                .child(
+                                    div()
+                                        .id("ws-preset-list")
+                                        .max_h(px(360.0))
+                                        .overflow_y_scroll()
+                                        .track_scroll(&self.presets_scroll)
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(6.0))
+                                        .children(entries.into_iter().enumerate().map(|(i, (p, custom_path))| {
                                     let rule_count = p.rules.len();
                                     let name = p.name.clone();
                                     let name_for_click = name.clone();
@@ -3656,8 +3970,10 @@ impl WorkspacePage {
                                         .child(text(file_name, 12.0, T1, false))
                                         .child(badge("读取失败", Tone::Err))
                                         .child(text("预设 JSON 解析失败，已跳过；可打开目录检查或删除该文件", 11.0, T3, false))
-                                }))
-                                .child(summary),
+                                        }))
+                                        .child(summary),
+                                )
+                                .child(crate::scrollbar::vertical(&self.presets_scroll)),
                         ),
                 )
                 .when(self.pending_preset_delete.is_some(), |d| {
@@ -3738,6 +4054,8 @@ impl WorkspacePage {
                     )
                 })
                 .into_any_element()
+        } else if self.advanced_open {
+            self.advanced_panel(cx)
         } else {
             div().into_any_element()
         };

@@ -9,6 +9,7 @@ mod assets;
 mod backend;
 mod input;
 mod pages;
+mod scrollbar;
 mod theme;
 mod widgets;
 
