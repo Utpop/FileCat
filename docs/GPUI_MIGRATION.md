@@ -178,21 +178,28 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 
 - 复核像素发现第11节“位置未变化”的判断有误（只在x=350检查且把底部差异当内容）。实际workspace根同时是flex列与overlay父节点，overlay即使absolute/deferred仍会进入该flex布局计算，开高级筛选使预览内区高度增加15px。改为独立`page` flex列，外层relative仅放普通page与absolute全尺寸overlay层；高级面板不再absolute定位，而是在deferred(anchored.position(点击坐标下方))中作为浮层内容绘制，完全不参与page布局。
 - 最终验证：同一次启动、同窗口1875×1055、同一规则，开前/开后截图isolated-closed.png / isolated-open.png。逐像素扫描x=300、350、400、500、700，所有行差异均为0；x=1100差异只在浮层覆盖范围。预览、规则、摘要位置完全一致。高级筛选位置跟随点击控件下方窗口坐标，不影响任何页面布局。
-- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,118,528B SHA-256 `5F45395077CA2123FED9739EC80BDCA4689E0A6C5BE67B8D66B760C4093BAFEF`；zip 8,432,489B SHA-256 `14634A8A292028F90C6FFB5762590E5EBA9729DF7C16C326CDEE6C6BFDD8C540`。
+- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,130,816B SHA-256 `96348DAAA77325AB1AA3090551D0DCB784F05AFBC8BAF6D9388025ABA86B59FF`；zip 8,436,509B SHA-256 `091E2168A27CBCD576543D90C131BDB7850F4B8FAD60940F4E3EEBFEC0F80580`。
 ## 12. 更正：高级筛选影响布局的真正根因与最终验证（2026-12-21）
 
 - 复核像素发现第11节“位置未变化”的判断有误（只在x=350检查且把底部差异当内容）。实际workspace根同时是flex列与overlay父节点，overlay即使absolute/deferred仍会进入该flex布局计算，开高级筛选使预览内区高度增加15px。改为独立`page` flex列，外层relative仅放普通page与absolute全尺寸overlay层；高级面板不再absolute定位，而是在deferred(anchored.position(点击坐标下方))中作为浮层内容绘制，完全不参与page布局。
 - 最终验证：同一次启动、同窗口1875×1055、同一规则，开前/开后截图isolated-closed.png / isolated-open.png。逐像素扫描x=300、350、400、500、700，所有行差异均为0；x=1100差异只在浮层覆盖范围。预览、规则、摘要位置完全一致。高级筛选位置跟随点击控件下方窗口坐标，不影响任何页面布局。
-- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,118,528B SHA-256 `5F45395077CA2123FED9739EC80BDCA4689E0A6C5BE67B8D66B760C4093BAFEF`；zip 8,432,489B SHA-256 `14634A8A292028F90C6FFB5762590E5EBA9729DF7C16C326CDEE6C6BFDD8C540`。
+- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,130,816B SHA-256 `96348DAAA77325AB1AA3090551D0DCB784F05AFBC8BAF6D9388025ABA86B59FF`；zip 8,436,509B SHA-256 `091E2168A27CBCD576543D90C131BDB7850F4B8FAD60940F4E3EEBFEC0F80580`。
 ## 13. 参考历史 Python 版本规则属性，降低类型切换存在感（2026-12-21）
 
 - 只读查阅 Git 历史提交7fae8ba的`ui/pages/workspace.py`：`_refresh_props` 明确“不再放规则类型一行，它和左侧选中行的名称是同一句话，纯属重复”；标题栏是左「规则属性」+ spacer + 右「第 N 条 / 共 M 条」灰色11px元信息；`_field_row` 标签为11px T2、控件同行向上增长且grow=True左对齐。历史源码仅用于设计对照，未恢复任何Python资产。
 - Rust版移除醒目的蓝色铅笔胶囊，不新增规则类型重复行；标题右侧以低对比灰色T3 11px展示「第 N 条 / 共 M 条 · 更改类型 ↓」，无填充、无描边、无图标，悬停仅降低透明度，点击仍打开完整24种类型选择器。标签12→11px，保留用户要求的右对齐、输入框左对齐、90px标签列、300px控件；overlay隔离保持。
-- 离屏真实添加插入文字规则并点击灰色元信息：subtle-props-header.png显示无胶囊的低调标题，subtle-props-click.png仍正常弹出24种规则选择器并高亮插入文字。`cargo +nightly test --workspace` 196 passed/0 failed（app35）无warning；release重建 dist/FileCat.exe 20,118,528B SHA-256 `5F45395077CA2123FED9739EC80BDCA4689E0A6C5BE67B8D66B760C4093BAFEF`；zip 8,432,489B SHA-256 `14634A8A292028F90C6FFB5762590E5EBA9729DF7C16C326CDEE6C6BFDD8C540`。
+- 离屏真实添加插入文字规则并点击灰色元信息：subtle-props-header.png显示无胶囊的低调标题，subtle-props-click.png仍正常弹出24种规则选择器并高亮插入文字。`cargo +nightly test --workspace` 196 passed/0 failed（app35）无warning；release重建 dist/FileCat.exe 20,130,816B SHA-256 `96348DAAA77325AB1AA3090551D0DCB784F05AFBC8BAF6D9388025ABA86B59FF`；zip 8,436,509B SHA-256 `091E2168A27CBCD576543D90C131BDB7850F4B8FAD60940F4E3EEBFEC0F80580`。
 ## 14. 动态标签列宽与全部下拉菜单清查（2026-12-21）
 
 - 继续研读历史Python：`_refresh_props` 按当前规则最长标签测宽 `max(62, max(textWidth+4))`，控件grow左对齐。Rust新增 `rule_label_width(kind)`：6字规则(insert/delete/remove_chars/trim/collapse/cut/llm)=72px、filename_clean 7字=83px、其余=Python下限62px；标签11px T2右对齐，控件左对齐同起点300px。哈希规则截图 dynamic-label-hash.png 中左空白明显收缩，所有规则仍覆盖。高级筛选保留90px列以容纳其最长标签。
 - 全仓检查 `select_box(`：规则属性已用dropdown，其余8个仍取模轮换的控件全部迁移到 `src/dropdown.rs` + `FileCatApp.dropdown` 通用下拉：ws-only、ws-sort、ex-mode、ex-depth、ex-conflict、llm-protocol、llm-preset、llm-model。旧点击循环代码清零（cycle_rule_choice仅做测试辅助，不再接入UI）。
 - 通用下拉：`probe(id)`透明canvas记录窗口矩形到UI线程边界表；`open_at`在控件下方锚定；app根层用独立相对包裹，菜单deferred(anchored) priority25绘制，当前项BRAND_SOFT+check，点击选项调用`choose_dropdown`一步写值并关闭，外部点击关闭；goto切页自动关闭。预设应用仍回填名称/URL/模型URL并标脏，协议/模型/提取索引/工作台过滤排序保持原业务语义。
 - 离屏实测截图：alldrop-extract-mode-open.png / selected.png（一次到底→逐级上移）；alldrop-llm-protocol-open.png / selected.png（Chat Completions→Responses，生效卡同步、标题有未保存）；alldrop-ws-only-open.png / selected.png（所有文件类型→仅视频）。llm-model空列表不打开空菜单；其它两个提取下拉（深度/冲突）与预设、排序共用已实测的同一路径。
-- `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。最终发布exe 20,118,528B SHA-256 `5F45395077CA2123FED9739EC80BDCA4689E0A6C5BE67B8D66B760C4093BAFEF`；zip 8,432,489B SHA-256 `14634A8A292028F90C6FFB5762590E5EBA9729DF7C16C326CDEE6C6BFDD8C540`。
+- `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。最终发布exe 20,130,816B SHA-256 `96348DAAA77325AB1AA3090551D0DCB784F05AFBC8BAF6D9388025ABA86B59FF`；zip 8,436,509B SHA-256 `091E2168A27CBCD576543D90C131BDB7850F4B8FAD60940F4E3EEBFEC0F80580`。
+## 15. 规则属性按历史 Python 排版生长填充；高级筛选只保存要求（2026-12-21）
+
+- 对照旧 `_field_row` grow=True：标签列动态宽度且11px T2右对齐（用户指定），控件从统一列起点左对齐但取消固定300px，而是占满本行剩余宽度到卡片右内边距。`TextInput`统一0宽+flexible_framed，`select_box`新增width<=0时flex_1.min_w0，下拉菜单宽度也取探针记录的控件实际宽度，仍然等宽铺满整行。
+- 纵向属性间距按Python PROP_GAP=10，行内label-control gap=10；`_flag_props`对应改为单行左起横排、两flag间距24；occurrence只随非text selector显示，不再cut独占。
+- `_number_props`：起始值/步长/补零宽度 三个紧凑输入（30高、56宽，Python目标28高56宽；标签按字数*11+4，min32）放同一行，其后编号范围、倒序、位置按顺序排列；renumber同样。数字补零占位改“自动”避免窄框裁切。截得 python-style-trim-try.png / python-style-number.png。
+- 用户追加要求：高级筛选「应用并扫描」改名「保存要求」，保存仅更新advanced_filter、关闭面板、写状态“已保存高级筛选要求（N项条件），点击「开始扫描」或按 F5 后生效”，不触发扫描、不清现有预览。离屏30文件已扫描状态下保存 IMG_00+jpg 筛选：仍显示已扫描30/对象30/原预览；随后手动点工具栏「开始扫描」才变9项（save-filter-generated screenshots）。
+- 35应用测试全通过无warning；最终release重建：exe 20,130,816B SHA-256 `96348DAAA77325AB1AA3090551D0DCB784F05AFBC8BAF6D9388025ABA86B59FF`；zip 8,436,509B SHA-256 `091E2168A27CBCD576543D90C131BDB7850F4B8FAD60940F4E3EEBFEC0F80580`。

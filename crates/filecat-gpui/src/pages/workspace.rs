@@ -71,7 +71,7 @@ pub fn rule_b_placeholder(kind: &str) -> &'static str {
         "move" => "要移动几个字符，例如 1",
         "pad_numbers" => "用什么字符填充（留空默认 0）",
         "randomize" => "可用字符集合（留空：数字和小写字母）",
-        "number" | "renumber" => "补零后的总位数，例如 4（留空不补零）",
+        "number" | "renumber" => "自动",
         _ => "无需填写",
     }
 }
@@ -479,7 +479,7 @@ mod tests {
                 assert!(supports_scope(kind), "{kind} 应可使用作用范围");
             }
         }
-        assert!(needs_occurrence("cut", "text"));
+        assert!(!needs_occurrence("cut", "text"));
         assert!(!needs_occurrence("replace", "text"));
         assert!(needs_occurrence("replace", "after"));
         assert!(!needs_occurrence("replace", "range"));
@@ -1009,7 +1009,8 @@ pub fn supports_scope(kind: &str) -> bool {
 
 /// 只有规则本身或选中的高级范围需要时，才显示「第几次出现」。
 pub fn needs_occurrence(kind: &str, selector: &str) -> bool {
-    kind == "cut" || matches!(selector, "after" | "before" | "from" | "until")
+    let _ = kind;
+    matches!(selector, "after" | "before" | "from" | "until")
 }
 
 /// 只有「定位到某段文字」的高级范围才需要填写定位字符/区间。
@@ -1161,74 +1162,52 @@ impl WorkspacePage {
             unchecked: std::collections::HashSet::new(),
             drop_selected: None,
             drop_strict: false,
-            rule_a_input: cx
-                .new(|cx| TextInput::new(cx, "", "要查找的文字", RULE_CONTROL_WIDTH, 30.0, 12.0)),
+            rule_a_input: cx.new(|cx| {
+                TextInput::new(cx, "", "要查找的文字", 0.0, 30.0, 12.0).flexible_framed()
+            }),
             rule_b_input: cx.new(|cx| {
-                TextInput::new(cx, "", "替换为（可留空）", RULE_CONTROL_WIDTH, 30.0, 12.0)
+                TextInput::new(cx, "", "替换为（可留空）", 0.0, 30.0, 12.0).flexible_framed()
             }),
             rule_c_input: cx.new(|cx| {
-                TextInput::new(
-                    cx,
-                    "",
-                    "参数 C（部分规则使用）",
-                    RULE_CONTROL_WIDTH,
-                    30.0,
-                    12.0,
-                )
+                TextInput::new(cx, "", "参数 C（部分规则使用）", 0.0, 30.0, 12.0).flexible_framed()
             }),
-            rule_step_input: cx
-                .new(|cx| TextInput::new(cx, "1", "步长，默认 1", RULE_CONTROL_WIDTH, 30.0, 12.0)),
+            rule_step_input: cx.new(|cx| {
+                TextInput::new(cx, "1", "步长，默认 1", 0.0, 30.0, 12.0).flexible_framed()
+            }),
             rule_scope_input: cx.new(|cx| {
                 TextInput::new(
                     cx,
                     "global",
                     "global/folder/kind/folder_kind",
-                    RULE_CONTROL_WIDTH,
+                    0.0,
                     30.0,
                     12.0,
                 )
+                .flexible_framed()
             }),
-            rule_reverse_input: cx
-                .new(|cx| TextInput::new(cx, "0", "倒序 1，否 0", RULE_CONTROL_WIDTH, 30.0, 12.0)),
+            rule_reverse_input: cx.new(|cx| {
+                TextInput::new(cx, "0", "倒序 1，否 0", 0.0, 30.0, 12.0).flexible_framed()
+            }),
             rule_selector_input: cx.new(|cx| {
                 TextInput::new(
                     cx,
                     "text",
                     "text/after/before/from/until/range",
-                    RULE_CONTROL_WIDTH,
+                    0.0,
                     30.0,
                     12.0,
                 )
+                .flexible_framed()
             }),
             rule_charset_input: cx.new(|cx| {
-                TextInput::new(
-                    cx,
-                    "",
-                    "选择器字符 / 编号锚点",
-                    RULE_CONTROL_WIDTH,
-                    30.0,
-                    12.0,
-                )
+                TextInput::new(cx, "", "选择器字符 / 编号锚点", 0.0, 30.0, 12.0).flexible_framed()
             }),
             rule_occurrence_input: cx.new(|cx| {
-                TextInput::new(
-                    cx,
-                    "1",
-                    "第几次出现，默认 1",
-                    RULE_CONTROL_WIDTH,
-                    30.0,
-                    12.0,
-                )
+                TextInput::new(cx, "1", "第几次出现，默认 1", 0.0, 30.0, 12.0).flexible_framed()
             }),
             rule_style_input: cx.new(|cx| {
-                TextInput::new(
-                    cx,
-                    "natural",
-                    "natural / concise / …",
-                    RULE_CONTROL_WIDTH,
-                    30.0,
-                    12.0,
-                )
+                TextInput::new(cx, "natural", "natural / concise / …", 0.0, 30.0, 12.0)
+                    .flexible_framed()
             }),
             presets_open: false,
             plan_overrides: Map::new(),
@@ -1259,7 +1238,7 @@ impl WorkspacePage {
         let row1 = div()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(10.0))
             .child(
                 div()
                     .flex_1()
@@ -2623,7 +2602,7 @@ impl WorkspacePage {
         div()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(10.0))
             .child(
                 div()
                     .w(px(label_width))
@@ -2673,31 +2652,33 @@ impl WorkspacePage {
             ),
             div()
                 .relative()
-                .flex_none()
-                .child(
-                    select_box(id, shown, RULE_CONTROL_WIDTH, 30.0).on_click(cx.listener(
-                        move |this: &mut FileCatApp,
-                              event: &gpui::ClickEvent,
-                              _window: &mut Window,
-                              cx| {
-                            let bounds = bounds_for_click.borrow().get(id).copied();
-                            let at = bounds
-                                .map(|rect| gpui::point(rect.left(), rect.bottom() + px(4.0)))
-                                .unwrap_or_else(|| {
-                                    let p = event.position();
-                                    gpui::point(p.x - px(RULE_CONTROL_WIDTH * 0.5), p.y + px(8.0))
-                                });
-                            this.workspace.open_choice = Some(OpenRuleChoice {
-                                index,
-                                field,
-                                options,
-                                at,
-                                width: RULE_CONTROL_WIDTH,
+                .flex_1()
+                .min_w(px(0.0))
+                .child(select_box(id, shown, 0.0, 30.0).on_click(cx.listener(
+                    move |this: &mut FileCatApp,
+                          event: &gpui::ClickEvent,
+                          _window: &mut Window,
+                          cx| {
+                        let bounds = bounds_for_click.borrow().get(id).copied();
+                        let menu_width = bounds
+                            .map(|rect| rect.size.width / px(1.0))
+                            .unwrap_or(RULE_CONTROL_WIDTH);
+                        let at = bounds
+                            .map(|rect| gpui::point(rect.left(), rect.bottom() + px(4.0)))
+                            .unwrap_or_else(|| {
+                                let p = event.position();
+                                gpui::point(p.x - px(menu_width * 0.5), p.y + px(8.0))
                             });
-                            cx.notify();
-                        },
-                    )),
-                )
+                        this.workspace.open_choice = Some(OpenRuleChoice {
+                            index,
+                            field,
+                            options,
+                            at,
+                            width: menu_width,
+                        });
+                        cx.notify();
+                    },
+                )))
                 .child(probe)
                 .into_any_element(),
         )
@@ -2714,6 +2695,71 @@ impl WorkspacePage {
             .map(|rule| rule_label_width(&rule.kind))
             .unwrap_or(62.0);
         Self::prop_row(label, width, input.into_any_element())
+    }
+
+    /// 旧版 Python `_number_props`：起始值 / 步长 / 补零宽度 三项压在同一行，
+    /// 每项是紧凑标签 + 56×30 输入框；其余编号属性再按普通行排列。
+    fn number_head_row(&self) -> AnyElement {
+        let fields = [
+            ("起始值", self.rule_a_input.clone()),
+            ("步长", self.rule_step_input.clone()),
+            ("补零宽度", self.rule_b_input.clone()),
+        ];
+        div()
+            .h(px(30.0))
+            .flex()
+            .items_center()
+            .gap(px(16.0))
+            .children(fields.into_iter().map(|(label, input)| {
+                let width = ((label.chars().count() as f32) * 11.0 + 4.0).max(32.0);
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .w(px(width))
+                            .flex_none()
+                            .flex()
+                            .justify_end()
+                            .child(text(label, 11.0, T2, false)),
+                    )
+                    .child(div().w(px(56.0)).flex_none().child(input))
+            }))
+            .into_any_element()
+    }
+
+    fn reverse_number_row(
+        &self,
+        index: usize,
+        reversed: bool,
+        cx: &mut Context<FileCatApp>,
+    ) -> AnyElement {
+        div()
+            .id("ws-rule-reverse-number")
+            .h(px(24.0))
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .cursor_pointer()
+            .on_click(cx.listener(
+                move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    let Some(rule) = this.workspace.rules.get_mut(index) else {
+                        return;
+                    };
+                    let current = rule.extras.get("reverse").is_some_and(rules::truthy);
+                    rule.extras.insert(
+                        "reverse".into(),
+                        Value::String(if current { "0" } else { "1" }.into()),
+                    );
+                    this.workspace.plan = None;
+                    this.workspace.sync_rule_fields(cx);
+                    cx.notify();
+                },
+            ))
+            .child(checkbox(reversed))
+            .child(text("倒序编号（从大到小）", 12.0, T1, false))
+            .into_any_element()
     }
 
     fn rule_properties(&self, rule: &Rule, cx: &mut Context<FileCatApp>) -> AnyElement {
@@ -2802,9 +2848,7 @@ impl WorkspacePage {
             "trim" => rows.push(self.rule_text_row("要剥掉的字符", self.rule_a_input.clone())),
             "collapse" => rows.push(self.rule_text_row("要合并的字符", self.rule_a_input.clone())),
             "number" => {
-                rows.push(self.rule_text_row("起始编号", self.rule_a_input.clone()));
-                rows.push(self.rule_text_row("递增步长", self.rule_step_input.clone()));
-                rows.push(self.rule_text_row("补零位数", self.rule_b_input.clone()));
+                rows.push(self.number_head_row());
                 rows.push(
                     self.choice_row(
                         cx,
@@ -2819,17 +2863,22 @@ impl WorkspacePage {
                         RULE_CONTROL_WIDTH,
                     ),
                 );
+                rows.push(self.reverse_number_row(
+                    index,
+                    rule.extras.get("reverse").is_some_and(rules::truthy),
+                    cx,
+                ));
                 rows.push(self.choice_row(
                     cx,
                     "ws-rule-number-position",
-                    "编号位置",
+                    "位置",
                     &rule.c,
                     RuleChoiceField::C,
                     NUMBER_POSITION,
-                    280.0,
+                    RULE_CONTROL_WIDTH,
                 ));
                 if matches!(rule.c.trim().to_lowercase().as_str(), "before" | "after") {
-                    rows.push(self.rule_text_row("锚点文字", self.rule_charset_input.clone()));
+                    rows.push(self.rule_text_row("锚点字符", self.rule_charset_input.clone()));
                 }
             }
             "template" => rows.push(self.rule_text_row("模板内容", self.rule_a_input.clone())),
@@ -2883,9 +2932,7 @@ impl WorkspacePage {
                 rows.push(self.rule_text_row("用什么填充", self.rule_b_input.clone()));
             }
             "renumber" => {
-                rows.push(self.rule_text_row("起始编号", self.rule_a_input.clone()));
-                rows.push(self.rule_text_row("递增步长", self.rule_step_input.clone()));
-                rows.push(self.rule_text_row("补零位数", self.rule_b_input.clone()));
+                rows.push(self.number_head_row());
                 rows.push(
                     self.choice_row(
                         cx,
@@ -2900,6 +2947,11 @@ impl WorkspacePage {
                         RULE_CONTROL_WIDTH,
                     ),
                 );
+                rows.push(self.reverse_number_row(
+                    index,
+                    rule.extras.get("reverse").is_some_and(rules::truthy),
+                    cx,
+                ));
             }
             "randomize" => {
                 rows.push(self.rule_text_row("随机串长度", self.rule_a_input.clone()));
@@ -2987,40 +3039,6 @@ impl WorkspacePage {
             _ => {}
         }
 
-        if matches!(kind, "number" | "renumber") {
-            let reversed = rule.extras.get("reverse").is_some_and(rules::truthy);
-            rows.push(
-                div()
-                    .id("ws-rule-reverse-number")
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .cursor_pointer()
-                    .on_click(cx.listener(
-                        move |this: &mut FileCatApp,
-                              _: &gpui::ClickEvent,
-                              _window: &mut Window,
-                              cx| {
-                            let Some(rule) = this.workspace.rules.get_mut(index) else {
-                                return;
-                            };
-                            let current = rule.extras.get("reverse").is_some_and(rules::truthy);
-                            rule.extras.insert(
-                                "reverse".into(),
-                                Value::String(if current { "0" } else { "1" }.into()),
-                            );
-                            this.workspace.plan = None;
-                            this.workspace.sync_rule_fields(cx);
-                            cx.notify();
-                        },
-                    ))
-                    .child(div().w(px(120.0)))
-                    .child(checkbox(reversed))
-                    .child(text("倒序编号（从大到小）", 12.0, T1, false))
-                    .into_any_element(),
-            );
-        }
-
         if supports_scope(kind) {
             rows.push(self.choice_row(
                 cx,
@@ -3045,43 +3063,18 @@ impl WorkspacePage {
                 rows.push(self.rule_text_row("第几次出现", self.rule_occurrence_input.clone()));
             }
         }
-        if kind == "cut" && !rule.b.trim().is_empty() {
-            rows.push(
-                div()
-                    .id("ws-rule-keep-sep")
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .cursor_pointer()
-                    .on_click(cx.listener(
-                        move |this: &mut FileCatApp,
-                              _: &gpui::ClickEvent,
-                              _window: &mut Window,
-                              cx| {
-                            if let Some(r) = this.workspace.rules.get_mut(index) {
-                                r.keep_sep = !r.keep_sep;
-                                this.workspace.plan = None;
-                                this.workspace.sync_rule_fields(cx);
-                            }
-                            cx.notify();
-                        },
-                    ))
-                    .child(div().w(px(120.0)))
-                    .child(checkbox(rule.keep_sep))
-                    .child(text("连同分隔符一起保留", 12.0, T1, false))
-                    .into_any_element(),
-            );
-        }
+        // Python `_flag_props`：勾选项不再各自占一整行/缩进，而是在同一行从左侧起横向排列，间距 24px。
+        let mut flags: Vec<AnyElement> = Vec::new();
         if !matches!(
             kind,
             "template" | "llm" | "extension" | "renumber" | "ext_fix"
         ) {
-            rows.push(
+            flags.push(
                 div()
                     .id("ws-rule-skip-ext")
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(6.0))
                     .cursor_pointer()
                     .on_click(cx.listener(
                         move |this: &mut FileCatApp,
@@ -3096,13 +3089,48 @@ impl WorkspacePage {
                             cx.notify();
                         },
                     ))
-                    .child(div().w(px(120.0)))
                     .child(checkbox(rule.skip_ext))
                     .child(text("保留扩展名不变，只处理文件名主干", 12.0, T1, false))
                     .into_any_element(),
             );
         }
-
+        if kind == "cut" && !rule.b.trim().is_empty() {
+            flags.push(
+                div()
+                    .id("ws-rule-keep-sep")
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .cursor_pointer()
+                    .on_click(cx.listener(
+                        move |this: &mut FileCatApp,
+                              _: &gpui::ClickEvent,
+                              _window: &mut Window,
+                              cx| {
+                            if let Some(r) = this.workspace.rules.get_mut(index) {
+                                r.keep_sep = !r.keep_sep;
+                                this.workspace.plan = None;
+                                this.workspace.sync_rule_fields(cx);
+                            }
+                            cx.notify();
+                        },
+                    ))
+                    .child(checkbox(rule.keep_sep))
+                    .child(text("连同分隔符一起保留", 12.0, T1, false))
+                    .into_any_element(),
+            );
+        }
+        if !flags.is_empty() {
+            rows.push(
+                div()
+                    .h(px(24.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(24.0))
+                    .children(flags)
+                    .into_any_element(),
+            );
+        }
         div()
             .relative()
             .flex_1()
@@ -3118,7 +3146,7 @@ impl WorkspacePage {
                     .track_scroll(&self.props_scroll)
                     .flex()
                     .flex_col()
-                    .gap(px(9.0))
+                    .gap(px(10.0))
                     .children(rows),
             )
             .child(crate::scrollbar::vertical(&self.props_scroll))
@@ -3257,7 +3285,7 @@ impl WorkspacePage {
                     .child(
                         button(
                             "ws-adv-apply",
-                            "应用并扫描",
+                            "保存要求",
                             ButtonKind::Primary,
                             None,
                             false,
@@ -3284,20 +3312,10 @@ impl WorkspacePage {
                                         let count = filter.active_count();
                                         this.workspace.advanced_filter = filter;
                                         this.workspace.advanced_open = false;
-                                        let had_root = !this.workspace.root.trim().is_empty();
-                                        if had_root {
-                                            this.workspace.scan_current();
-                                            this.status = format!(
-                                                "已应用高级筛选（{count} 项条件），扫描到 {} 项",
-                                                this.workspace.scanned
-                                            )
-                                            .into();
-                                        } else {
-                                            this.status = format!(
-                                                "高级筛选已设置（{count} 项条件），选择目录后生效"
-                                            )
-                                            .into();
-                                        }
+                                        this.status = format!(
+                                            "已保存高级筛选要求（{count} 项条件），点击「开始扫描」或按 F5 后生效"
+                                        )
+                                        .into();
                                     }
                                     Err(err) => {
                                         this.status = format!("高级筛选条件无效：{err}").into();

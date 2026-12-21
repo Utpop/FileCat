@@ -205,12 +205,10 @@ pub fn select_box(
     width: f32,
     height: f32,
 ) -> Stateful<Div> {
-    div()
+    let base = div()
         .id(id)
         .h(px(height))
-        .w(px(width))
         .flex()
-        .flex_none()
         .items_center()
         .gap(px(8.0))
         .pl(px(10.0))
@@ -234,7 +232,12 @@ pub fn select_box(
                 .text_ellipsis()
                 .child(label.into()),
         )
-        .child(icon("down", T2, 13.0))
+        .child(icon("down", T2, 13.0));
+    if width > 0.0 {
+        base.w(px(width)).flex_none()
+    } else {
+        base.flex_1().min_w(px(0.0))
+    }
 }
 
 /// 输入框外观：与 Python `Input` 令牌一致（36 高、4 圆角、可选前置图标）。
