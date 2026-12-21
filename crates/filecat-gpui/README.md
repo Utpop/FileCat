@@ -1,32 +1,29 @@
 # FileCat 4.0.0
 
-原生 Rust + 官方 GPUI 0.3 桌面端。单个 `FileCat.exe` 直接渲染，无控制台窗口，不依赖 Python、PySide6、PyO3，也不读取外部前端资源。
+FileCat 原生桌面端：Windows 10/11 x64，Rust + 官方 GPUI 0.3 渲染，单个 `FileCat.exe`，原生 GUI 无控制台窗口，无需额外运行环境。
 
 ## 使用
 
-解压后双击 `FileCat.exe`。默认数据位于 `%APPDATA%\FileCat`，可用 `NAMECAT_LOG_DIR` 重定向到隔离目录。
+解压后双击 `FileCat.exe`。默认数据目录 `%APPDATA%\FileCat`，可用 `NAMECAT_LOG_DIR` 重定向。
 
-- **文件重命名**：真实扫描/拖入、24 种规则、真下拉选择、按规则类型排版的属性、LLM 精简、原生校验预览、勾选排除、确认落盘、撤销日志、CSV、预设管理。
-- **文件提取**：分组计划、折叠/筛选、模拟与后台真实执行、进度/速率、协作停止、覆盖危险确认与备份、撤销上次、CSV。
-- **执行记录**：重命名/提取两类日志、筛选、展开明细、逐条撤销。
-- **供应商配置**：协议/预设/模型下拉、请求头、整理要求、DPAPI 密钥、测连/拉取模型/取消。
-- **快捷键**：Ctrl+1…4 切页、F5 重扫、Ctrl+Enter 执行确认。
+- **文件重命名**：扫描/拖入、高级筛选、24 种规则、属性仅显示生效字段、下拉直接点选、启用/停用/移动/复制/删除、原生校验预览、勾选排除、确认落盘、撤销、预设管理、CSV。
+- **文件提取**：分组计划、展开折叠、筛选、搬运方式/深度/类型/冲突策略、后台执行、进度与速率、停止、覆盖确认与备份、撤销上次、CSV。
+- **执行记录**：两类日志合并、筛选、展开明细、逐条撤销、异常状态提示。
+- **供应商配置**：协议/预设/模型下拉、手动添加模型、自定义请求头、整理要求、DPAPI 密钥、测试连接、获取模型列表、取消等待。
+- **快捷键**：`Ctrl+1…4` 切页、`F5` 重扫、`Ctrl+Enter` 执行确认。
 
-默认数据文件：`gui.json`、`Name_backup\rename_*.json`、`Extract\Rollback_Log\rollback_*.json`、`Extract\Rollback_Log\backups\`、`presets\*.json`、`llm_provider.json`、`llm_instruction.txt`、`llm_credential.dat`（DPAPI 加密，不含明文）。
+高级筛选的「保存要求」只保存条件，点击「开始扫描」或按 `F5` 后生效。
 
-## 从源码构建
+默认数据文件：`gui.json`、`Name_backup\rename_*.json`、`Extract\Rollback_Log\rollback_*.json`、`Extract\Rollback_Log\backups\`、`presets\*.json`、`llm_provider.json`、`llm_instruction.txt`、`llm_credential.dat`。
+
+## 构建
 
 需要 Rust nightly 与 Windows MSVC：
 
 ```powershell
 cargo +nightly test --workspace
 cargo +nightly build --release -p filecat-gpui
+powershell -File tools/build_gpui_release.ps1
 ```
 
-或在仓库根运行 `tools/build_gpui_release.ps1` 生成 `dist/gpui/FileCat-4.0.0-gpui-win64.zip` 并输出 SHA-256。
-
-回归辅助环境变量（正常启动无需设置）：`FILECAT_GPUI_NO_ACTIVATE=1`、`FILECAT_GPUI_HIDDEN=1`、`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`、`FILECAT_GPUI_START_ROOT=<目录>`、`FILECAT_GPUI_AUTOSCAN=1`。
-
-详细功能、数据路径、验证范围与构建说明见仓库根 `README.md`、`docs/GPUI_MIGRATION.md` 和 `AGENT.MD`。
-
-项目主页：<https://github.com/Utpop/FileCat>
+项目与详细说明：<https://github.com/Utpop/FileCat>

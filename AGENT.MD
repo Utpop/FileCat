@@ -57,7 +57,7 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 
 - 格式化：`cargo +stable fmt --package filecat-gpui`（nightly 未装 rustfmt）。nightly 未装 clippy，`cargo clippy` 不可用。
 - 最新验证（用户反馈修复后）：`cargo +nightly test --workspace` 全部通过，**filecat-gpui 35 passed / 0 failed**，其余 core 测试与 doctest 全部通过，共 196 passed；编译无 warning。
-- 最新纯 Rust 交付包：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`（8.02 MB / 8,437,788字节，SHA-256 `DBC2EA97094545885032D565E40E57A94BE7F17109B0F1759B61744EB107690D`）。`dist/FileCat.exe` 与 `dist/gpui/FileCat-4.0.0-win64-gpui.exe` 为同一份优化单文件（20,141,056字节，SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`）；PE32+ Subsystem=2（Windows GUI，无控制台窗口）。zip 只含 `FileCat.exe` 与该版 `README.md`，无 Python/PySide/PyO3。
+- 最新纯 Rust 交付包：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`（8.02 MB / 8,437,595字节，SHA-256 `A15DFD71F9DDC12D3B11EBB27067630FA29933820A7EF2990321B5159280019E`）。`dist/FileCat.exe` 与 `dist/gpui/FileCat-4.0.0-win64-gpui.exe` 为同一份优化单文件（20,141,056字节，SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`）；PE32+ Subsystem=2（Windows GUI，无控制台窗口）。zip 只含 `FileCat.exe` 与该版 `README.md`，无 Python/PySide/PyO3。
 
 ## 4. 已验证能力（详细证据见 `docs/GPUI_MIGRATION.md`）
 
@@ -108,7 +108,7 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 3. 真实 IME 组字、系统多文件拖放未做完整人工验证；Explorer 外链按钮（打开配置/日志/预设目录）未逐一点击验收。
 4. 真实外部 API 仅实测 DeepSeek Chat 的测连与一次精简；其它真实供应商、Responses/Anthropic 外部端点未连。单个在途 ureq 请求仍不可网络层中断。
 5. 用户 2026-12-21 授权：迁移验收通过后删除本地与远端 `R_GPUI` Python/PySide6/PyO3 资产。已清理本地工作树的旧 Python 资产与本地忽略构建物，并将删除提交推送到 origin/R_GPUI；Git 历史仍保留旧提交，`main` 未改动。
-6. 用户已明确授权：GitHub 默认分支改为 `R_GPUI`，发布 4.0.0 Release 并重写 README。2026-12-21 已通过 GitHub API 验证：`default_branch=R_GPUI`；Release `v4.0.0` 已发布、非 draft/非 prerelease，tag 指向 `84869b6ec2eaadaeb9b84d73a6d5ed29b9da4d77`，页面 https://github.com/Utpop/FileCat/releases/tag/v4.0.0 ，资产 `FileCat-4.0.0-gpui-win64.zip`（8,437,788B，sha256 DBC2EA97…7690D）与 `FileCat.exe`（20,141,056B，sha256 BF59B285…E6BEAB）digest 与本地一致。仍不要强制推送或改写历史；`main` 分支内容未改，仅仓库默认分支切换为 `R_GPUI`。
+6. 用户已明确授权：GitHub 默认分支改为 `R_GPUI`，发布 4.0.0 Release 并重写 README。2026-12-21 已通过 GitHub API 验证：`default_branch=R_GPUI`；Release `v4.0.0` 已发布、非 draft/非 prerelease，tag 指向 `84869b6ec2eaadaeb9b84d73a6d5ed29b9da4d77`，页面 https://github.com/Utpop/FileCat/releases/tag/v4.0.0 ，资产 `FileCat-4.0.0-gpui-win64.zip`（8,437,595B，sha256 DBC2EA97…7690D）与 `FileCat.exe`（20,141,056B，sha256 BF59B285…E6BEAB）digest 与本地一致。仍不要强制推送或改写历史；`main` 分支内容未改，仅仓库默认分支切换为 `R_GPUI`。
 
 ## 6. 工程约定与安全
 
@@ -125,6 +125,8 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 - **标签列对齐审查**：编号/序列化紧凑首行的「起始值」不再用自然宽度靠左，而是放进与下方所有属性相同的 ule_label_width(kind)=62px 右对齐标签列；首个数字输入左缘用 RULE_PROP_GAP=14，与下方「编号范围」等控件左缘完全对齐。步长/补零宽度作为同行内联字段紧随其后。其余所有规则属性本来统一经 prop_row/rule_text_row/choice_row 使用同一动态标签列，已逐类审查无其他旁路；截图 
 umber-labels-aligned.png 可见起始值与编号范围右缘同线、首个输入与下拉左缘同线。
 
-- **标签左留白统一与极小滚动条清除（最终微调）**：移除rule_label_width旧62px下限，改为最长标签字数×11+7：4字规则(replace/case/date等)=51px，5字(randomize/hash/move/pad/ext等)=62px，6字=73px，7字(filename_clean)=84px；右对齐后所有规则标签左留白一致约7px（与用户示意随机化规则相同），控件仍统一左列起点+RULE_PROP_GAP14并铺满。规则属性区域总高240→252px：使随机化/哈希/切取/插入/移动等最多5行内容184px完整显示，不出现只有几像素可滚的极小滚动条；仅真正超出（如编号锚点前/后六行）才显示。属性滚动容器增加pr10px滚动条专用槽，输入框/下拉右缘整体左收，滚动条不再覆盖控件。截图 rules-uniform-randomize.png、rules-uniform-replace.png。最终exe 20,141,056B SHA256 BF59B285...E6BEAB；zip 8,437,788B SHA256 057FB33B...C3B8D。交付时用户正运行旧dist/FileCat.exe导致该路径被锁，新版同时放在dist/FileCat-4.0.0.exe及dist/gpui/FileCat-4.0.0-win64-gpui.exe；关闭旧进程后可替换dist/FileCat.exe。
+- **标签左留白统一与极小滚动条清除（最终微调）**：移除rule_label_width旧62px下限，改为最长标签字数×11+7：4字规则(replace/case/date等)=51px，5字(randomize/hash/move/pad/ext等)=62px，6字=73px，7字(filename_clean)=84px；右对齐后所有规则标签左留白一致约7px（与用户示意随机化规则相同），控件仍统一左列起点+RULE_PROP_GAP14并铺满。规则属性区域总高240→252px：使随机化/哈希/切取/插入/移动等最多5行内容184px完整显示，不出现只有几像素可滚的极小滚动条；仅真正超出（如编号锚点前/后六行）才显示。属性滚动容器增加pr10px滚动条专用槽，输入框/下拉右缘整体左收，滚动条不再覆盖控件。截图 rules-uniform-randomize.png、rules-uniform-replace.png。最终exe 20,141,056B SHA256 BF59B285...E6BEAB；zip 8,437,595B SHA256 057FB33B...C3B8D。交付时用户正运行旧dist/FileCat.exe导致该路径被锁，新版同时放在dist/FileCat-4.0.0.exe及dist/gpui/FileCat-4.0.0-win64-gpui.exe；关闭旧进程后可替换dist/FileCat.exe。
 
-- **4.0.0 正式发布与 README 重写**：用户授权将 GitHub 默认分支改为 R_GPUI 并发布4.0.0 Release。根 README 与 crates/filecat-gpui/README 重写为纯 Rust 4.0.0 使用/功能/数据/构建/验证文档；打包脚本重跑使 zip 内 README 更新（1959字节）。最终zip 8,437,788B SHA-256 DBC2EA97094545885032D565E40E57A94BE7F17109B0F1759B61744EB107690D；exe不变20,141,056B SHA-256 BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB。
+- **4.0.0 正式发布与 README 重写**：用户授权将 GitHub 默认分支改为 R_GPUI 并发布4.0.0 Release。根 README 与 crates/filecat-gpui/README 重写为纯 Rust 4.0.0 使用/功能/数据/构建/验证文档；打包脚本重跑使 zip 内 README 更新（1959字节）。最终zip 8,437,595B SHA-256 A15DFD71F9DDC12D3B11EBB27067630FA29933820A7EF2990321B5159280019E；exe不变20,141,056B SHA-256 BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB。
+
+- **README仅保留当前事实（最新）**：再次重写根README与crate README，只描述当前4.0.0产品功能/操作/数据/构建/结构；移除迁移历史、版本演进、过往验证叙事、旧版对比等过时内容。重新打包zip内README 1681B，zip 8,437,595B SHA-256 A15DFD71F9DDC12D3B11EBB27067630FA29933820A7EF2990321B5159280019E；已gh release upload --clobber替换v4.0.0资产并同步Release notes校验值，exe不变。
