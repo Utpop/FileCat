@@ -1,10 +1,9 @@
-//! NameCat 引擎核心。
+//! FileCat 纯 Rust 重命名与文件管理核心。
 //!
-//! 设计约束（见 `docs/DESIGN_RUST_ENGINE.md` §2.1）：
-//! · 本 crate **不依赖 PyO3**，可以 `cargo test` 独立跑；
-//! · 行为对齐目标是 `engine/*.py` 的**现有行为**，不是"更正确"的行为；
-//! · 内部一律 `Result<T, Error>`（thiserror 枚举），不 panic；
-//! · 路径面用 `PathBuf`/`OsString`，只有规则计算的文本面才转 `String`。
+//! 设计约束：
+//! · 核心无界面/运行时绑定依赖，可用 `cargo test -p namecat-core` 独立验证；
+//! · 对外错误统一用 `Result<T, Error>`（thiserror 枚举），不因普通输入错误 panic；
+//! · 路径面使用 `PathBuf`/`OsString`，规则计算的文本面使用 `String`。
 
 pub mod consts;
 pub mod context;
