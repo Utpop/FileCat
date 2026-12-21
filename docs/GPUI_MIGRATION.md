@@ -178,9 +178,14 @@ powershell -File tools/build_gpui_release.ps1      # 跑测试+release构建+zip
 
 - 复核像素发现第11节“位置未变化”的判断有误（只在x=350检查且把底部差异当内容）。实际workspace根同时是flex列与overlay父节点，overlay即使absolute/deferred仍会进入该flex布局计算，开高级筛选使预览内区高度增加15px。改为独立`page` flex列，外层relative仅放普通page与absolute全尺寸overlay层；高级面板不再absolute定位，而是在deferred(anchored.position(点击坐标下方))中作为浮层内容绘制，完全不参与page布局。
 - 最终验证：同一次启动、同窗口1875×1055、同一规则，开前/开后截图isolated-closed.png / isolated-open.png。逐像素扫描x=300、350、400、500、700，所有行差异均为0；x=1100差异只在浮层覆盖范围。预览、规则、摘要位置完全一致。高级筛选位置跟随点击控件下方窗口坐标，不影响任何页面布局。
-- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,046,848B SHA-256 `23A00559A03C7C7C71EAF9A88E7BE97D9DE1D5D3F54C1C0D223DCC569FBCAB29`；zip 8,409,273B SHA-256 `503AF01913A58B2315370F08326E8942802053601DD9282539543EFCE2B4A6A8`。
+- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,043,264B SHA-256 `B6A18F8ED6B2285C101C8331F2334539482BC764A54C425413B1713418640686`；zip 8,408,646B SHA-256 `C67C9B67866814AB7203367FC43A1D960C05537278E2C3B2576741935590BEFC`。
 ## 12. 更正：高级筛选影响布局的真正根因与最终验证（2026-12-21）
 
 - 复核像素发现第11节“位置未变化”的判断有误（只在x=350检查且把底部差异当内容）。实际workspace根同时是flex列与overlay父节点，overlay即使absolute/deferred仍会进入该flex布局计算，开高级筛选使预览内区高度增加15px。改为独立`page` flex列，外层relative仅放普通page与absolute全尺寸overlay层；高级面板不再absolute定位，而是在deferred(anchored.position(点击坐标下方))中作为浮层内容绘制，完全不参与page布局。
 - 最终验证：同一次启动、同窗口1875×1055、同一规则，开前/开后截图isolated-closed.png / isolated-open.png。逐像素扫描x=300、350、400、500、700，所有行差异均为0；x=1100差异只在浮层覆盖范围。预览、规则、摘要位置完全一致。高级筛选位置跟随点击控件下方窗口坐标，不影响任何页面布局。
-- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,046,848B SHA-256 `23A00559A03C7C7C71EAF9A88E7BE97D9DE1D5D3F54C1C0D223DCC569FBCAB29`；zip 8,409,273B SHA-256 `503AF01913A58B2315370F08326E8942802053601DD9282539543EFCE2B4A6A8`。
+- 标签保持固定列宽90px右对齐靠近控件，控件仍从同一列起点左对齐、统一300px，全部规则与高级筛选同用；规则类型品牌胶囊继续保留。最终 `cargo +nightly test --workspace`：filecat-gpui35、总196 passed/0 failed无warning。包：dist/FileCat.exe 20,043,264B SHA-256 `B6A18F8ED6B2285C101C8331F2334539482BC764A54C425413B1713418640686`；zip 8,408,646B SHA-256 `C67C9B67866814AB7203367FC43A1D960C05537278E2C3B2576741935590BEFC`。
+## 13. 参考历史 Python 版本规则属性，降低类型切换存在感（2026-12-21）
+
+- 只读查阅 Git 历史提交7fae8ba的`ui/pages/workspace.py`：`_refresh_props` 明确“不再放规则类型一行，它和左侧选中行的名称是同一句话，纯属重复”；标题栏是左「规则属性」+ spacer + 右「第 N 条 / 共 M 条」灰色11px元信息；`_field_row` 标签为11px T2、控件同行向上增长且grow=True左对齐。历史源码仅用于设计对照，未恢复任何Python资产。
+- Rust版移除醒目的蓝色铅笔胶囊，不新增规则类型重复行；标题右侧以低对比灰色T3 11px展示「第 N 条 / 共 M 条 · 更改类型 ↓」，无填充、无描边、无图标，悬停仅降低透明度，点击仍打开完整24种类型选择器。标签12→11px，保留用户要求的右对齐、输入框左对齐、90px标签列、300px控件；overlay隔离保持。
+- 离屏真实添加插入文字规则并点击灰色元信息：subtle-props-header.png显示无胶囊的低调标题，subtle-props-click.png仍正常弹出24种规则选择器并高亮插入文字。`cargo +nightly test --workspace` 196 passed/0 failed（app35）无warning；release重建 dist/FileCat.exe 20,043,264B SHA-256 `B6A18F8ED6B2285C101C8331F2334539482BC764A54C425413B1713418640686`；zip 8,408,646B SHA-256 `C67C9B67866814AB7203367FC43A1D960C05537278E2C3B2576741935590BEFC`。

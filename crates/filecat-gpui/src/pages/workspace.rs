@@ -1650,22 +1650,17 @@ impl WorkspacePage {
                     .items_center()
                     .gap(px(12.0))
                     .child(text("规则属性", 13.0, T1, false))
+                    .child(div().flex_1())
                     .child(match self.selected_rule.and_then(|i| self.rules.get(i)) {
-                        Some(rule) => div()
+                        Some(_) => div()
                             .id("ws-rule-kind")
-                            .w(px(RULE_CONTROL_WIDTH))
-                            .h(px(32.0))
                             .flex_none()
                             .flex()
                             .items_center()
-                            .gap(px(6.0))
-                            .px(px(12.0))
-                            .rounded(px(16.0))
-                            .border(px(1.0))
-                            .border_color(rgb(BRAND_OFF))
-                            .bg(rgb(BRAND_SOFT))
+                            .gap(px(5.0))
+                            .py(px(3.0))
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgb(BRAND_SOFT_HI)))
+                            .hover(|s| s.opacity(0.62))
                             .on_click(cx.listener(
                                 |this: &mut FileCatApp,
                                  _: &gpui::ClickEvent,
@@ -1679,16 +1674,17 @@ impl WorkspacePage {
                                     cx.notify();
                                 },
                             ))
-                            .child(icon("pencil", BRAND, 13.0))
-                            .child(text("更改类型", 11.0, BRAND, false))
                             .child(text(
-                                rules::rule_kind_text(&rule.kind).unwrap_or("规则"),
-                                12.0,
-                                BRAND,
-                                true,
+                                format!(
+                                    "第 {} 条 / 共 {} 条 · 更改类型",
+                                    self.selected_rule.map_or(0, |i| i + 1),
+                                    self.rules.len()
+                                ),
+                                11.0,
+                                T3,
+                                false,
                             ))
-                            .child(div().flex_1())
-                            .child(icon("arrdown", BRAND, 13.0))
+                            .child(icon("arrdown", T3, 11.0))
                             .into_any_element(),
                         None => div().into_any_element(),
                     }),
@@ -2575,7 +2571,7 @@ impl WorkspacePage {
                     .flex_none()
                     .flex()
                     .justify_end()
-                    .child(text(label, 12.0, T2, false)),
+                    .child(text(label, 11.0, T2, false)),
             )
             .child(control)
             .into_any_element()
