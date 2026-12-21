@@ -243,7 +243,9 @@ impl LlmPage {
         self.cfg.headers = parse_header_lines(&lines);
     }
 
-    pub fn reload(&mut self, cx: &mut Context<FileCatApp>) {
+    /// 从磁盘重新加载配置与整理要求；返回是否作废了仍在途的测连/拉模型等待。
+    pub fn reload(&mut self, cx: &mut Context<FileCatApp>) -> bool {
+        let had_inflight = self.probing || self.fetching;
         // 重新进入页面即从磁盘重读：作废任何仍在途的测连/拉模型结果，避免迟到回写。
         self.probe_cancel.store(true, Ordering::Relaxed);
         self.fetch_cancel.store(true, Ordering::Relaxed);
@@ -279,6 +281,7 @@ impl LlmPage {
         self.instruction = llm::read_instruction(&self.instruction_path);
         self.instruction_lines = build_instruction_lines(cx, &self.instruction);
         self.header_lines = build_header_lines(cx, &self.cfg.headers);
+        had_inflight
     }
 
     fn row(title: &'static str, desc: &'static str, control: AnyElement) -> AnyElement {

@@ -204,7 +204,9 @@ impl FileCatApp {
                 app.history.reload();
                 app.status = app.history.message.clone().into();
             }
-            Page::Llm => app.llm.reload(cx),
+            Page::Llm => {
+                app.llm.reload(cx);
+            }
             _ => {}
         }
         if active == Page::Extract {
@@ -480,7 +482,14 @@ impl FileCatApp {
                     self.status = self.history.message.clone().into();
                 }
             }
-            Page::Llm => self.llm.reload(cx),
+            Page::Llm => {
+                let cancelled = self.llm.reload(cx);
+                self.status = if cancelled {
+                    "已取消后台测试/拉取等待并重新加载供应商配置".into()
+                } else {
+                    "就绪".into()
+                };
+            }
             _ => {}
         }
         cx.notify();
