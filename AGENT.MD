@@ -51,8 +51,8 @@ cargo +nightly build --release -p filecat-gpui
 powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 ```
 
-- 最新优化产物：`dist/FileCat.exe` / `dist/gpui/FileCat-4.0.0-win64-gpui.exe`，20,141,056B，SHA-256 `BF59B285BF5A5F5FECA72D978CAB5BB1D97922BF61AA1B661D9B0E1CA7E6BEAB`，PE Subsystem=2。
-- 最新 zip：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`，8,437,595B，SHA-256 `A15DFD71F9DDC12D3B11EBB27067630FA29933820A7EF2990321B5159280019E`，只含 exe 与 1681B README。
+- 最新优化产物：`dist/FileCat.exe` / `dist/gpui/FileCat-4.0.0-win64-gpui.exe`，20,141,056B，SHA-256 `CB5E0D4C46710FA2E7D259F41ACA95779D4849688F5AA97977702B18D758015F`，PE Subsystem=2。
+- 最新 zip：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`，8,437,595B，SHA-256 `6DAE1AD3D36A4CB647129034CC25D443FB7F11C8B627BA2929132B3EECFAA33E`，只含 exe 与 1681B README。
 - GitHub 默认分支 `R_GPUI`；Release `v4.0.0` 已发布并设为 Latest，标签 commit `84869b6`，zip/exe digest 与上表一致；后续 README 元数据提交在分支 HEAD，不在 tag 内。
 - 只提交源码/文档；`target/`、`dist/`、临时截图不入库。中文提交，推送 `origin R_GPUI`，不强制推送、不改写历史。
 
@@ -103,3 +103,6 @@ powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 - 用独立临时 `NAMECAT_LOG_DIR`、临时夹具/配置，不碰真实 `%APPDATA%\FileCat`、用户文件、预设/日志。
 - 真实密钥只在用户明确授权下少量调用；不写入跟踪文件/日志/预设/截图，测试后清临时密文与夹具。
 - 测试进程/临时目录必须清理；不要强杀用户正在运行的 FileCat；交付到未占用路径并说明，待其关闭后可覆盖常用路径。
+
+- **真实GUI回归发现并修复（提取设置陈旧计划）**：预览后把同名处理从自动改名改成覆盖（危险），旧实现只更新下拉索引，未清空已生成计划；危险确认写明会覆盖并备份，但执行仍用旧计划的目标名，实际落到 
+1 (2).txt、p1 (2).jpg，根目录旧文件未替换。修复：ExtractPage::invalidate_plan 清空 plan/options/items/统计/进度并提示「选项已改动，请重新扫描预览」；搬运方式/深度/冲突策略变更、类型切换、清理空文件夹切换、排除目录/扩展名编辑均走该失效逻辑；运行中不打断。真实可见GUI复测新release：选覆盖后立即显示已扫描0/清单空/开始提取禁用；重扫显示冲突项可执行、说明危险将覆盖；确认后实际替换根目录 n1.txt=SOURCE-N1、p1.jpg=JPEGDATA，备份旧11B/12B目标；撤销恢复旧目标与原 docs/photos 文件。35应用测试通过，新exe CB5E…015F、zip 6DAE…A33E。

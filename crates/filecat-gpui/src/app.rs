@@ -309,12 +309,7 @@ impl FileCatApp {
         ] {
             cx.observe(input, |this: &mut FileCatApp, _, cx| {
                 if this.extract.plan.is_some() {
-                    this.extract.plan = None;
-                    this.extract.options = None;
-                    this.extract.items.clear();
-                    this.extract.status_text = "选项已改动，请重新扫描预览".into();
-                    this.extract.status_color = WARN;
-                    this.extract.progress_label = "就绪".into();
+                    this.extract.invalidate_plan("选项已改动，请重新扫描预览");
                     cx.notify();
                 }
             })
@@ -1227,17 +1222,26 @@ impl FileCatApp {
             }
             "ex-mode" => {
                 if let Ok(i) = value.parse::<usize>() {
-                    self.extract.mode_idx = i;
+                    if self.extract.mode_idx != i {
+                        self.extract.mode_idx = i;
+                        self.extract.invalidate_plan("选项已改动，请重新扫描预览");
+                    }
                 }
             }
             "ex-depth" => {
                 if let Ok(i) = value.parse::<usize>() {
-                    self.extract.depth_idx = i;
+                    if self.extract.depth_idx != i {
+                        self.extract.depth_idx = i;
+                        self.extract.invalidate_plan("选项已改动，请重新扫描预览");
+                    }
                 }
             }
             "ex-conflict" => {
                 if let Ok(i) = value.parse::<usize>() {
-                    self.extract.conflict_idx = i;
+                    if self.extract.conflict_idx != i {
+                        self.extract.conflict_idx = i;
+                        self.extract.invalidate_plan("选项已改动，请重新扫描预览");
+                    }
                 }
             }
             "llm-protocol" => {

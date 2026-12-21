@@ -177,6 +177,29 @@ impl ExtractPage {
         self.stats_error = s.error;
     }
 
+    /// 扫描选项改变后旧计划不再代表当前设置：清空计划/清单/统计，等待用户重新扫描。
+    /// 防止例如预览时是“自动改名”，改成“覆盖”后仍执行旧计划里的改名目标。
+    pub fn invalidate_plan(&mut self, message: &str) {
+        if self.running {
+            return;
+        }
+        self.plan = None;
+        self.options = None;
+        self.items.clear();
+        self.stats_total = 0;
+        self.stats_pending = 0;
+        self.stats_done = 0;
+        self.stats_skipped = 0;
+        self.stats_conflict = 0;
+        self.stats_error = 0;
+        self.progress_current = 0;
+        self.progress_total = 0;
+        self.progress_detail.clear();
+        self.progress_label = "就绪".into();
+        self.status_text = message.into();
+        self.status_color = WARN;
+    }
+
     pub fn scan(&mut self, cx: &mut Context<FileCatApp>) {
         self.exclude_dirs = self.exclude_dirs_input.read(cx).text();
         self.exclude_exts = self.exclude_exts_input.read(cx).text();
@@ -474,8 +497,8 @@ impl ExtractPage {
             .on_click(cx.listener(
                 move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                     this.extract.kind_idx = index;
-                    this.extract.plan = None;
-                    this.extract.items.clear();
+                    this.extract
+                        .invalidate_plan("提取类型已更改，请重新扫描预览");
                     cx.notify();
                 },
             ))
@@ -1063,6 +1086,7 @@ impl ExtractPage {
             .on_click(cx.listener(
                 |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                     this.extract.clean_empty_dirs = !this.extract.clean_empty_dirs;
+                    this.extract.invalidate_plan("选项已改动，请重新扫描预览");
                     cx.notify();
                 },
             ))
