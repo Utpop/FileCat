@@ -99,7 +99,6 @@ crates/
 assets/                   应用图标
 tools/build_gpui_release.ps1   构建、测试、打包
 tools/gpui_background.ps1      离屏回归辅助
-docs/GPUI_MIGRATION.md         详细验证记录与已知边界
 ```
 
 项目主页：<https://github.com/Utpop/FileCat>
