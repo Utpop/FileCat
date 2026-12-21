@@ -852,7 +852,7 @@ impl LlmPage {
             ),
             Self::row(
                 "供应商预设",
-                "",
+                "套用常用协议、地址与模型，仍可手动修改",
                 div()
                     .relative()
                     .flex_none()
@@ -907,10 +907,11 @@ impl LlmPage {
                         button(
                             "llm-test",
                             "测试连接",
-                            ButtonKind::Normal,
+                            ButtonKind::Mid,
                             Some("check"),
                             false,
                         )
+                        .w(px(124.0))
                         .on_click(cx.listener(
                             |this: &mut FileCatApp,
                              _: &gpui::ClickEvent,
@@ -969,10 +970,11 @@ impl LlmPage {
                         button(
                             "llm-cancel-test",
                             "取消",
-                            ButtonKind::Sm,
+                            ButtonKind::Mid,
                             None,
                             !self.probing,
                         )
+                        .w(px(124.0))
                         .on_click(cx.listener(
                             |this: &mut FileCatApp,
                              _: &gpui::ClickEvent,
@@ -1100,6 +1102,7 @@ impl LlmPage {
                             Some("refresh"),
                             false,
                         )
+                        .w(px(124.0))
                         .on_click(cx.listener(
                             |this: &mut FileCatApp,
                              _: &gpui::ClickEvent,
@@ -1171,10 +1174,11 @@ impl LlmPage {
                         button(
                             "llm-cancel-fetch",
                             "取消",
-                            ButtonKind::Sm,
+                            ButtonKind::Mid,
                             None,
                             !self.fetching,
                         )
+                        .w(px(124.0))
                         .on_click(cx.listener(
                             |this: &mut FileCatApp,
                              _: &gpui::ClickEvent,

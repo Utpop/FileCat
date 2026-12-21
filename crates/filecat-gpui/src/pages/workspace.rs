@@ -459,6 +459,7 @@ mod tests {
     #[test]
     fn only_relevant_attributes_are_shown_and_old_raw_footer_is_gone() {
         assert_eq!(rule_label_width("hash"), 62.0);
+        assert_eq!(RULE_PROP_GAP, 14.0);
         assert_eq!(rule_label_width("replace"), 62.0);
         assert_eq!(rule_label_width("filename_clean"), 83.0);
         assert_eq!(rule_label_width("llm"), 72.0);
@@ -816,6 +817,8 @@ pub enum RulePickerMode {
 
 /// 所有规则属性输入框/下拉框的统一宽度，避免长短参差。
 pub const RULE_CONTROL_WIDTH: f32 = 300.0;
+/// 标签文字右缘与控件左缘之间的留白（比上一版10px略宽）。
+pub const RULE_PROP_GAP: f32 = 14.0;
 
 /// 仿旧版 Python 规则属性：标签列宽随当前规则最长标签收缩（最小 62px），
 /// 使用 11px 字号估算中文宽度并留 6px 余量；文字右对齐、控件左对齐。
@@ -1531,11 +1534,22 @@ impl WorkspacePage {
                             .flex()
                             .items_center()
                             .gap(px(8.0))
-                            .px(px(8.0))
+                            .pl(px(8.0))
+                            .pr(px(16.0))
                             .rounded(px(R_SM))
-                            .bg(rgb(if selected { BRAND_SOFT } else { 0xF7F7F7 }))
+                            // 未启用规则用更深的中性灰底 + 淡字 + 「未启用」徽标，和正常/选中状态一眼区分。
+                            .bg(rgb(if !rule.enabled {
+                                0xECEEF2
+                            } else if selected {
+                                BRAND_SOFT
+                            } else {
+                                0xF7F7F7
+                            }))
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgb(BRAND_SOFT_HI)))
+                            .when(rule.enabled, |d| d.hover(|s| s.bg(rgb(BRAND_SOFT_HI))))
+                            .when(!rule.enabled, |d| {
+                                d.hover(|s| s.bg(rgb(0xE4E7EC)))
+                            })
                             .on_click(cx.listener(
                                 move |this: &mut FileCatApp,
                                       _: &gpui::ClickEvent,
@@ -1575,9 +1589,12 @@ impl WorkspacePage {
                                     .text_ellipsis()
                                     .font_family(FONT)
                                     .text_size(px(11.0))
-                                    .text_color(rgb(T2))
+                                    .text_color(rgb(if rule.enabled { T2 } else { T3 }))
                                     .child(summary.to_string()),
                             )
+                            .when(!rule.enabled, |d| {
+                                d.child(badge("未启用", Tone::Muted))
+                            })
                             .child(
                                 div()
                                     .id(SharedString::from(format!("ws-rule-up-{i}")))
@@ -2598,11 +2615,16 @@ impl WorkspacePage {
         }
     }
 
-    fn prop_row(label: &'static str, label_width: f32, control: AnyElement) -> AnyElement {
+    fn prop_row(
+        label: &'static str,
+        label_width: f32,
+        gap: f32,
+        control: AnyElement,
+    ) -> AnyElement {
         div()
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(px(gap))
             .child(
                 div()
                     .w(px(label_width))
@@ -2650,6 +2672,7 @@ impl WorkspacePage {
                     .map(|rule| rule.kind.as_str())
                     .unwrap_or_default(),
             ),
+            RULE_PROP_GAP,
             div()
                 .relative()
                 .flex_1()
@@ -2685,7 +2708,7 @@ impl WorkspacePage {
     }
 
     fn text_row(label: &'static str, input: Entity<TextInput>) -> AnyElement {
-        Self::prop_row(label, 90.0, input.into_any_element())
+        Self::prop_row(label, 90.0, 8.0, input.into_any_element())
     }
 
     fn rule_text_row(&self, label: &'static str, input: Entity<TextInput>) -> AnyElement {
@@ -2694,7 +2717,7 @@ impl WorkspacePage {
             .and_then(|i| self.rules.get(i))
             .map(|rule| rule_label_width(&rule.kind))
             .unwrap_or(62.0);
-        Self::prop_row(label, width, input.into_any_element())
+        Self::prop_row(label, width, RULE_PROP_GAP, input.into_any_element())
     }
 
     /// 旧版 Python `_number_props`：起始值 / 步长 / 补零宽度 三项压在同一行，
@@ -2733,6 +2756,7 @@ impl WorkspacePage {
         &self,
         index: usize,
         reversed: bool,
+        indent: f32,
         cx: &mut Context<FileCatApp>,
     ) -> AnyElement {
         div()
@@ -2757,6 +2781,7 @@ impl WorkspacePage {
                     cx.notify();
                 },
             ))
+            .child(div().w(px(indent)).flex_none())
             .child(checkbox(reversed))
             .child(text("倒序编号（从大到小）", 12.0, T1, false))
             .into_any_element()
@@ -2817,6 +2842,7 @@ impl WorkspacePage {
                     rows.push(Self::prop_row(
                         "取多长",
                         rule_label_width(kind),
+                        RULE_PROP_GAP,
                         div()
                             .h(px(30.0))
                             .flex()
@@ -2866,6 +2892,7 @@ impl WorkspacePage {
                 rows.push(self.reverse_number_row(
                     index,
                     rule.extras.get("reverse").is_some_and(rules::truthy),
+                    rule_label_width(kind) + RULE_PROP_GAP,
                     cx,
                 ));
                 rows.push(self.choice_row(
@@ -2886,6 +2913,7 @@ impl WorkspacePage {
             "translit" => rows.push(Self::prop_row(
                 "参数",
                 rule_label_width(kind),
+                RULE_PROP_GAP,
                 text("无需填写，自动转成拉丁字母；中文保持原样", 12.0, T2, false)
                     .into_any_element(),
             )),
@@ -2950,6 +2978,7 @@ impl WorkspacePage {
                 rows.push(self.reverse_number_row(
                     index,
                     rule.extras.get("reverse").is_some_and(rules::truthy),
+                    rule_label_width(kind) + RULE_PROP_GAP,
                     cx,
                 ));
             }
@@ -3126,8 +3155,12 @@ impl WorkspacePage {
                     .h(px(24.0))
                     .flex()
                     .items_center()
-                    .gap(px(24.0))
-                    .children(flags)
+                    .child(
+                        div()
+                            .w(px(rule_label_width(kind) + RULE_PROP_GAP))
+                            .flex_none(),
+                    )
+                    .child(div().flex().items_center().gap(px(24.0)).children(flags))
                     .into_any_element(),
             );
         }

@@ -57,7 +57,7 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 
 - 格式化：`cargo +stable fmt --package filecat-gpui`（nightly 未装 rustfmt）。nightly 未装 clippy，`cargo clippy` 不可用。
 - 最新验证（用户反馈修复后）：`cargo +nightly test --workspace` 全部通过，**filecat-gpui 35 passed / 0 failed**，其余 core 测试与 doctest 全部通过，共 196 passed；编译无 warning。
-- 最新纯 Rust 交付包：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`（8.02 MB / 8,436,509字节，SHA-256 `091E2168A27CBCD576543D90C131BDB7850F4B8FAD60940F4E3EEBFEC0F80580`）。`dist/FileCat.exe` 与 `dist/gpui/FileCat-4.0.0-win64-gpui.exe` 为同一份优化单文件（20,130,816字节，SHA-256 `96348DAAA77325AB1AA3090551D0DCB784F05AFBC8BAF6D9388025ABA86B59FF`）；PE32+ Subsystem=2（Windows GUI，无控制台窗口）。zip 只含 `FileCat.exe` 与该版 `README.md`，无 Python/PySide/PyO3。
+- 最新纯 Rust 交付包：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`（8.02 MB / 8,437,346字节，SHA-256 `705C927AC1AEFCEF4D4B063162012BD9335F415D718DAEB40020C343C2D973BA`）。`dist/FileCat.exe` 与 `dist/gpui/FileCat-4.0.0-win64-gpui.exe` 为同一份优化单文件（20,139,520字节，SHA-256 `B25E222E959C7CA404487B7518394660A008DD8929D3DE91AD561C9CC3F4EA5F`）；PE32+ Subsystem=2（Windows GUI，无控制台窗口）。zip 只含 `FileCat.exe` 与该版 `README.md`，无 Python/PySide/PyO3。
 
 ## 4. 已验证能力（详细证据见 `docs/GPUI_MIGRATION.md`）
 
@@ -119,3 +119,5 @@ powershell -File tools/build_gpui_release.ps1 -SkipTests # 仅构建+zip
 - Git：仅在 `R_GPUI` 提交并 `git push origin R_GPUI`；中文提交说明改动/根因/验证。生成物 `target/`、`dist/`、验证临时目录不入库。当前工作树在提交前会含删除与文档更新；以 `git status`/`git log` 为准。
 
 - **全应用下拉清查（反馈收尾）**：全仓清点 select_box( 与取模轮换，除规则属性外其余8处全部迁移至通用 dropdown.rs：工作台扫描对象(ws-only)、排序方式(ws-sort)；提取搬运方式(ex-mode)、扫描深度(ex-depth)、同名冲突策略(ex-conflict)；供应商协议(llm-protocol)、供应商预设(llm-preset)、模型(llm-model)。每处都有边界探针、当前项浅蓝+对勾、hover、点选一步生效并关闭、点外部关闭；控件不再轮换。全局DropdownState在FileCatApp，选中写入仍保留预设相关输入回填/脏标记/重排等既有行为；probe使用UI线程thread_local坐标表避免渲染期间重入借用。离屏实测：提取搬运方式「一次到底」直接选「逐级上移」；供应商协议「OpenAI Chat Completions」直接选「OpenAI Responses」并出现未保存提示；工作台扫描对象「所有文件类型」直接选「仅视频」。模型无列表时保持不可选空状态。最终release重建。
+
+- **规则属性/列表与供应商页细节收尾**：①标签-控件间距 RULE_PROP_GAP=14（高级筛选保持8）；②编号倒序与 flags 行左侧增加 ule_label_width(kind)+14 空白，使复选框起点与控件左列对齐（trim=86px、number=76px等，覆盖所有规则）；③规则行右侧 padding8→16，使上移/下移/复制/删除组整体左移8px；④未启用规则改中性灰底ECEEF2（hover E4E7EC），标题/摘要更淡、空复选框，并显示灰色「未启用」徽标；启用/选中规则保持蓝底，不再被hover误染蓝；⑤供应商预设灰字补为「套用常用协议、地址与模型，仍可手动修改」；测试连接、测试取消、获取模型列表、获取取消四按钮统一 ButtonKind::Mid + w(124) 同高同宽。离屏截图 rule-align-trim.png、rule-align-number.png、rules-disabled-visible.png、llm-preset-subtitle-buttons.png；35应用测试通过。
