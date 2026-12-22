@@ -1,7 +1,10 @@
 //! 执行记录页（纯 Rust GPUI）：真实读取两类撤销日志，列宽与对齐逐项对齐 Python 版。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, ScrollHandle, SharedString, Window, div, px, rgb};
+use gpui::{
+    AnyElement, App, Context, Entity, ListAlignment, ListState, SharedString, Window, div, list,
+    px, rgb,
+};
 
 use crate::app::FileCatApp;
 use crate::backend::history::{HistoryFileDetail, HistoryRow, RecordKind, load_details, load_rows};
@@ -88,7 +91,8 @@ pub struct HistoryPage {
     pub loaded: bool,
     pub expanded: std::collections::HashSet<String>,
     pub details: std::collections::HashMap<String, Vec<HistoryFileDetail>>,
-    pub rows_scroll: ScrollHandle,
+    pub rows_scroll: ListState,
+    pub rows_cache_key: std::cell::Cell<u64>,
 }
 
 impl HistoryPage {
@@ -100,7 +104,8 @@ impl HistoryPage {
             loaded: false,
             expanded: std::collections::HashSet::new(),
             details: std::collections::HashMap::new(),
-            rows_scroll: ScrollHandle::new(),
+            rows_scroll: ListState::new(0, ListAlignment::Top, px(160.0)),
+            rows_cache_key: std::cell::Cell::new(0),
         }
     }
 
@@ -232,12 +237,13 @@ impl HistoryPage {
             .into_any_element()
     }
 
-    fn row(
-        &self,
+    fn render_row(
         index: usize,
         row: &HistoryRow,
         res_w: f32,
-        cx: &mut Context<FileCatApp>,
+        expanded: bool,
+        details: Option<&Vec<HistoryFileDetail>>,
+        entity: Entity<FileCatApp>,
     ) -> AnyElement {
         let is_extract = row.kind == RecordKind::Extract;
         let kind_badge = badge(
@@ -267,19 +273,23 @@ impl HistoryPage {
                 .line_height(px(16.0))
                 .text_color(rgb(T1))
                 .hover(|s| s.text_color(rgb(BRAND)))
-                .on_click(cx.listener(
-                    move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                .on_click({
+                    let entity = entity.clone();
+                    move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
                         cx.stop_propagation();
-                        this.request_undo(index, cx);
-                    },
-                ))
+                        entity.update(cx, |this, cx| {
+                            this.request_undo(index, cx);
+                            cx.notify();
+                        });
+                    }
+                })
                 .child("撤销")
                 .into_any_element()
         } else {
             text("—", 12.0, T4, false).into_any_element()
         };
-        let expanded = self.expanded.contains(&row.path);
         let path_for_click = row.path.clone();
+        let toggle = entity.clone();
         let main = div()
             .id(SharedString::from(format!("hist-row-{index}")))
             .h(px(52.0))
@@ -293,12 +303,12 @@ impl HistoryPage {
             .border_color(rgb(0xF0F0F0))
             .hover(|s| s.bg(rgb(S1)))
             .cursor_pointer()
-            .on_click(cx.listener(
-                move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+            .on_click(move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+                toggle.update(cx, |this, cx| {
                     this.history.toggle_detail(&path_for_click);
                     cx.notify();
-                },
-            ))
+                });
+            })
             .child(
                 div()
                     .w(px(CHEV_W))
@@ -388,7 +398,6 @@ impl HistoryPage {
         if !expanded {
             return main;
         }
-        let details = self.details.get(&row.path);
         let empty_detail = empty_detail_message(is_extract, &row.result_text);
         let panel = div()
             .id(SharedString::from(format!("hist-detail-{index}")))
@@ -651,6 +660,35 @@ impl HistoryPage {
                 ))
                 .into_any_element()
         } else {
+            // 日志行和展开明细高度不同，使用 GPUI 变高虚拟列表：只测量/绘制
+            // 视口附近条目。缓存键包含筛选结果、展开状态、明细数量与列宽；
+            // 只有这些影响行高的输入变化才重置高度缓存。
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::hash::DefaultHasher::new();
+            res_w.to_bits().hash(&mut hasher);
+            for row in &self.rows {
+                row.path.hash(&mut hasher);
+                row.result_text.hash(&mut hasher);
+                row.can_undo.hash(&mut hasher);
+                let is_expanded = self.expanded.contains(&row.path);
+                is_expanded.hash(&mut hasher);
+                if is_expanded {
+                    self.details
+                        .get(&row.path)
+                        .map_or(0, Vec::len)
+                        .hash(&mut hasher);
+                }
+            }
+            let cache_key = hasher.finish();
+            if self.rows_cache_key.get() != cache_key {
+                self.rows_scroll
+                    .reset_with_uniform_height(self.rows.len(), px(52.0));
+                self.rows_cache_key.set(cache_key);
+            }
+            let rows_snapshot = self.rows.clone();
+            let expanded = self.expanded.clone();
+            let details = self.details.clone();
+            let entity = cx.entity();
             div()
                 .relative()
                 .flex_1()
@@ -659,21 +697,23 @@ impl HistoryPage {
                 .flex()
                 .flex_col()
                 .child(
-                    div()
-                        .id("hist-rows")
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .w_full()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.rows_scroll)
-                        .children(
-                            self.rows
-                                .iter()
-                                .enumerate()
-                                .map(|(i, r)| self.row(i, r, res_w, cx)),
-                        ),
+                    list(self.rows_scroll.clone(), move |index, _window, _cx| {
+                        let row = &rows_snapshot[index];
+                        let is_expanded = expanded.contains(&row.path);
+                        Self::render_row(
+                            index,
+                            row,
+                            res_w,
+                            is_expanded,
+                            details.get(&row.path),
+                            entity.clone(),
+                        )
+                    })
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .w_full(),
                 )
-                .child(crate::scrollbar::vertical(&self.rows_scroll))
+                .child(crate::scrollbar::vertical_virtual(&self.rows_scroll))
                 .into_any_element()
         };
 

@@ -2,8 +2,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Bounds, Context, Entity, ExternalPaths, Pixels, Point, ScrollHandle, SharedString,
-    Window, div, px, rgb, rgba,
+    AnyElement, Bounds, Context, Entity, ExternalPaths, ListAlignment, ListState, Pixels, Point,
+    ScrollHandle, SharedString, Window, div, list, px, rgb, rgba,
 };
 
 use crate::app::FileCatApp;
@@ -919,6 +919,22 @@ pub struct ApplySnapshot {
     pub revision: u64,
 }
 
+/// 工作台虚拟列表一行的只读展示数据。每帧只准备轻量字符串，真正创建 GPUI
+/// 元素的数量由可视窗口决定，而不是由扫描条目总数决定。
+struct WorkspaceRowModel {
+    index: usize,
+    number: String,
+    kind: String,
+    name: String,
+    new_name: String,
+    new_color: u32,
+    folder: String,
+    status: String,
+    status_color: u32,
+    note: String,
+    checked: bool,
+}
+
 /// 所有规则属性输入框/下拉框的统一宽度，避免长短参差。
 pub const RULE_CONTROL_WIDTH: f32 = 300.0;
 /// 标签文字右缘与控件左缘之间的留白（比上一版10px略宽）。
@@ -1168,7 +1184,7 @@ pub struct WorkspacePage {
     pub choice_bounds:
         std::rc::Rc<std::cell::RefCell<std::collections::HashMap<&'static str, Bounds<Pixels>>>>,
     pub rule_list_scroll: ScrollHandle,
-    pub preview_scroll: ScrollHandle,
+    pub preview_scroll: ListState,
     pub props_scroll: ScrollHandle,
     pub picker_scroll: ScrollHandle,
     pub presets_scroll: ScrollHandle,
@@ -1244,7 +1260,7 @@ impl WorkspacePage {
                 std::collections::HashMap::new(),
             )),
             rule_list_scroll: ScrollHandle::new(),
-            preview_scroll: ScrollHandle::new(),
+            preview_scroll: ListState::new(0, ListAlignment::Top, px(238.0)),
             props_scroll: ScrollHandle::new(),
             picker_scroll: ScrollHandle::new(),
             presets_scroll: ScrollHandle::new(),
@@ -2057,14 +2073,11 @@ impl WorkspacePage {
             );
         }
         let root = self.root.trim().trim_end_matches(['\\', '/']).to_string();
-        let rows = div()
-            .id("ws-rows")
-            .flex_1()
-            .min_h(px(0.0))
-            .w_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.preview_scroll)
-            .children(result.items.iter().enumerate().map(|(i, it)| {
+        let models: Vec<WorkspaceRowModel> = result
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| {
                 let folder = std::path::Path::new(&it.path)
                     .parent()
                     .and_then(|p| p.strip_prefix(std::path::Path::new(&root)).ok())
@@ -2078,114 +2091,137 @@ impl WorkspacePage {
                             .map(|p| p.to_string_lossy().replace('/', "\\"))
                             .unwrap_or_default()
                     });
-                let cell = |txt: String, color: u32, width: Option<f32>, flex: bool| {
-                    let mut c = div()
+                let planned = self.plan.as_ref().and_then(|p| p.get(i));
+                let (new_name, new_color) = match planned {
+                    Some(p) => (
+                        p.new_name.clone(),
+                        if p.status == "same" {
+                            T3
+                        } else if p.status == "ok" {
+                            T1
+                        } else {
+                            ERR
+                        },
+                    ),
+                    None => ("—".into(), T2),
+                };
+                let (status, status_color) = match planned.map(|p| p.status.as_str()) {
+                    Some("ok") => ("待重命名", OK),
+                    Some("same") => ("名称未变", T2),
+                    Some("conflict") => ("冲突", WARN),
+                    Some("error") => ("无效", ERR),
+                    Some("skip") => ("已跳过", T3),
+                    _ => ("已扫描", T2),
+                };
+                let note = planned
+                    .map(|p| {
+                        if p.note.is_empty() {
+                            if p.status == "ok" {
+                                "将按预览名落盘".to_string()
+                            } else {
+                                p.new_name.clone()
+                            }
+                        } else {
+                            p.note.clone()
+                        }
+                    })
+                    .unwrap_or_else(|| "尚未应用规则".into());
+                WorkspaceRowModel {
+                    index: i,
+                    number: format!("{:02}", i + 1),
+                    kind: kind_text(&it.kind).to_string(),
+                    name: it.name.clone(),
+                    new_name,
+                    new_color,
+                    folder,
+                    status: status.to_string(),
+                    status_color,
+                    note,
+                    checked: !self.unchecked.contains(&i),
+                }
+            })
+            .collect();
+        let row_count = models.len();
+        if self.preview_scroll.item_count() != row_count {
+            self.preview_scroll
+                .reset_with_uniform_height(row_count, px(34.0));
+        }
+        let entity = cx.entity();
+        let rows = list(self.preview_scroll.clone(), move |i, _window, _cx| {
+            let model = &models[i];
+            let cell = |txt: String, color: u32, width: Option<f32>, flex: bool| {
+                let mut c = div()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .px(px(8.0))
+                    .flex_none()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family(FONT)
+                    .text_size(px(12.0))
+                    .text_color(rgb(color))
+                    .child(txt);
+                if flex {
+                    c = c.flex_1().min_w(px(0.0));
+                }
+                if let Some(w) = width {
+                    c = c.w(px(w)).flex_none();
+                }
+                c
+            };
+            let index = model.index;
+            let checked = model.checked;
+            let toggle = entity.clone();
+            div()
+                .id(SharedString::from(format!("ws-row-{i}")))
+                .h(px(34.0))
+                .w_full()
+                .flex()
+                .items_center()
+                .border_b(px(1.0))
+                .border_color(rgb(0xF0F0F0))
+                .hover(|s| s.bg(rgb(S1)))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("ws-check-{i}")))
+                        .w(px(34.0))
+                        .flex_none()
                         .h_full()
                         .flex()
                         .items_center()
-                        .px(px(8.0))
-                        .flex_none()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .font_family(FONT)
-                        .text_size(px(12.0))
-                        .text_color(rgb(color))
-                        .child(txt);
-                    if flex {
-                        c = c.flex_1().min_w(px(0.0));
-                    }
-                    if let Some(w) = width {
-                        c = c.w(px(w)).flex_none();
-                    }
-                    c
-                };
-                div()
-                    .id(SharedString::from(format!("ws-row-{i}")))
-                    .h(px(34.0))
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .border_b(px(1.0))
-                    .border_color(rgb(0xF0F0F0))
-                    .hover(|s| s.bg(rgb(S1)))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("ws-check-{i}")))
-                            .w(px(34.0))
-                            .flex_none()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .cursor_pointer()
-                            .on_click(cx.listener(
-                                move |this: &mut FileCatApp,
-                                      _: &gpui::ClickEvent,
-                                      _window: &mut Window,
-                                      cx| {
-                                    if !this.workspace.unchecked.remove(&i) {
-                                        this.workspace.unchecked.insert(i);
-                                    }
-                                    this.workspace.plan_revision =
-                                        this.workspace.plan_revision.wrapping_add(1);
-                                    cx.notify();
-                                },
-                            ))
-                            .child(checkbox(!self.unchecked.contains(&i))),
-                    )
-                    .child(cell(format!("{:02}", i + 1), T2, Some(56.0), false))
-                    .child(cell(kind_text(&it.kind).to_string(), T1, Some(74.0), false))
-                    .child(cell(it.name.clone(), T1, None, true))
-                    .child({
-                        let planned = self.plan.as_ref().and_then(|p| p.get(i));
-                        match planned {
-                            Some(p) => cell(
-                                p.new_name.clone(),
-                                if p.status == "same" {
-                                    T3
-                                } else if p.status == "ok" {
-                                    T1
-                                } else {
-                                    ERR
-                                },
-                                None,
-                                true,
-                            ),
-                            None => cell("—".into(), T2, None, true),
-                        }
-                    })
-                    .child(cell(folder, T2, Some(200.0), false))
-                    .child({
-                        let planned = self.plan.as_ref().and_then(|p| p.get(i));
-                        let (label, color) = match planned.map(|p| p.status.as_str()) {
-                            Some("ok") => ("待重命名", OK),
-                            Some("same") => ("名称未变", T2),
-                            Some("conflict") => ("冲突", WARN),
-                            Some("error") => ("无效", ERR),
-                            Some("skip") => ("已跳过", T3),
-                            _ => ("已扫描", T2),
-                        };
-                        cell(label.into(), color, Some(104.0), false)
-                    })
-                    .child({
-                        let planned = self.plan.as_ref().and_then(|p| p.get(i));
-                        let note = planned
-                            .map(|p| {
-                                if p.note.is_empty() {
-                                    if p.status == "ok" {
-                                        "将按预览名落盘".to_string()
-                                    } else {
-                                        p.new_name.clone()
-                                    }
-                                } else {
-                                    p.note.clone()
+                        .justify_center()
+                        .cursor_pointer()
+                        .on_click(move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+                            toggle.update(cx, |this, cx| {
+                                if !this.workspace.unchecked.remove(&index) {
+                                    this.workspace.unchecked.insert(index);
                                 }
-                            })
-                            .unwrap_or_else(|| "尚未应用规则".into());
-                        cell(note, T3, None, true)
-                    })
-            }));
+                                this.workspace.plan_revision =
+                                    this.workspace.plan_revision.wrapping_add(1);
+                                cx.notify();
+                            });
+                        })
+                        .child(checkbox(checked)),
+                )
+                .child(cell(model.number.clone(), T2, Some(56.0), false))
+                .child(cell(model.kind.clone(), T1, Some(74.0), false))
+                .child(cell(model.name.clone(), T1, None, true))
+                .child(cell(model.new_name.clone(), model.new_color, None, true))
+                .child(cell(model.folder.clone(), T2, Some(200.0), false))
+                .child(cell(
+                    model.status.clone(),
+                    model.status_color,
+                    Some(104.0),
+                    false,
+                ))
+                .child(cell(model.note.clone(), T3, None, true))
+                .into_any_element()
+        })
+        .flex_1()
+        .min_h(px(0.0))
+        .w_full();
         div()
             .flex_1()
             .min_h(px(0.0))
@@ -2202,7 +2238,7 @@ impl WorkspacePage {
                     .flex()
                     .flex_col()
                     .child(rows)
-                    .child(crate::scrollbar::vertical(&self.preview_scroll)),
+                    .child(crate::scrollbar::vertical_virtual(&self.preview_scroll)),
             )
             .into_any_element()
     }

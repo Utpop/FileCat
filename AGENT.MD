@@ -44,15 +44,16 @@ tools/gpui_background.ps1     离屏无激活回归辅助
 ## 3. 构建、测试、发布
 
 ```powershell
-cargo +stable fmt --package filecat-gpui   # nightly 未装 rustfmt
+cargo +nightly fmt --all                    # nightly rustfmt 已安装
+cargo +nightly clippy --workspace --all-targets --locked   # nightly clippy 已安装；已有风格警告待逐项清理
 cargo +nightly test --workspace            # 226 个测试：app 35、core 139+9+1、extract 12+30，无 warning
 cargo +nightly build -p filecat-gpui
 cargo +nightly build --release -p filecat-gpui
 powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 ```
 
-- 4.1.0 release 产物：`target/release/FileCat.exe` 20,392,960B，SHA-256 `909399D28EF10FEF13FEE39AC2398A6DAE2972CBEF20B8BCB20A767FD498F728`，FileVersion 4.1.0.0。
-- 4.1.0 zip：`dist/gpui/FileCat-4.1.0-gpui-win64.zip`，8,212,682B，SHA-256 `372C861A86A79D69A734F36D0590496EC1471D9A97BDA3CFF7B22EEFC37D0AFC`，只含 exe 与 README.md。
+- 4.1.0 重新发布产物（含三页 GPUI 虚拟滚动）：`target/release/FileCat.exe` 20,559,872B，SHA-256 `EA7F71169405D6D0209F62348677998FE6A2CA255266E889BFA768A93B50E438`，FileVersion 4.1.0.0。
+- 4.1.0 重新发布 zip：`dist/gpui/FileCat-4.1.0-gpui-win64.zip`，8,276,165B，SHA-256 `FEF7CCDDD927694F9C94B75A1834EA458A0C69354D10EE1B4496DEC208CE0B03`，只含 exe 与 README.md。
 - GitHub Release `v4.1.0` 上传 zip 与独立 exe；标签指向 4.1.0 代码提交。发布后以 GitHub Release 页面 digest 与资产大小为准。
 - 只提交源码/文档；`target/`、`dist/`、临时截图不入库。中文提交，推送 `origin R_GPUI`，不强制推送、不改写历史。
 
@@ -93,7 +94,7 @@ powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 ## 5. 已知边界
 
 1. 整理要求/自定义请求头为逐行 TextInput，不是连续自动折行文本域。
-2. 长列表本轮已将工作台扫描/校验/执行、提取扫描/模拟、撤销与历史读取移到后台，并优化传输连接复用；列表本身仍是普通行元素，尚未升级为 GPUI 虚拟滚动，极大目录（数万行）的重绘/筛选开销需后续 profile 后继续优化。滚动条仍仅指示位置，不可拖动。
+2. 工作台预览、提取计划、执行记录三个长列表已接入 GPUI `list` 变高虚拟滚动（`ListState`，只实例化可视窗口附近的行）；工作台/提取/历史分别保留原 34px、30/28px、52px 基准高度并共用 `scrollbar::vertical_virtual`。滚动条仍仅指示位置，不可拖动；筛选/折叠模型准备仍为 O(n)，数万行场景需后续 profile 判断是否缓存搜索索引。
 3. 真实 IME 组字、系统多文件拖放、Explorer 外链按钮未完整人工验收。
 4. 单个在途 ureq 请求不可真实中断；外部 LLM 只实测 DeepSeek Chat 的测连与单次精简。
 
