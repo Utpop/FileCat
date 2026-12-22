@@ -124,7 +124,10 @@ pub fn scope_key(it: &NumberInput, scope: &str) -> Vec<String> {
 /// 顺序沿用扫描阶段的排序结果（这就是"先排序再编号"的语义）。
 /// 这里**不**按目录深度重排：混排文件夹与文件时，父目录拿到第几号由扫描顺序
 /// 决定；想要"父目录先编号"就在扫描排序里解决，而不是在发号时偷偷改顺序。
-pub fn assign_numbers(items: &[NumberInput], opts: &PlanOptions) -> Vec<Option<Numbers>> {
+pub fn assign_numbers(
+    items: &[NumberInput],
+    opts: &PlanOptions,
+) -> Result<Vec<Option<Numbers>>, crate::Error> {
     let mut out: Vec<Option<Numbers>> = vec![None; items.len()];
     let mut ordered: Vec<usize> = (0..items.len()).collect();
     if !opts.rename_dirs {
@@ -155,12 +158,28 @@ pub fn assign_numbers(items: &[NumberInput], opts: &PlanOptions) -> Vec<Option<N
             out[idx] = Some(Numbers {
                 index: i + 1,
                 total,
-                num: opts.start + i * opts.step,
+                num: checked_number(opts.start, opts.step, i)?,
                 width: opts.width,
             });
         }
     }
-    out
+    Ok(out)
+}
+
+/// 第 `ordinal` 项（从 0 开始）的编号。用户可在界面/预设/JSON 中填任意
+/// `i64`；算术溢出必须作为校验错误返回，不能 Debug panic 或 Release 回绕。
+fn checked_number(start: i64, step: i64, ordinal: i64) -> Result<i64, crate::Error> {
+    let value = i128::from(start)
+        .checked_add(i128::from(ordinal).saturating_mul(i128::from(step)))
+        .ok_or_else(|| {
+            crate::Error::InvalidRule("编号超出整数范围，请减小起始值、步长或条目数".into())
+        })?;
+    i64::try_from(value).map_err(|_| {
+        crate::Error::InvalidRule(format!(
+            "编号超出整数范围：起始值 {start}、步长 {step}、第 {} 项",
+            ordinal + 1
+        ))
+    })
 }
 
 /// 发号参数以链里的"编号"规则为准。
@@ -179,7 +198,11 @@ pub fn with_number_rule(opts: &PlanOptions, chain: &[rules::Rule]) -> PlanOption
     // 步长 0 在这里就回落成 1（与 Python 的 `or 1` 一致）
     out.step = match got.step {
         Some(v) => {
-            if v == 0 { 1 } else { v }
+            if v == 0 {
+                1
+            } else {
+                v
+            }
         }
         None => out.step,
     };
@@ -332,7 +355,11 @@ pub fn finalize_paths(items: &[PathInput]) -> (Vec<PathFix>, Vec<String>) {
             if !changed {
                 continue;
             }
-            let name = if it.new_name.is_empty() { &it.name } else { &it.new_name };
+            let name = if it.new_name.is_empty() {
+                &it.name
+            } else {
+                &it.new_name
+            };
             if it.is_dir {
                 fixes[i].new_rel = Some(rel.clone());
                 fixes[i].new_dir = Some(pathops::join(&[&root, &pathops::dirname(&rel)]));
@@ -381,7 +408,11 @@ pub struct DescribeRow {
 
 /// 命令行预览用的表格文本。
 pub fn describe_plan(rows: &[DescribeRow], limit: i64) -> String {
-    let shown: &[DescribeRow] = if limit == 0 { rows } else { &rows[..rows.len().min(limit as usize)] };
+    let shown: &[DescribeRow] = if limit == 0 {
+        rows
+    } else {
+        &rows[..rows.len().min(limit as usize)]
+    };
     let mut lines: Vec<String> = Vec::new();
     for it in shown {
         let mark = match it.status.as_str() {
@@ -392,14 +423,26 @@ pub fn describe_plan(rows: &[DescribeRow], limit: i64) -> String {
             "skip" => "-",
             _ => "?",
         };
-        let new = if it.new_name.is_empty() { &it.name } else { &it.new_name };
+        let new = if it.new_name.is_empty() {
+            &it.name
+        } else {
+            &it.new_name
+        };
         let body = if it.changed && it.status == "ok" {
             format!("{} → {}", it.name, new)
         } else {
-            let note = if it.note.is_empty() { "未变" } else { &it.note };
+            let note = if it.note.is_empty() {
+                "未变"
+            } else {
+                &it.note
+            };
             format!("{}（{}）", it.name, note)
         };
-        let parent = if it.dirname.is_empty() { "." } else { it.dirname.as_str() };
+        let parent = if it.dirname.is_empty() {
+            "."
+        } else {
+            it.dirname.as_str()
+        };
         lines.push(format!("{mark} {body}  [{parent}]"));
     }
     if limit != 0 && rows.len() > limit.max(0) as usize {
@@ -432,7 +475,7 @@ mod tests {
     #[test]
     fn global_numbering_is_continuous() {
         let items = vec![ni("C:\\a\\x.txt", false), ni("C:\\b\\y.txt", false)];
-        let got = assign_numbers(&items, &PlanOptions::default());
+        let got = assign_numbers(&items, &PlanOptions::default()).expect("普通编号不溢出");
         assert_eq!(got[0].unwrap().num, 1);
         assert_eq!(got[1].unwrap().num, 2);
         assert_eq!(got[1].unwrap().total, 2);
@@ -445,8 +488,12 @@ mod tests {
             ni("C:\\a\\y.txt", false),
             ni("C:\\b\\z.txt", false),
         ];
-        let opts = PlanOptions { scope: SCOPE_FOLDER.into(), width: 2, ..Default::default() };
-        let got = assign_numbers(&items, &opts);
+        let opts = PlanOptions {
+            scope: SCOPE_FOLDER.into(),
+            width: 2,
+            ..Default::default()
+        };
+        let got = assign_numbers(&items, &opts).expect("分目录编号不溢出");
         assert_eq!(got[0].unwrap().num, 1);
         assert_eq!(got[1].unwrap().num, 2);
         assert_eq!(got[2].unwrap().num, 1);
@@ -456,8 +503,11 @@ mod tests {
     #[test]
     fn reverse_numbers_in_reverse_order() {
         let items = vec![ni("C:\\a\\x.txt", false), ni("C:\\a\\y.txt", false)];
-        let opts = PlanOptions { reverse: true, ..Default::default() };
-        let got = assign_numbers(&items, &opts);
+        let opts = PlanOptions {
+            reverse: true,
+            ..Default::default()
+        };
+        let got = assign_numbers(&items, &opts).expect("倒序编号不溢出");
         assert_eq!(got[0].unwrap().num, 2);
         assert_eq!(got[1].unwrap().num, 1);
         // index 仍然是"在组里的第几个"
@@ -467,10 +517,41 @@ mod tests {
     #[test]
     fn dirs_skipped_when_rename_dirs_off() {
         let items = vec![ni("C:\\a\\d", true), ni("C:\\a\\x.txt", false)];
-        let opts = PlanOptions { rename_dirs: false, ..Default::default() };
-        let got = assign_numbers(&items, &opts);
+        let opts = PlanOptions {
+            rename_dirs: false,
+            ..Default::default()
+        };
+        let got = assign_numbers(&items, &opts).expect("跳过目录后编号不溢出");
         assert!(got[0].is_none());
         assert_eq!(got[1].unwrap().num, 1);
+    }
+
+    #[test]
+    fn overflowing_number_is_an_error_instead_of_panicking_or_wrapping() {
+        let items = vec![ni("C:\\a\\x.txt", false), ni("C:\\a\\y.txt", false)];
+        let high = PlanOptions {
+            start: i64::MAX,
+            step: 1,
+            ..Default::default()
+        };
+        let err = assign_numbers(&items, &high).expect_err("第二项超出 i64::MAX");
+        assert!(err.to_string().contains("编号超出整数范围"));
+        assert_eq!(
+            assign_numbers(&items[..1], &high).unwrap()[0].unwrap().num,
+            i64::MAX
+        );
+
+        let low = PlanOptions {
+            start: -1,
+            step: i64::MIN,
+            ..Default::default()
+        };
+        let err = assign_numbers(&items, &low).expect_err("第二项超出 i64::MIN");
+        assert!(err.to_string().contains("编号超出整数范围"));
+        assert_eq!(
+            assign_numbers(&items[..1], &low).unwrap()[0].unwrap().num,
+            -1
+        );
     }
 
     #[test]

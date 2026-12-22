@@ -68,8 +68,7 @@ fn make_header_line(cx: &mut Context<FileCatApp>, text: String) -> Entity<TextIn
     let input =
         cx.new(|cx| TextInput::new(cx, text, "例如 X-Trace-Id: namecat", 300.0, 28.0, 12.0));
     cx.observe(&input, |this: &mut FileCatApp, _, cx| {
-        this.llm.dirty = true;
-        this.llm.last_test = None;
+        this.llm.mark_config_changed();
         cx.notify();
     })
     .detach();
@@ -153,7 +152,8 @@ impl LlmPage {
         let instruction_path_str = instruction_path.to_string_lossy().into_owned();
         let cfg = provider::effective_provider_config(&config_path, &secret_path);
         let config_saved = PathBuf::from(&config_path).is_file();
-        let secret_saved = !cfg.api_key.is_empty();
+        // 状态以磁盘上真实可解密的凭据为准；环境变量兜底出来的 key 不能谎称已保存。
+        let secret_saved = namecat_core::secrets::has_secret(&secret_path);
         let instruction = llm::read_instruction(&instruction_path_str);
         let name_input = cx.new(|cx| {
             TextInput::new(
@@ -253,6 +253,24 @@ impl LlmPage {
         self.cfg.headers = parse_header_lines(&lines);
     }
 
+    /// 任一影响联网请求的配置发生改动：标脏、清旧测连结论，并立刻作废/取消
+    /// 所有在途测连与拉模型。任何输入框、动态请求头、下拉、手动模型入口都必须
+    /// 走这里，不能只在请求启动处比较 generation。
+    pub fn mark_config_changed(&mut self) {
+        self.dirty = true;
+        self.last_test = None;
+        if self.probing {
+            self.probe_cancel.store(true, Ordering::Relaxed);
+            self.probe_generation = self.probe_generation.wrapping_add(1);
+            self.probing = false;
+        }
+        if self.fetching {
+            self.fetch_cancel.store(true, Ordering::Relaxed);
+            self.fetch_generation = self.fetch_generation.wrapping_add(1);
+            self.fetching = false;
+        }
+    }
+
     /// 从磁盘重新加载配置与整理要求；返回是否作废了仍在途的测连/拉模型等待。
     pub fn reload(&mut self, cx: &mut Context<FileCatApp>) -> bool {
         let had_inflight = self.probing || self.fetching;
@@ -269,7 +287,7 @@ impl LlmPage {
             .into_owned();
         self.cfg = provider::effective_provider_config(&self.config_path, &secret_path);
         self.config_saved = PathBuf::from(&self.config_path).is_file();
-        self.secret_saved = !self.cfg.api_key.is_empty();
+        self.secret_saved = namecat_core::secrets::has_secret(&secret_path);
         self.dirty = false;
         self.instruction_dirty = false;
         self.last_test = None;
@@ -727,24 +745,28 @@ impl LlmPage {
                         } else {
                             Some(entered.as_str())
                         };
-                        let saved = provider::save_config(
+                        match provider::save_config(
                             &this.llm.cfg,
                             &this.llm.config_path,
                             key_arg,
                             &secret_path,
-                        );
-                        if saved.is_empty() {
-                            this.status = "保存配置失败：无法写入配置或密钥文件".into();
-                        } else {
-                            this.llm.config_saved = true;
-                            this.llm.secret_saved = !this.llm.cfg.api_key.is_empty();
-                            // 清空密钥输入框是程序性回填，不应被输入观察者误判为用户新编辑。
-                            this.llm.suppress_dirty_notifications = 1;
-                            this.llm
-                                .api_key_input
-                                .update(cx, |input, cx| input.set_text("", cx));
-                            this.llm.dirty = false;
-                            this.status = format!("已保存供应商配置：{saved}").into();
+                        ) {
+                            Ok(saved) => {
+                                this.llm.config_saved = true;
+                                this.llm.secret_saved =
+                                    namecat_core::secrets::has_secret(&secret_path);
+                                // 清空密钥输入框是程序性回填，不应被输入观察者误判为用户新编辑。
+                                this.llm.suppress_dirty_notifications = 1;
+                                this.llm
+                                    .api_key_input
+                                    .update(cx, |input, cx| input.set_text("", cx));
+                                this.llm.dirty = false;
+                                this.status = format!("已保存供应商配置：{saved}").into();
+                            }
+                            Err(err) => {
+                                // 保留输入内容和 dirty，让用户修正后重试；绝不显示已保存。
+                                this.status = format!("保存配置失败：{err}").into();
+                            }
                         }
                         cx.notify();
                     },
@@ -1030,8 +1052,7 @@ impl LlmPage {
                                 this.llm.cfg.models.push(name.clone());
                             }
                             this.llm.cfg.model = name.clone();
-                            this.llm.dirty = true;
-                            this.llm.last_test = None;
+                            this.llm.mark_config_changed();
                             this.llm
                                 .manual_model_input
                                 .update(cx, |input, cx| input.set_text("", cx));
@@ -1246,8 +1267,7 @@ impl LlmPage {
                                             move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                                                 if this.llm.header_lines.len() > 1 {
                                                     this.llm.header_lines.remove(i);
-                                                    this.llm.dirty = true;
-                                                    this.llm.last_test = None;
+                                                    this.llm.mark_config_changed();
                                                     this.status = "已删除一条请求头（未保存）".into();
                                                     cx.notify();
                                                 }
@@ -1264,8 +1284,7 @@ impl LlmPage {
                         cx.listener(|this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                             let input = make_header_line(cx, String::new());
                             this.llm.header_lines.push(input);
-                            this.llm.dirty = true;
-                            this.llm.last_test = None;
+                            this.llm.mark_config_changed();
                             this.status = "已添加一条请求头（未保存）".into();
                             cx.notify();
                         }),

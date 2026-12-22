@@ -199,7 +199,13 @@ fn extract_result(log: &RollbackLog) -> (String, u32) {
         "stopped" => ("已停止".into(), WARN),
         "undone" => ("已撤销".into(), T2),
         other if other.starts_with("undo_partial") => ("部分撤销".into(), WARN),
-        "running" => ("执行中".into(), INFO),
+        "running" => {
+            if extract_logs::is_active(&log.operation_id) {
+                ("执行中".into(), INFO)
+            } else {
+                ("异常中断（可恢复）".into(), WARN)
+            }
+        }
         "" => {
             if log.state == RollbackState::Partial {
                 ("部分完成".into(), WARN)

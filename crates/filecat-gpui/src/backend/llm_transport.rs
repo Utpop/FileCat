@@ -8,6 +8,26 @@ use namecat_core::http::{Response, Transport};
 
 pub struct UreqTransport;
 
+/// 按超时秒数复用 Agent（内部持连接池/配置），避免每个 LLM 批次块都重新建立
+/// TLS 与连接。超时不同仍保持各自全局时限语义。
+fn agent_for(timeout: u64) -> ureq::Agent {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static AGENTS: OnceLock<Mutex<HashMap<u64, ureq::Agent>>> = OnceLock::new();
+    let seconds = timeout.max(1);
+    let cache = AGENTS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
+    map.entry(seconds)
+        .or_insert_with(|| {
+            let config = ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(seconds)))
+                .http_status_as_error(false)
+                .build();
+            ureq::Agent::new_with_config(config)
+        })
+        .clone()
+}
+
 /// 协作取消包装：已发出的 ureq 请求无法中断，但取消后不会再发起新的 HTTP 请求。
 /// 供应商测连在模型列表失败后会尝试最小对话兜底；用此包装可阻止取消后的兜底请求。
 pub struct CancellableTransport<T> {
@@ -44,11 +64,7 @@ impl Transport for UreqTransport {
         headers: &[(String, String)],
         timeout: u64,
     ) -> Response {
-        let config = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(timeout.max(1))))
-            .http_status_as_error(false)
-            .build();
-        let agent = ureq::Agent::new_with_config(config);
+        let agent = agent_for(timeout);
         let result = if method.eq_ignore_ascii_case("GET") {
             let mut req = agent.get(url);
             for (k, v) in headers {
@@ -61,7 +77,7 @@ impl Transport for UreqTransport {
                 req = req.header(k, v);
             }
             match payload {
-                Some(data) => req.send(data.to_vec()),
+                Some(data) => req.send(data),
                 None => req.send_empty(),
             }
         };

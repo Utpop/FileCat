@@ -659,10 +659,7 @@ pub fn describe(rule: &Rule) -> String {
                 raw(&rule.a).as_str(),
                 "remove" | "del" | "delete" | "去掉" | "删除"
             );
-            let side_after = !matches!(
-                raw(&rule.c).as_str(),
-                "before" | "left" | "之前" | "前"
-            );
+            let side_after = !matches!(raw(&rule.c).as_str(), "before" | "left" | "之前" | "前");
             let keep_right = side_after != remove;
             let with_sep = rule.keep_sep || raw(&rule.c) == "1";
             let action = match (keep_right, with_sep) {
@@ -737,14 +734,22 @@ pub fn describe(rule: &Rule) -> String {
             };
         }
         "slug" => {
-            let sep = if rule.a.is_empty() { "_" } else { rule.a.as_str() };
+            let sep = if rule.a.is_empty() {
+                "_"
+            } else {
+                rule.a.as_str()
+            };
             return format!("{name}（只留英文字母和数字，用「{sep}」连接）{scope}");
         }
         "translit" => {
             return format!("{name}（转成拉丁字母，中文保持不变）{scope}");
         }
         "filename_clean" => {
-            let repl = if rule.b.is_empty() { "_" } else { rule.b.as_str() };
+            let repl = if rule.b.is_empty() {
+                "_"
+            } else {
+                rule.b.as_str()
+            };
             return format!("{name}（不允许的字符换成「{repl}」，去掉结尾空格和点）{scope}");
         }
         "move" => {
@@ -754,7 +759,11 @@ pub fn describe(rule: &Rule) -> String {
             );
         }
         "pad_numbers" => {
-            let fill = if rule.b.is_empty() { "0" } else { rule.b.as_str() };
+            let fill = if rule.b.is_empty() {
+                "0"
+            } else {
+                rule.b.as_str()
+            };
             return format!(
                 "{name}（每段连续数字补到 {} 位，不够时前面补「{fill}」）{scope}",
                 rule.a
@@ -1159,23 +1168,30 @@ pub fn clean_filename(text: &str, repl: &str) -> String {
     if is_reserved_name(&head) {
         out = format!("_{out}");
     }
-    out.chars().take(MAX_NAME_LEN as usize).collect()
+    // Windows 的 255 上限按 UTF-16 码元计；截断不能拆开代理对，截断后若落在
+    // 空格/点上还要再次去掉尾随字符，否则清理结果本身仍不是合法文件名。
+    let mut out = txt::truncate_utf16(&out, MAX_NAME_LEN as usize);
+    let trimmed_len = out.trim_end_matches([' ', '.']).len();
+    out.truncate(trimmed_len);
+    out
 }
 
 /// 移动字符位置（按码点）。
 pub fn move_chars(text: &str, start: i64, count: i64, dest: i64) -> String {
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len() as i64;
-    if start < 1 || count < 1 || start - 1 >= len {
+    if start < 1 || count < 1 || start > len {
         return text.to_string();
     }
     let from = (start - 1) as usize;
-    let to = ((start - 1 + count) as usize).min(chars.len());
+    // start/count 来自用户输入；极大 count 等价于取到末尾，用饱和加法避免
+    // Debug 溢出 panic、Release 回绕成负数。dest 同理，极小值按开头处理。
+    let to = (start.saturating_sub(1).saturating_add(count).max(0) as usize).min(chars.len());
     let chunk: String = chars[from..to].iter().collect();
     let mut rest: Vec<char> = Vec::with_capacity(chars.len());
     rest.extend_from_slice(&chars[..from]);
     rest.extend_from_slice(&chars[to..]);
-    let pos = (dest - 1).clamp(0, rest.len() as i64) as usize;
+    let pos = dest.saturating_sub(1).clamp(0, rest.len() as i64) as usize;
     let mut out: String = rest[..pos].iter().collect();
     out.push_str(&chunk);
     out.push_str(&rest[pos..].iter().collect::<String>());
@@ -1704,10 +1720,7 @@ pub fn transform(
             let with_sep = rule.keep_sep || c == "1";
             let cut_before = if with_sep { idx + sep_len } else { idx };
             let cut_after = if with_sep { idx } else { idx + sep_len };
-            let take_left = matches!(
-                (keep_side, side),
-                ("keep", "before") | ("remove", "after")
-            );
+            let take_left = matches!((keep_side, side), ("keep", "before") | ("remove", "after"));
             let out = if take_left {
                 chars_take(text, cut_before as i64)
             } else {
@@ -2359,8 +2372,14 @@ mod cut_literal_tests {
             run("cut", NAME, "keep", ".The", "after"),
             ".Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
         );
-        assert_eq!(run("cut", NAME, "keep", ".The", "before"), "Twin.Peaks.S03E01");
-        assert_eq!(run("cut", NAME, "remove", ".The", "after"), "Twin.Peaks.S03E01");
+        assert_eq!(
+            run("cut", NAME, "keep", ".The", "before"),
+            "Twin.Peaks.S03E01"
+        );
+        assert_eq!(
+            run("cut", NAME, "remove", ".The", "after"),
+            "Twin.Peaks.S03E01"
+        );
         assert_eq!(
             run("cut", NAME, "remove", ".The", "before"),
             ".Return.Part.1.1080p.10bit.AMZN.WEBRip.x265.HEVC"
@@ -2412,7 +2431,10 @@ mod cut_literal_tests {
         // 找不到完整分隔符：原样返回。
         assert_eq!(run("cut", NAME, "keep", ".Missing.", "after"), NAME);
         // 正则元字符按字面处理。
-        assert_eq!(run("cut", "ab[x]cd[x]ef", "keep", "[x]", "after"), "cd[x]ef");
+        assert_eq!(
+            run("cut", "ab[x]cd[x]ef", "keep", "[x]", "after"),
+            "cd[x]ef"
+        );
         assert_eq!(run("cut", "ab[x]cd[x]ef", "keep", "[x]", "before"), "ab");
         let mut second = make_rule("cut", "keep", ".The", "after");
         second.occurrence = 2;
@@ -2464,16 +2486,28 @@ mod cut_literal_tests {
         // 旧的四种写法折叠成等价的两侧，预设/命令行行为不变。
         let keep_before = make_rule("cut", "keep", ".The", "before");
         let remove_after = make_rule("cut", "remove", ".The", "after");
-        assert_eq!((keep_before.a.as_str(), keep_before.c.as_str()), ("keep", "before"));
-        assert_eq!((remove_after.a.as_str(), remove_after.c.as_str()), ("keep", "before"));
+        assert_eq!(
+            (keep_before.a.as_str(), keep_before.c.as_str()),
+            ("keep", "before")
+        );
+        assert_eq!(
+            (remove_after.a.as_str(), remove_after.c.as_str()),
+            ("keep", "before")
+        );
         assert_eq!(
             apply_rule(&keep_before, NAME, 1, 1, None),
             apply_rule(&remove_after, NAME, 1, 1, None)
         );
         let keep_after = make_rule("cut", "keep", ".The", "after");
         let remove_before = make_rule("cut", "remove", ".The", "before");
-        assert_eq!((keep_after.a.as_str(), keep_after.c.as_str()), ("keep", "after"));
-        assert_eq!((remove_before.a.as_str(), remove_before.c.as_str()), ("keep", "after"));
+        assert_eq!(
+            (keep_after.a.as_str(), keep_after.c.as_str()),
+            ("keep", "after")
+        );
+        assert_eq!(
+            (remove_before.a.as_str(), remove_before.c.as_str()),
+            ("keep", "after")
+        );
         assert_eq!(
             apply_rule(&keep_after, NAME, 1, 1, None),
             apply_rule(&remove_before, NAME, 1, 1, None)
@@ -2481,7 +2515,10 @@ mod cut_literal_tests {
         // 旧 c="1" 表示保留分隔符，折叠时搬进 keep_sep。
         let legacy_sep = make_rule("cut", "keep", "-", "1");
         assert!(legacy_sep.keep_sep);
-        assert_eq!((legacy_sep.a.as_str(), legacy_sep.c.as_str()), ("keep", "after"));
+        assert_eq!(
+            (legacy_sep.a.as_str(), legacy_sep.c.as_str()),
+            ("keep", "after")
+        );
     }
 
     #[test]
@@ -2581,8 +2618,20 @@ mod plain_language_tests {
             assert_eq!(describe(&folded), "大小写（开头字母大写，其余变小写）");
         }
         assert_eq!(
-            transform(&make_rule("case", "sentence", "", ""), "hELLO wORLD", 1, 1, None),
-            transform(&make_rule("case", "capitalize", "", ""), "hELLO wORLD", 1, 1, None)
+            transform(
+                &make_rule("case", "sentence", "", ""),
+                "hELLO wORLD",
+                1,
+                1,
+                None
+            ),
+            transform(
+                &make_rule("case", "capitalize", "", ""),
+                "hELLO wORLD",
+                1,
+                1,
+                None
+            )
         );
     }
 
@@ -2664,5 +2713,30 @@ mod plain_language_tests {
             describe(&make_rule("renumber", "1", "4", "")),
             "音视频文件序列化（整个名字换成序号） 从 1 开始 数字补到 4 位"
         );
+    }
+
+    #[test]
+    fn extreme_move_parameters_do_not_overflow() {
+        assert_eq!(move_chars("abcdef", 2, i64::MAX, 1), "bcdefa");
+        assert_eq!(move_chars("abcdef", 2, 2, i64::MIN), "bcadef");
+        assert_eq!(move_chars("abcdef", i64::MAX, i64::MAX, i64::MIN), "abcdef");
+    }
+
+    #[test]
+    fn clean_filename_truncates_by_utf16_without_splitting_emoji() {
+        let cleaned = clean_filename(&"😀".repeat(128), "_");
+        assert_eq!(cleaned, "😀".repeat(127));
+        assert!(cleaned.encode_utf16().count() <= MAX_NAME_LEN as usize);
+        assert!(crate::names::name_problem(Some(&cleaned), false).is_empty());
+
+        let mixed = format!("{}😀", "a".repeat(254));
+        let cleaned_mixed = clean_filename(&mixed, "_");
+        assert_eq!(cleaned_mixed.encode_utf16().count(), 254);
+        assert_eq!(
+            cleaned_mixed,
+            "a".repeat(254),
+            "预算只剩 1 个码元时不能放入代理对"
+        );
+        assert_eq!(clean_filename("a".repeat(300).as_str(), "_").len(), 255);
     }
 }

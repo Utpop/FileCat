@@ -26,9 +26,9 @@ pub const SELECTOR_TEXT: &[(&str, &str)] = &[
 
 /// 正则替换里可用的命名占位（`expand_refs` 用）。
 pub const REF_KEYS: &[&str] = &[
-    "name", "stem", "fullname", "ext", "extdot", "n", "num", "index", "total", "dir",
-    "parent", "size", "size_kb", "size_h", "mtime", "ctime", "atime", "year", "month",
-    "day", "time", "now", "path", "filepath", "left", "right",
+    "name", "stem", "fullname", "ext", "extdot", "n", "num", "index", "total", "dir", "parent",
+    "size", "size_kb", "size_h", "mtime", "ctime", "atime", "year", "month", "day", "time", "now",
+    "path", "filepath", "left", "right",
 ];
 
 // --------------------------------------------------------------------------- //
@@ -114,7 +114,10 @@ pub fn parse_range(expr: &str, length: i64) -> (i64, i64) {
         let right = expr[pos + 1..].trim();
         let (l, r) = (parse_int(left), parse_int(right));
         // 空串沿用默认值；解析失败整对回退（对齐 Python 的 except ValueError）
-        match (left.is_empty() || l.is_some(), right.is_empty() || r.is_some()) {
+        match (
+            left.is_empty() || l.is_some(),
+            right.is_empty() || r.is_some(),
+        ) {
             (true, true) => {
                 lo = if left.is_empty() { 1 } else { l.unwrap() };
                 hi = if right.is_empty() { length } else { r.unwrap() };
@@ -137,7 +140,7 @@ pub fn parse_range(expr: &str, length: i64) -> (i64, i64) {
         hi = length;
     }
     if lo > hi {
-        std::mem::swap(&mut lo, &mut hi);       // '5-2' 手误：交换而不是空片段
+        std::mem::swap(&mut lo, &mut hi); // '5-2' 手误：交换而不是空片段
     }
     (lo, hi)
 }
@@ -227,22 +230,56 @@ pub fn split_half(text: &str) -> String {
 // --------------------------------------------------------------------------- //
 
 const CANON: &[(&str, &str)] = &[
-    ("n", "n"), ("num", "n"), ("counter", "n"), ("#", "n"), ("序号", "n"), ("编号", "n"),
-    ("index", "index"), ("idx", "index"), ("total", "total"), ("count", "total"),
-    ("name", "name"), ("filename", "name"), ("basename", "name"), ("stem", "name"),
-    ("原名", "name"), ("名字", "name"),
-    ("fullname", "fullname"), ("full_name", "fullname"), ("filenameext", "fullname"),
-    ("ext", "ext"), ("extension", "ext"), ("扩展名", "ext"),
+    ("n", "n"),
+    ("num", "n"),
+    ("counter", "n"),
+    ("#", "n"),
+    ("序号", "n"),
+    ("编号", "n"),
+    ("index", "index"),
+    ("idx", "index"),
+    ("total", "total"),
+    ("count", "total"),
+    ("name", "name"),
+    ("filename", "name"),
+    ("basename", "name"),
+    ("stem", "name"),
+    ("原名", "name"),
+    ("名字", "name"),
+    ("fullname", "fullname"),
+    ("full_name", "fullname"),
+    ("filenameext", "fullname"),
+    ("ext", "ext"),
+    ("extension", "ext"),
+    ("扩展名", "ext"),
     ("extdot", "extdot"),
-    ("dir", "dir"), ("folder", "dir"), ("parent", "parent"), ("parentdir", "parent"),
+    ("dir", "dir"),
+    ("folder", "dir"),
+    ("parent", "parent"),
+    ("parentdir", "parent"),
     ("所在文件夹", "parent"),
-    ("filepath", "filepath"), ("path", "path"), ("fullpath", "path"),
-    ("size", "size"), ("sizebytes", "size"), ("size_kb", "size_kb"), ("sizekb", "size_kb"),
-    ("size_h", "size_h"), ("sizeh", "size_h"),
-    ("mtime", "mtime"), ("modified", "mtime"), ("date_modified", "mtime"),
-    ("date", "now"), ("now", "now"),
-    ("ctime", "ctime"), ("created", "ctime"), ("atime", "atime"), ("accessed", "atime"),
-    ("time", "time"), ("year", "year"), ("month", "month"), ("day", "day"),
+    ("filepath", "filepath"),
+    ("path", "path"),
+    ("fullpath", "path"),
+    ("size", "size"),
+    ("sizebytes", "size"),
+    ("size_kb", "size_kb"),
+    ("sizekb", "size_kb"),
+    ("size_h", "size_h"),
+    ("sizeh", "size_h"),
+    ("mtime", "mtime"),
+    ("modified", "mtime"),
+    ("date_modified", "mtime"),
+    ("date", "now"),
+    ("now", "now"),
+    ("ctime", "ctime"),
+    ("created", "ctime"),
+    ("atime", "atime"),
+    ("accessed", "atime"),
+    ("time", "time"),
+    ("year", "year"),
+    ("month", "month"),
+    ("day", "day"),
     ("kind", "kind"),
 ];
 
@@ -278,7 +315,9 @@ pub fn expand_escape(text: &str) -> String {
     }
     let out = sub_braced_hex(text);
     let out = sub_two_hex(&out);
-    out.replace("\\n", "\n").replace("\\t", "\t").replace("\\r", "\r")
+    out.replace("\\n", "\n")
+        .replace("\\t", "\t")
+        .replace("\\r", "\r")
 }
 
 fn hex_to_char(hex: &str) -> Option<char> {
@@ -329,7 +368,9 @@ fn sub_two_hex(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < chars.len() {
-        if chars[i] == '\\' && i + 2 < chars.len() && chars[i + 1] == 'x'
+        if chars[i] == '\\'
+            && i + 2 < chars.len()
+            && chars[i + 1] == 'x'
             && chars[i + 2].is_ascii_hexdigit()
             && chars.get(i + 3).is_some_and(|c| c.is_ascii_hexdigit())
         {
@@ -476,15 +517,23 @@ fn render_dollar(text: &str, ctx: Option<&dyn VarSource>, num: i64, width: i64) 
                     let parts: Vec<&str> = args.split(',').map(|p| p.trim()).collect();
                     let start = parts.first().and_then(|p| parse_int(p)).unwrap_or(1);
                     let step = parts.get(1).and_then(|p| parse_int(p)).unwrap_or(1);
-                    let w = parts
-                        .get(2)
-                        .and_then(|p| parse_int(p))
-                        .unwrap_or(width);
-                    out.push_str(&num_text(start + (num - 1) * step, w));
+                    let w = parts.get(2).and_then(|p| parse_int(p)).unwrap_or(width);
+                    // 扩展语法的参数完全来自用户模板。以 i128 计算后夹到 i64：
+                    // 极大参数得到可预测的上/下界，而不是 Debug panic 或 Release
+                    // 回绕成反号。正常编号在范围内时与原结果逐位一致。
+                    let ordinal = i128::from(num) - 1;
+                    let value =
+                        i128::from(start).saturating_add(ordinal.saturating_mul(i128::from(step)));
+                    let value = value.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
+                    out.push_str(&num_text(value, w));
                 }
             }
             "date" | "datetime" => {
-                let style = if args.is_empty() { "yyyy-mm-dd".to_string() } else { args };
+                let style = if args.is_empty() {
+                    "yyyy-mm-dd".to_string()
+                } else {
+                    args
+                };
                 match ctx.and_then(|c| c.var(&format!("date:{style}"))) {
                     Some(v) => out.push_str(&v),
                     None => out.push_str(&style),
@@ -502,7 +551,9 @@ pub fn seeded_pick(seed: &str, alphabet: &[char], count: usize) -> String {
     let mut state = fnv1a(seed);
     let mut out = String::with_capacity(count);
     for _ in 0..count {
-        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let idx = ((state >> 33) as usize) % alphabet.len();
         out.push(alphabet[idx]);
     }
@@ -535,7 +586,11 @@ fn pseudo_random(text: &str, ctx: Option<&dyn VarSource>, num: i64) -> String {
                 let count = digits.parse::<i64>().unwrap_or(0).clamp(0, 64) as usize;
                 let token: String = chars[i..j + 2].iter().collect();
                 let seed = format!("{}|{}|{}", seed_key(ctx), num, token);
-                out.push_str(&seeded_pick(&seed, &['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], count));
+                out.push_str(&seeded_pick(
+                    &seed,
+                    &['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'],
+                    count,
+                ));
                 i = j + 2;
                 continue;
             }
@@ -551,7 +606,12 @@ fn seed_key(ctx: Option<&dyn VarSource>) -> String {
 }
 
 /// 渲染一个模板。不含任何变量时原样返回（对普通文本安全）。
-pub fn render(text: &str, ctx: Option<&dyn VarSource>, num: Option<i64>, width: Option<i64>) -> String {
+pub fn render(
+    text: &str,
+    ctx: Option<&dyn VarSource>,
+    num: Option<i64>,
+    width: Option<i64>,
+) -> String {
     // 优先级：显式传参 > ctx 里的计划值 > 默认 1 / 0
     let num = num.or_else(|| ctx.and_then(|c| c.num())).unwrap_or(1);
     let mut width = width.unwrap_or(0);
@@ -598,9 +658,13 @@ fn sub_hash_token(text: &str, ctx: Option<&dyn VarSource>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < n {
-        if chars[i] == '#' && i + 1 < n && (chars[i + 1].is_ascii_alphabetic() || chars[i + 1] == '_') {
+        if chars[i] == '#'
+            && i + 1 < n
+            && (chars[i + 1].is_ascii_alphabetic() || chars[i + 1] == '_')
+        {
             let mut j = i + 1;
-            while j < n && (chars[j].is_ascii_alphanumeric() || chars[j] == '_' || chars[j] == '.') {
+            while j < n && (chars[j].is_ascii_alphanumeric() || chars[j] == '_' || chars[j] == '.')
+            {
                 j += 1;
             }
             if j < n && chars[j] == '#' {
@@ -620,16 +684,27 @@ fn sub_hash_token(text: &str, ctx: Option<&dyn VarSource>) -> String {
 ///
 /// `allow_dot`：只有 `<file.name>` 这种允许点号，`%a.b%` 在 Python 的正则里
 /// 匹配不上（`[A-Za-z0-9_]*`），这里必须一致。
-fn sub_simple_var(text: &str, open: char, close: char, allow_dot: bool, ctx: Option<&dyn VarSource>) -> String {
+fn sub_simple_var(
+    text: &str,
+    open: char,
+    close: char,
+    allow_dot: bool,
+    ctx: Option<&dyn VarSource>,
+) -> String {
     let chars = to_chars(text);
     let n = chars.len();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < n {
-        if chars[i] == open && i + 1 < n && (chars[i + 1].is_ascii_alphabetic() || chars[i + 1] == '_') {
+        if chars[i] == open
+            && i + 1 < n
+            && (chars[i + 1].is_ascii_alphabetic() || chars[i + 1] == '_')
+        {
             let mut j = i + 1;
             while j < n
-                && (chars[j].is_ascii_alphanumeric() || chars[j] == '_' || (allow_dot && chars[j] == '.'))
+                && (chars[j].is_ascii_alphanumeric()
+                    || chars[j] == '_'
+                    || (allow_dot && chars[j] == '.'))
             {
                 j += 1;
             }
@@ -683,7 +758,12 @@ fn sub_brace(text: &str, ctx: Option<&dyn VarSource>, num: i64, width: i64) -> S
 }
 
 /// 单个 `{...}` 的取值；`None` = 原样保留（空、纯数字、格式不认）。
-fn brace_value(inner_raw: &str, ctx: Option<&dyn VarSource>, num: i64, width: i64) -> Option<String> {
+fn brace_value(
+    inner_raw: &str,
+    ctx: Option<&dyn VarSource>,
+    num: i64,
+    width: i64,
+) -> Option<String> {
     let inner = inner_raw.trim();
     if inner.is_empty() {
         return None;
@@ -706,10 +786,14 @@ fn brace_value(inner_raw: &str, ctx: Option<&dyn VarSource>, num: i64, width: i6
             }
         }
         let val = lookup(ctx, head);
-        return Some(if is_digits(&val) { apply_num_format(&val, spec) } else { val });
+        return Some(if is_digits(&val) {
+            apply_num_format(&val, spec)
+        } else {
+            val
+        });
     }
     if is_digits(inner) {
-        return None;            // {1} 由正则替换负责，这里原样保留
+        return None; // {1} 由正则替换负责，这里原样保留
     }
     if canon_key(inner) == "n" {
         return Some(num_text(num, width));
@@ -794,8 +878,8 @@ mod tests {
                 "fullname" => "报告.txt",
                 "ext" => "txt",
                 "extdot" => ".txt",
-                "now" => "2026-11-05",          // variables()["now"] = %Y-%m-%d
-                "date" => "20261105",           // variables()["date"] = %Y%m%d
+                "now" => "2026-11-05", // variables()["now"] = %Y-%m-%d
+                "date" => "20261105",  // variables()["date"] = %Y%m%d
                 "mtime" => "2026-11-05",
                 "date:yyyy" => "2026",
                 "date:yyyy-mm-dd" => "2026-11-05",
@@ -849,7 +933,10 @@ mod tests {
         assert_eq!(cut_span(name, "Return.Part.1", 1), Some((22, 13)));
 
         // 正则元字符在分隔符里只按字面匹配。
-        assert_eq!(cut_span("Show [1080p] E01 [WEB]", "[1080p]", 1), Some((5, 7)));
+        assert_eq!(
+            cut_span("Show [1080p] E01 [WEB]", "[1080p]", 1),
+            Some((5, 7))
+        );
         assert_eq!(cut_span("a.b", "a.b", 1), Some((0, 3)));
         assert_eq!(cut_span("axb", "a.b", 1), None);
 
@@ -884,9 +971,9 @@ mod tests {
         assert_eq!(parse_range("5-", 10), (5, 10));
         assert_eq!(parse_range("3", 10), (3, 3));
         assert_eq!(parse_range("", 10), (1, 10));
-        assert_eq!(parse_range("5-2", 10), (2, 5));      // 手误交换
+        assert_eq!(parse_range("5-2", 10), (2, 5)); // 手误交换
         assert_eq!(parse_range("x-y", 10), (1, 10));
-        assert_eq!(parse_range("1-99", 10), (1, 10));    // 上限夹紧
+        assert_eq!(parse_range("1-99", 10), (1, 10)); // 上限夹紧
     }
 
     #[test]
@@ -895,7 +982,7 @@ mod tests {
         assert_eq!(select(text, "after", "-", 1), "2026-10-19");
         assert_eq!(select(text, "before", "-", 1), "show");
         assert_eq!(select(text, "until", "-", 1), "show-");
-        assert_eq!(select(text, "from", "-", 2), "-10-19");   // from 含分隔符本身
+        assert_eq!(select(text, "from", "-", 2), "-10-19"); // from 含分隔符本身
         // until 的拼回公式曾抄错，这里钉死
         assert_eq!(splice(text, "until", "-", 1, "SHOW-"), "SHOW-2026-10-19");
         assert_eq!(splice(text, "after", "-", 1, "X"), "show-X");
@@ -911,8 +998,14 @@ mod tests {
         assert_eq!(select(text, "from", "--", 2), "--10--19");
         // 分隔符两码点：after/until 不能只吞一个字符，from/before 的拼接位置也不能错。
         assert_eq!(splice(text, "after", "--", 1, "X"), "show--X");
-        assert_eq!(splice(text, "before", "--", 1, "SHOW"), "SHOW--2026--10--19");
-        assert_eq!(splice(text, "until", "--", 1, "SHOW--"), "SHOW--2026--10--19");
+        assert_eq!(
+            splice(text, "before", "--", 1, "SHOW"),
+            "SHOW--2026--10--19"
+        );
+        assert_eq!(
+            splice(text, "until", "--", 1, "SHOW--"),
+            "SHOW--2026--10--19"
+        );
         assert_eq!(splice(text, "from", "--", 2, "MID--"), "show--2026MID--");
         // 多字节分隔符同样按完整文字保留/定位。
         let chinese = "第三季【高清】第01集";
@@ -941,7 +1034,7 @@ mod tests {
         assert_eq!(num_text(7, 0), "7");
         assert_eq!(num_text(-5, 4), "-005");
         assert_eq!(num_text(12345, 2), "12345");
-        assert_eq!(num_text(1, 200), "0".repeat(63) + "1");  // 上限 64 位（含数字本身）
+        assert_eq!(num_text(1, 200), "0".repeat(63) + "1"); // 上限 64 位（含数字本身）
     }
 
     #[test]
@@ -965,11 +1058,14 @@ mod tests {
     #[test]
     fn renders_braces() {
         let ctx = FakeCtx;
-        assert_eq!(render("{n}-{name}{extdot}", Some(&ctx), None, None), "007-报告.txt");
+        assert_eq!(
+            render("{n}-{name}{extdot}", Some(&ctx), None, None),
+            "007-报告.txt"
+        );
         assert_eq!(render("{n:2}", Some(&ctx), None, None), "07");
         assert_eq!(render("{date}", Some(&ctx), None, None), "2026-11-05");
-        assert_eq!(render("{未知}", Some(&ctx), None, None), "");   // 未知变量渲染成空串
-        assert_eq!(render("{1}", Some(&ctx), None, None), "{1}");   // 留给正则替换
+        assert_eq!(render("{未知}", Some(&ctx), None, None), ""); // 未知变量渲染成空串
+        assert_eq!(render("{1}", Some(&ctx), None, None), "{1}"); // 留给正则替换
         assert_eq!(render("{}", Some(&ctx), None, None), "{}");
         assert_eq!(render("普通文本", None, None, None), "普通文本");
     }
@@ -982,7 +1078,10 @@ mod tests {
     fn date_placeholder_quirks_are_preserved() {
         let ctx = FakeCtx;
         assert_eq!(render("{date:yyyy}", Some(&ctx), None, None), "2026-11-05");
-        assert_eq!(render("{mtime:yyyy-mm-dd}", Some(&ctx), None, None), "2026-11-05");
+        assert_eq!(
+            render("{mtime:yyyy-mm-dd}", Some(&ctx), None, None),
+            "2026-11-05"
+        );
     }
 
     #[test]
@@ -1007,9 +1106,43 @@ mod tests {
     fn renders_dollar_counter() {
         let ctx = FakeCtx;
         assert_eq!(render("$Counter", Some(&ctx), Some(4), Some(2)), "04");
-        assert_eq!(render("$Counter(10,5,3)", Some(&ctx), Some(2), Some(0)), "015");
+        assert_eq!(
+            render("$Counter(10,5,3)", Some(&ctx), Some(2), Some(0)),
+            "015"
+        );
         assert_eq!(render("$Date(yyyy)", Some(&ctx), None, None), "2026");
         assert_eq!(render("$FilePath(x)", Some(&ctx), None, None), "C:/tmp");
+    }
+
+    #[test]
+    fn extreme_dollar_counter_arguments_saturate_without_panicking() {
+        assert_eq!(
+            render(
+                "$Counter(9223372036854775807,1,1)",
+                Some(&FakeCtx),
+                Some(3),
+                Some(0)
+            ),
+            "9223372036854775807"
+        );
+        assert_eq!(
+            render(
+                "$Counter(-9223372036854775808,-1,1)",
+                Some(&FakeCtx),
+                Some(3),
+                Some(0)
+            ),
+            "-9223372036854775808"
+        );
+        assert_eq!(
+            render(
+                "$Counter(1,9223372036854775807,1)",
+                Some(&FakeCtx),
+                Some(9223372036854775807),
+                Some(0)
+            ),
+            "9223372036854775807"
+        );
     }
 
     #[test]
@@ -1039,7 +1172,10 @@ mod tests {
         assert_eq!(out, "左-右-报告");
         // 注意：REF_KEYS 里本来就有 left/right，所以它们先被当普通变量查表（得到空串），
         // 后面那两个专门处理 {left}/{right} 的分支是死代码。这是现有行为，照抄。
-        assert_eq!(expand_refs("{n}{left}{right}", Some(&G), Some(&ctx), 3, 2, "L", "R"), "03");
+        assert_eq!(
+            expand_refs("{n}{left}{right}", Some(&G), Some(&ctx), 3, 2, "L", "R"),
+            "03"
+        );
         // 特殊语法整体不处理
         assert_eq!(expand_refs("{@x}", Some(&G), None, 1, 0, "", ""), "{@x}");
     }

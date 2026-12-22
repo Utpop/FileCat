@@ -115,7 +115,13 @@ impl HistoryPage {
     }
 
     pub fn reload(&mut self) {
-        self.rows = load_rows(&self.root);
+        let rows = load_rows(&self.root);
+        self.apply_rows(rows);
+    }
+
+    /// 应用后台读出的日志行；仅对用户已展开的极少数行补读明细。
+    pub fn apply_rows(&mut self, rows: Vec<HistoryRow>) {
+        self.rows = rows;
         // 刷新/撤销后保留仍存在的展开行，但明细必须从最新日志重新读取，避免显示旧状态。
         self.expanded
             .retain(|path| self.rows.iter().any(|row| &row.path == path));
@@ -463,9 +469,7 @@ impl HistoryPage {
         )
         .on_click(cx.listener(
             |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                this.history.reload();
-                let msg = this.history.message.clone();
-                this.status = msg.into();
+                this.reload_history(cx);
                 cx.notify();
             },
         ));
@@ -512,9 +516,7 @@ impl HistoryPage {
             button("hist-all", "全部目录", ButtonKind::Mid, None, false).on_click(cx.listener(
                 |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                     this.history.root.clear();
-                    this.history.reload();
-                    let msg = this.history.message.clone();
-                    this.status = msg.into();
+                    this.reload_history(cx);
                     cx.notify();
                 },
             ));
@@ -523,9 +525,7 @@ impl HistoryPage {
                 |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                     if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                         this.history.root = dir.to_string_lossy().into_owned();
-                        this.history.reload();
-                        let msg = this.history.message.clone();
-                        this.status = msg.into();
+                        this.reload_history(cx);
                         cx.notify();
                     }
                 },
@@ -539,9 +539,7 @@ impl HistoryPage {
                         this.status = "工作台还没有选择目录".into();
                     } else {
                         this.history.root = root;
-                        this.history.reload();
-                        let msg = this.history.message.clone();
-                        this.status = msg.into();
+                        this.reload_history(cx);
                     }
                     cx.notify();
                 },

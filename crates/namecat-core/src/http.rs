@@ -88,7 +88,11 @@ fn error_detail(body: &str) -> String {
         }
         if detail.is_empty() {
             // Python: `body[:180].replace("\n", " ")` —— 按**字符**截，只压换行
-            detail = body.chars().take(180).collect::<String>().replace('\n', " ");
+            detail = body
+                .chars()
+                .take(180)
+                .collect::<String>()
+                .replace('\n', " ");
         }
     }
     detail
@@ -133,12 +137,18 @@ mod tests {
     fn reason_falls_back_to_body_prefix() {
         let text = "x".repeat(300);
         let got = http_reason(500, &text);
-        assert_eq!(got, format!("服务端内部错误（HTTP 500）：{}", "x".repeat(180)));
+        assert_eq!(
+            got,
+            format!("服务端内部错误（HTTP 500）：{}", "x".repeat(180))
+        );
     }
 
     #[test]
     fn reason_without_body_has_no_colon() {
-        assert_eq!(http_reason(404, ""), "地址不对（404）：检查基础 URL 与模型名（HTTP 404）");
+        assert_eq!(
+            http_reason(404, ""),
+            "地址不对（404）：检查基础 URL 与模型名（HTTP 404）"
+        );
         assert_eq!(http_reason(599, ""), "请求失败（HTTP 599）");
     }
 }

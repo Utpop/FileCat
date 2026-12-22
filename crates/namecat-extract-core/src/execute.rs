@@ -9,7 +9,9 @@
 //!   绝不标成功；
 //! - 单文件失败不中断整批；每 25 项写一个日志检查点，进程异常退出也能恢复。
 
-use crate::fs::{file_exists, is_dir_empty, move_no_replace, mtime_of, remove_empty_dir, replace_with_backup};
+use crate::fs::{
+    file_exists, is_dir_empty, move_no_replace, mtime_of, remove_empty_dir, replace_with_backup,
+};
 use crate::model::{
     CleanedDir, Error, ExecResult, ExtractOptions, ExtractPlan, FileStatus, PlanItem, Progress,
     RollbackEntry, RollbackLog, StopFlag,
@@ -62,7 +64,8 @@ impl<'a> ThrottledProgress<'a> {
 
 /// 全局停止注册表：绑定层用 task_id 提交/停止任务。
 /// Rust 侧持有 `Arc<StopFlag>`，Python 侧只存字符串 id，避免跨线程持有 GIL 对象。
-static STOPS: std::sync::OnceLock<Mutex<HashMap<String, Arc<StopFlag>>>> = std::sync::OnceLock::new();
+static STOPS: std::sync::OnceLock<Mutex<HashMap<String, Arc<StopFlag>>>> =
+    std::sync::OnceLock::new();
 
 fn stops() -> &'static Mutex<HashMap<String, Arc<StopFlag>>> {
     STOPS.get_or_init(|| Mutex::new(HashMap::new()))
@@ -110,7 +113,9 @@ pub fn execute(
     // 危险确认只在「真正写盘」时要求；模拟运行零写入，覆盖预览也不该被拦。
     if !dry_run {
         if crate::plan::plan_looks_executed(plan) {
-            return Err(Error::Invalid("这批文件似乎已经搬运过，请重新扫描预览后再执行"));
+            return Err(Error::Invalid(
+                "这批文件似乎已经搬运过，请重新扫描预览后再执行",
+            ));
         }
         if opts.conflict.is_dangerous() && !opts.overwrite_confirmed {
             return Err(Error::Invalid("覆盖属于危险操作，必须先由用户确认"));
@@ -189,23 +194,32 @@ fn real_execute(
     // 空计划 / 全是 Skip 的计划若仍生成一份 Active 空日志，会挡在真正的
     // 撤销记录前面（undo_latest 找到它、0 条目、标 Undone），让「撤销上次」
     // 永远够不着真实数据。这类执行本就零写入，直接返回干净结果。
-    let actionable = plan.items.iter().any(|it| {
-        !matches!(it.status, FileStatus::Skip | FileStatus::Error)
-    });
-    let may_clean = opts.clean_empty_dirs
-        && plan.empty_dir_candidates.iter().any(|d| d != &plan.root);
-    if !actionable && !may_clean {
+    let actionable = plan
+        .items
+        .iter()
+        .any(|it| !matches!(it.status, FileStatus::Skip | FileStatus::Error));
+    // 清理只能发生在本次确实搬走文件之后；既有空目录即使开启开关也不动。
+    if !actionable {
         let mut result = ExecResult {
             started: plan.items.len(),
             ..Default::default()
         };
         result.items = plan.items.clone();
+        result.skipped = result
+            .items
+            .iter()
+            .filter(|it| matches!(it.status, FileStatus::Skip | FileStatus::Error))
+            .count();
+        result.completed = result.items.len();
         throttle.emit(0, "没有需要搬运的文件，未写入任何日志", true);
         return Ok(result);
     }
 
     // ---- 前置：日志目录与初始日志必须先写成功 ----
     let (log_dir, op_id, log_path) = rollback::prepare_log(opts)?;
+    // 活跃标记只在当前进程真实执行期间存在；历史页据此区分「正在执行」和
+    // 上次崩溃遗留的 running 日志。
+    let _active = rollback::activate(&op_id);
     // 整个执行期只打开一次检查点文件句柄
     let mut pending = rollback::PendingWriter::open(&log_path)?;
     let mut log = RollbackLog {
@@ -260,10 +274,14 @@ fn real_execute(
                 // 检查点写失败时 append 提前返回，entry 没进内存日志；这里补推一次，
                 // 保证 finalize 至少能把它写进正式日志，文件仍可撤销。
                 let cp_entry = entry.clone();
-                if let Err(e) = rollback::checkpoint(
-                    &mut pending, &mut log, entry, &cleaned, &errors,
-                ) {
-                    if !log.entries.iter().any(|x| x.source == cp_entry.source && x.target == cp_entry.target) {
+                if let Err(e) =
+                    rollback::checkpoint(&mut pending, &mut log, entry, &cleaned, &errors)
+                {
+                    if !log
+                        .entries
+                        .iter()
+                        .any(|x| x.source == cp_entry.source && x.target == cp_entry.target)
+                    {
                         log.entries.push(cp_entry);
                     }
                     errors.push(format!(
@@ -302,12 +320,40 @@ fn real_execute(
         errors.push("任务被用户停止；已完成项保留真实记录，未处理项未标记为成功".into());
     }
 
-    // ---- 空目录清理：最深优先、删前重新验证、不删根、不跟随重解析点 ----
-    if opts.clean_empty_dirs {
-        for dir in &plan.empty_dir_candidates {
-            if dir == &plan.root {
-                continue; // 绝不删目标根目录
+    // ---- 空目录清理：只清理本次成功搬走文件的祖先目录 ----
+    // 旧实现遍历扫描时见到的所有目录，于是预先存在、与本批搬移无关的空目录
+    // 也被删除。这里从真实成功条目出发，求其原位置的祖先，再与扫描时确认
+    // 属于本次范围的普通目录取交集；最深优先、删前重新验证、不删根、不跟随
+    // 重解析点。停止/日志检查点失败后不再继续清理，已完成文件仍保留。
+    if opts.clean_empty_dirs && !log.entries.is_empty() && !stop.is_stopped() {
+        let scanned_dirs: std::collections::HashSet<&Path> = plan
+            .empty_dir_candidates
+            .iter()
+            .map(PathBuf::as_path)
+            .filter(|d| *d != plan.root.as_path())
+            .collect();
+        let mut vacated: Vec<PathBuf> = Vec::new();
+        for entry in &log.entries {
+            let mut current = entry.source.parent();
+            while let Some(dir) = current {
+                if scanned_dirs.contains(dir) {
+                    vacated.push(dir.to_path_buf());
+                }
+                if dir == plan.root.as_path() || !crate::fs::is_within(dir, &plan.root) {
+                    break;
+                }
+                current = dir.parent();
             }
+        }
+        // 同一祖先会由多个成功条目重复收集；按组件深度降序后先去重。
+        vacated.sort_by(|a, b| {
+            b.components()
+                .count()
+                .cmp(&a.components().count())
+                .then_with(|| a.cmp(b))
+        });
+        vacated.dedup();
+        for dir in &vacated {
             if stop.is_stopped() {
                 break;
             }
@@ -321,10 +367,10 @@ fn real_execute(
                             relative: relative_text(dir, &plan.root),
                         });
                     }
-                    Err(e) => errors.push(format!("清理目录失败（保留）：{:?} {e}", dir)),
+                    Err(e) => errors.push(format!("清理目录失败（保留）：{dir:?} {e}")),
                 },
                 Ok(false) => { /* 非空或被排除：静默跳过，不算失败 */ }
-                Err(e) => errors.push(format!("检查目录失败（保留）：{:?} {e}", dir)),
+                Err(e) => errors.push(format!("检查目录失败（保留）：{dir:?} {e}")),
             }
         }
     }
@@ -337,7 +383,9 @@ fn real_execute(
     // 否则日志的 errors 字段会被空数组覆盖，崩溃恢复丢失上下文。
     result.errors = errors;
     if let Err(e) = rollback::finalize_log(&log_path, &mut log, &result, &cleaned) {
-        result.errors.push(format!("最终撤销日志写入失败：{e}（文件与备份仍保留）"));
+        result
+            .errors
+            .push(format!("最终撤销日志写入失败：{e}（文件与备份仍保留）"));
     }
     result.items = items;
     throttle.emit(result.completed, "执行结束", true);
@@ -372,7 +420,10 @@ fn execute_one(
                 // 带磁盘探测：扫描后外部新建的 a (2).ext、以及本批次刚搬过去的
                 // 同名目标都要跳过，直到找到真正空闲的名字，而不是只试一次就报错。
                 let ((new_name, new_path), _) = crate::plan::unique_name_checked(
-                    &it.target_dir, &it.name, &occupied, 2,
+                    &it.target_dir,
+                    &it.name,
+                    &occupied,
+                    2,
                     &|p| file_exists(p),
                 );
                 it.target = new_path;
@@ -405,10 +456,18 @@ fn execute_one(
                 let backup_abs = log_dir.join(&rel);
                 if let Err(restore) = crate::fs::restore_from_backup(&backup_abs, &it.target) {
                     return Err(Error::io(format!(
-                        "覆盖移动失败且备份恢复失败（原目标备份在 {backup_abs:?}）：{e} / {restore}"
+                        "覆盖移动失败且备份恢复失败（原目标备份仍在 {backup_abs:?}，源文件保留在 {:?}，请按此路径人工恢复）：{e} / {restore}",
+                        it.source
                     )));
                 }
-                return Err(Error::io(format!("覆盖移动失败，原目标已从备份恢复：{e}")));
+                // 原目标已经从副本恢复，失败操作不再需要保留这份额外拷贝。
+                // 即使清理失败也不能影响主结果，错误里保留其位置以便排查。
+                return Err(Error::io(match std::fs::remove_file(&backup_abs) {
+                    Ok(()) => format!("覆盖移动失败，原目标已从备份恢复：{e}"),
+                    Err(cleanup) => format!(
+                        "覆盖移动失败，原目标已从备份恢复，但多余临时备份清理失败（{backup_abs:?}）：{e} / {cleanup}"
+                    ),
+                }));
             }
         }
     }
@@ -416,19 +475,24 @@ fn execute_one(
         move_no_replace(&it.source, &it.target)?;
     }
 
-    if !file_exists(&it.target) {
-        // 移动报成功但目标不在：异常状态，记为失败（源可能已被移动到别处）
-        it.status = FileStatus::Error;
-        it.message = "移动后目标文件不可见，需检查备份与日志".into();
-        return Err(Error::io("移动后目标文件不可见"));
-    }
+    let target_visible = file_exists(&it.target);
     let target_mtime = mtime_of(&it.target);
     it.backup = backup_rel.clone();
     it.status = FileStatus::Done;
-    it.message = if it.overwritten {
-        format!("已覆盖（原目标已备份：{}）", backup_rel.as_ref().unwrap().display())
+    it.message = if !target_visible {
+        // 移动已经成功返回，文件系统条目却被外部/索引器暂时隐藏：此时源已
+        // 搬走，必须照常返回可撤销条目并写检查点，不能当失败丢弃日志。
+        "移动已成功，但随后暂时看不到目标；已记录撤销项，请稍后检查目标与备份".into()
+    } else if it.overwritten {
+        format!(
+            "已覆盖（原目标已备份：{}）",
+            backup_rel.as_ref().unwrap().display()
+        )
     } else if it.renamed {
-        format!("已完成（自动改名：{}）", it.target.file_name().unwrap_or_default().to_string_lossy())
+        format!(
+            "已完成（自动改名：{}）",
+            it.target.file_name().unwrap_or_default().to_string_lossy()
+        )
     } else {
         "已完成".into()
     };

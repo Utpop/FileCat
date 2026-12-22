@@ -79,7 +79,10 @@ mod tests {
 
     #[test]
     fn rule_errors_are_value_errors() {
-        assert_eq!(Error::InvalidRule("未知规则：x".into()).kind(), ErrorKind::Value);
+        assert_eq!(
+            Error::InvalidRule("未知规则：x".into()).kind(),
+            ErrorKind::Value
+        );
         assert_eq!(Error::Internal("boom".into()).kind(), ErrorKind::Internal);
     }
 }

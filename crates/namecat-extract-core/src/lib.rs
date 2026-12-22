@@ -24,8 +24,8 @@ pub mod rollback;
 pub mod scan;
 
 pub use model::{
-    CleanedDir, ConflictPolicy, Error, ExecResult, ExtractKind, ExtractMode, ExtractOptions, ExtractPlan,
-    FileStatus, NoProgress, PlanItem, PlanStats, Progress, Result, RollbackEntry, RollbackLog,
-    RollbackState, ScannedFile, StopFlag, UndoResult, BACKUP_SUBDIR, INTERNAL_DIR_NAME,
-    ROLLBACK_DIR_NAME, SCHEMA,
+    BACKUP_SUBDIR, CleanedDir, ConflictPolicy, Error, ExecResult, ExtractKind, ExtractMode,
+    ExtractOptions, ExtractPlan, FileStatus, INTERNAL_DIR_NAME, NoProgress, PlanItem, PlanStats,
+    Progress, ROLLBACK_DIR_NAME, Result, RollbackEntry, RollbackLog, RollbackState, SCHEMA,
+    ScannedFile, StopFlag, UndoResult,
 };

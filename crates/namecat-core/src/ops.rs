@@ -4,7 +4,11 @@ use crate::pathops;
 
 /// 取共同的父目录当日志根。跨盘（commonpath 无解）时退到首项。
 pub fn common_base(dirs: &[String]) -> String {
-    let alive: Vec<&str> = dirs.iter().map(|s| s.as_str()).filter(|d| !d.is_empty()).collect();
+    let alive: Vec<&str> = dirs
+        .iter()
+        .map(|s| s.as_str())
+        .filter(|d| !d.is_empty())
+        .collect();
     if alive.is_empty() {
         return std::env::current_dir()
             .map(|p| p.to_string_lossy().into_owned())
@@ -49,7 +53,10 @@ mod tests {
 
     #[test]
     fn csv_uses_bom_and_crlf() {
-        let text = csv_text(&[vec!["序号".into(), "原名".into()], vec!["1".into(), "a,b".into()]]);
+        let text = csv_text(&[
+            vec!["序号".into(), "原名".into()],
+            vec!["1".into(), "a,b".into()],
+        ]);
         assert!(text.starts_with('\u{feff}'));
         assert!(text.ends_with("\r\n"));
         assert!(text.contains("1,\"a,b\""));

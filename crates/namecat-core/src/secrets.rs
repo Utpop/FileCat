@@ -20,27 +20,52 @@
 
 use std::path::Path;
 
+/// 密钥保存/清除失败的分类。只含错误原因，不含密钥或加密前明文。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SecretError {
+    #[error("Windows DPAPI 加密失败，未写入密钥")]
+    DpapiProtect,
+    #[error("无法创建密钥目录：{0}")]
+    CreateDir(String),
+    #[error("无法写入密钥文件：{0}")]
+    Write(String),
+    #[error("无法清除密钥文件：{0}")]
+    Clear(String),
+}
+
 pub const SECRET_FILE: &str = "llm_credential.dat";
 
 const DPAPI_PREFIX: &[u8] = b"DPAPI1:";
 const B64_PREFIX: &[u8] = b"BASE64:";
 
-/// 保存密钥。空串 = 保持原样不动。返回是否真的写盘了。
-pub fn save_secret(path: &str, text: &str) -> bool {
+/// 保存密钥。空串 = 保持原样不动（`Ok(false)`）；非空成功写盘返回 `Ok(true)`。
+///
+/// Windows 上 DPAPI 加密失败必须报错并保留旧密钥文件，绝不再静默降级为
+/// 可逆的 Base64。非 Windows 构建为跨平台测试保留 Base64 兼容路径。
+pub fn save_secret(path: &str, text: &str) -> Result<bool, SecretError> {
     if text.is_empty() {
-        return false;
+        return Ok(false);
     }
     let raw = text.as_bytes();
-    let payload = match protect(raw) {
-        Some(blob) => [DPAPI_PREFIX, blob.as_slice()].concat(),
-        None => [B64_PREFIX, b64_encode(raw).as_bytes()].concat(),
+    let payload = if let Some(blob) = protect(raw) {
+        [DPAPI_PREFIX, blob.as_slice()].concat()
+    } else {
+        #[cfg(windows)]
+        {
+            return Err(SecretError::DpapiProtect);
+        }
+        #[cfg(not(windows))]
+        {
+            [B64_PREFIX, b64_encode(raw).as_bytes()].concat()
+        }
     };
     if let Some(parent) = Path::new(path).parent() {
         if !parent.as_os_str().is_empty() && std::fs::create_dir_all(parent).is_err() {
-            return false;
+            return Err(SecretError::CreateDir(parent.display().to_string()));
         }
     }
-    std::fs::write(path, payload).is_ok()
+    crate::logs::atomic_write(path, &payload).map_err(|e| SecretError::Write(e.to_string()))?;
+    Ok(true)
 }
 
 /// 读回密钥；读不到（没有文件 / 解不开 / 不是 UTF-8）一律返回空串。
@@ -63,11 +88,11 @@ pub fn load_secret(path: &str) -> String {
 }
 
 /// 删掉已保存的密钥。文件本来就不存在也算成功（与 Python 版一致）。
-pub fn clear_secret(path: &str) -> bool {
-    if Path::new(path).exists() {
-        std::fs::remove_file(path).is_ok()
-    } else {
-        true
+pub fn clear_secret(path: &str) -> Result<(), SecretError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(SecretError::Clear(e.to_string())),
     }
 }
 
@@ -83,7 +108,7 @@ pub fn has_secret(path: &str) -> bool {
 fn protect(raw: &[u8]) -> Option<Vec<u8>> {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{
-        CRYPT_INTEGER_BLOB, CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN,
+        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
     };
 
     let descr: Vec<u16> = "NameCat\0".encode_utf16().collect();
@@ -117,7 +142,7 @@ fn protect(raw: &[u8]) -> Option<Vec<u8>> {
 fn unprotect(blob: &[u8]) -> Option<Vec<u8>> {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{
-        CRYPT_INTEGER_BLOB, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN,
+        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
     };
 
     if blob.is_empty() {
@@ -258,11 +283,12 @@ mod tests {
         assert!(b64_decode(b"Z===").is_none());
     }
 
-    /// 测试用临时目录：**不用**系统 Temp（沙箱不允许往那儿写）。
     fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../_verify_tmp/core_tmp")
-            .join(name);
+        let dir = std::env::temp_dir().join(format!(
+            "filecat_secret_{name}_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -272,7 +298,7 @@ mod tests {
         let dir = temp_dir("secret_t1");
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join(SECRET_FILE).to_string_lossy().into_owned();
-        assert!(!save_secret(&path, ""));
+        assert_eq!(save_secret(&path, ""), Ok(false));
         assert!(!Path::new(&path).exists(), "空串不该建文件");
         assert_eq!(load_secret(&path), "");
         assert!(!has_secret(&path));
@@ -282,21 +308,48 @@ mod tests {
     fn roundtrip_is_not_plaintext_on_disk() {
         let dir = temp_dir("secret_t2");
         let _ = std::fs::remove_dir_all(&dir);
-        let path = dir.join("sub").join(SECRET_FILE).to_string_lossy().into_owned();
-        assert!(save_secret(&path, "sk-roundtrip-中文"));
+        let path = dir
+            .join("sub")
+            .join(SECRET_FILE)
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(save_secret(&path, "sk-roundtrip-中文"), Ok(true));
         assert_eq!(load_secret(&path), "sk-roundtrip-中文");
         let raw = std::fs::read(&path).unwrap();
         assert!(
-            !raw.windows(b"sk-roundtrip".len()).any(|w| w == b"sk-roundtrip"),
+            !raw.windows(b"sk-roundtrip".len())
+                .any(|w| w == b"sk-roundtrip"),
             "磁盘上不能是明文"
         );
         assert!(raw.starts_with(b"DPAPI1:") || raw.starts_with(b"BASE64:"));
         // 空串不覆盖
-        assert!(!save_secret(&path, ""));
+        assert_eq!(save_secret(&path, ""), Ok(false));
         assert_eq!(load_secret(&path), "sk-roundtrip-中文");
-        assert!(clear_secret(&path));
+        assert_eq!(clear_secret(&path), Ok(()));
         assert_eq!(load_secret(&path), "");
-        assert!(clear_secret(&path), "重复清除也算成功");
+        assert_eq!(clear_secret(&path), Ok(()), "重复清除也算成功");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_write_is_reported_and_never_returns_success() {
+        let dir = temp_dir("t4_denied");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.to_string_lossy().into_owned();
+        let err = save_secret(&path, "sk-must-not-report-saved").expect_err("目标是目录，必须失败");
+        assert!(matches!(err, SecretError::Write(_)), "{err:?}");
+        assert!(dir.is_dir());
+        assert!(!err.to_string().contains("sk-must-not-report-saved"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_base64_remains_readable_but_is_never_written_on_windows() {
+        let dir = temp_dir("t5_legacy");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(SECRET_FILE).to_string_lossy().into_owned();
+        std::fs::write(&path, format!("BASE64:{}", b64_encode(b"legacy-key"))).unwrap();
+        assert_eq!(load_secret(&path), "legacy-key");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -102,9 +102,7 @@ pub fn instruction_path(custom: &str, default_path: &str) -> String {
 ///
 /// `~user` 形式 Windows 上本来就查不到用户目录，Python 也会原样返回，故不处理。
 fn expanduser(path: &str) -> String {
-    let is_home = path == "~"
-        || path.starts_with("~/")
-        || path.starts_with("~\\");
+    let is_home = path == "~" || path.starts_with("~/") || path.starts_with("~\\");
     if !is_home {
         return path.to_string();
     }
@@ -199,7 +197,7 @@ pub const PROTOCOL_RESPONSES: &str = "openai_responses";
 pub const PROTOCOL_ANTHROPIC: &str = "anthropic_messages";
 
 /// 接入配置（`LLMConfig`）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Config {
     pub provider: String,
     pub base_url: String,
@@ -212,6 +210,31 @@ pub struct Config {
     pub protocol: String,
     pub headers: Vec<(String, String)>,
     pub max_tokens: i64,
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("provider", &self.provider)
+            .field("base_url", &self.base_url)
+            .field(
+                "api_key",
+                &if self.api_key.is_empty() {
+                    "<空>"
+                } else {
+                    "<REDACTED>"
+                },
+            )
+            .field("model", &self.model)
+            .field("timeout", &self.timeout)
+            .field("batch", &self.batch)
+            .field("temperature", &self.temperature)
+            .field("max_retries", &self.max_retries)
+            .field("protocol", &self.protocol)
+            .field("headers", &format!("<{} 条，值已隐藏>", self.headers.len()))
+            .field("max_tokens", &self.max_tokens)
+            .finish()
+    }
 }
 
 impl Default for Config {
@@ -289,10 +312,7 @@ impl Config {
             ),
             ..Self::default()
         };
-        let proto = pick(
-            &["NAMECAT_LLM_PROTOCOL", "NAMEKIT_LLM_PROTOCOL"],
-            "",
-        );
+        let proto = pick(&["NAMECAT_LLM_PROTOCOL", "NAMEKIT_LLM_PROTOCOL"], "");
         if !proto.is_empty() {
             cfg.protocol = proto;
         }
@@ -362,9 +382,7 @@ macro_rules! cached_re {
     ($name:ident, $pat:expr) => {
         fn $name() -> &'static fancy_regex::Regex {
             static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
-            RE.get_or_init(|| {
-                fancy_regex::Regex::new($pat).expect(concat!("正则编译失败：", $pat))
-            })
+            RE.get_or_init(|| fancy_regex::Regex::new($pat).expect(concat!("正则编译失败：", $pat)))
         }
     };
 }
@@ -394,7 +412,12 @@ pub fn sanitize_name(text: &str, max_len: i64, style: &str) -> String {
         .collect();
     out = re_ws().replace_all(&out, " ").trim().to_string();
 
-    let style = if style.is_empty() { DEFAULT_STYLE } else { style }.to_lowercase();
+    let style = if style.is_empty() {
+        DEFAULT_STYLE
+    } else {
+        style
+    }
+    .to_lowercase();
     match style.as_str() {
         "kebab" | "snake" => {
             let sep = if style == "kebab" { "-" } else { "_" };
@@ -410,9 +433,7 @@ pub fn sanitize_name(text: &str, max_len: i64, style: &str) -> String {
                 .map(|p| {
                     let mut chars = p.chars();
                     match chars.next() {
-                        Some(first) => {
-                            first.to_uppercase().collect::<String>() + chars.as_str()
-                        }
+                        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
                         None => String::new(),
                     }
                 })
@@ -428,7 +449,9 @@ pub fn sanitize_name(text: &str, max_len: i64, style: &str) -> String {
     let n = max_len;
     if n > 0 && out.chars().count() as i64 > n {
         let cut: String = out.chars().take(n as usize).collect();
-        out = cut.trim_end_matches(|c| c == ' ' || c == '.' || c == '-' || c == '_').to_string();
+        out = cut
+            .trim_end_matches(|c| c == ' ' || c == '.' || c == '-' || c == '_')
+            .to_string();
     }
     let stem = out.split('.').next().unwrap_or("").trim().to_lowercase();
     if RESERVED.contains(&stem.as_str()) {
@@ -467,8 +490,15 @@ pub fn splitlines(text: &str) -> Vec<&str> {
         let width = ch.len_utf8();
         let is_break = matches!(
             ch,
-            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}'
-                | '\u{2028}' | '\u{2029}'
+            '\n' | '\r'
+                | '\u{0b}'
+                | '\u{0c}'
+                | '\u{1c}'
+                | '\u{1d}'
+                | '\u{1e}'
+                | '\u{85}'
+                | '\u{2028}'
+                | '\u{2029}'
         );
         if is_break {
             out.push(&text[start..i]);
@@ -554,7 +584,9 @@ pub fn parse_suggestions(raw: &str, count: usize) -> Option<Vec<(i64, String)>> 
         return None;
     }
     let text = if let Ok(Some(caps)) = re_fence().captures(raw.trim()) {
-        caps.get(1).map(|m| m.as_str().to_string()).unwrap_or_default()
+        caps.get(1)
+            .map(|m| m.as_str().to_string())
+            .unwrap_or_default()
     } else {
         raw.trim().to_string()
     };
@@ -589,11 +621,7 @@ pub fn parse_suggestions(raw: &str, count: usize) -> Option<Vec<(i64, String)>> 
             upsert(&mut out, next, line.to_string());
         }
     }
-    if out.is_empty() {
-        None
-    } else {
-        Some(out)
-    }
+    if out.is_empty() { None } else { Some(out) }
 }
 
 /// 从夹杂解释文字的回复里切出第一个完整 JSON 数组/对象。
@@ -655,15 +683,7 @@ pub fn coerce_pairs(data: &Value, _count: usize) -> Vec<(i64, String)> {
                             }
                         }
                         let mut val: Option<String> = None;
-                        for key in [
-                            "n",
-                            "name",
-                            "new",
-                            "new_name",
-                            "result",
-                            "output",
-                            "value",
-                        ] {
+                        for key in ["n", "name", "new", "new_name", "result", "output", "value"] {
                             if let Some(Value::String(text)) = obj.get(key) {
                                 val = Some(text.clone());
                                 break;
@@ -871,10 +891,7 @@ pub fn payload(cfg: &Config, system: &str, user: &str, json_mode: bool) -> Value
     map.insert("temperature".into(), json_number(cfg.temperature));
     map.insert(
         "messages".into(),
-        Value::Array(vec![
-            message("system", system),
-            message("user", user),
-        ]),
+        Value::Array(vec![message("system", system), message("user", user)]),
     );
     if json_mode {
         let mut format = Map::new();
@@ -899,7 +916,12 @@ fn json_number(value: f64) -> Value {
 
 /// 从三种协议的回复里抽出"一段文本"（上层解析逻辑不用改）。
 pub fn extract(data: &Value, protocol: &str) -> Result<String> {
-    let bad = || Error::Llm(format!("回复格式异常：{}", truncate_chars(&dumps_py(data), 200)));
+    let bad = || {
+        Error::Llm(format!(
+            "回复格式异常：{}",
+            truncate_chars(&dumps_py(data), 200)
+        ))
+    };
     if protocol == PROTOCOL_ANTHROPIC {
         // 照抄：`(data.get("content") or [])` —— 缺字段 / null 都当空列表，
         // 只有"有值但不是列表"才是格式异常
@@ -984,7 +1006,10 @@ cached_re!(
     r"(?i)(?:^|(?<=[\s_\-.]))(?:at\s*)?\d{1,2}[.\-:：时]\d{2}(?:[.\-:：分]\d{2}秒?)?(?=$|[\s_\-.])"
 );
 cached_re!(re_ext, r"^\.[A-Za-z0-9]{1,8}$");
-cached_re!(re_filler_word, r"(?i)(?:^|(?<=[\s_]))(?:at|on|of)(?=$|[\s_])");
+cached_re!(
+    re_filler_word,
+    r"(?i)(?:^|(?<=[\s_]))(?:at|on|of)(?=$|[\s_])"
+);
 cached_re!(re_paren_num, r"\(\s*\d+\s*\)");
 cached_re!(re_dup_sep, r"[_\-. ]{2,}");
 
@@ -1002,7 +1027,9 @@ pub fn echo_simplify(name: &str, keep_ext: bool) -> String {
         let before = t.clone();
         t = re_junk_prefix().replace_all(&t, "").to_string();
         t = re_junk_suffix().replace_all(&t, "").to_string();
-        t = t.trim_matches(|c| c == ' ' || c == '_' || c == '-' || c == '.').to_string();
+        t = t
+            .trim_matches(|c| c == ' ' || c == '_' || c == '-' || c == '.')
+            .to_string();
         if t == before {
             break;
         }
@@ -1014,7 +1041,9 @@ pub fn echo_simplify(name: &str, keep_ext: bool) -> String {
         t = re_time_only().replace_all(&t, " ").to_string();
         t = re_longnum().replace_all(&t, " ").to_string();
         t = re_filler_word().replace_all(&t, " ").to_string();
-        t = t.trim_matches(|c| c == ' ' || c == '_' || c == '-' || c == '.').to_string();
+        t = t
+            .trim_matches(|c| c == ' ' || c == '_' || c == '-' || c == '.')
+            .to_string();
         if t == before {
             break;
         }
@@ -1043,11 +1072,23 @@ mod tests {
         assert_eq!(sanitize_name("CON", 24, "natural"), "_CON");
         assert_eq!(sanitize_name("", 24, "natural"), "");
         assert_eq!(sanitize_name("  海边 日落  ", 24, "natural"), "海边 日落");
-        assert_eq!(sanitize_name("a/b:c*d?e\"f<g>h|i", 24, "natural"), "a_b_c_d_e_f_g_h_i");
+        assert_eq!(
+            sanitize_name("a/b:c*d?e\"f<g>h|i", 24, "natural"),
+            "a_b_c_d_e_f_g_h_i"
+        );
         assert_eq!(sanitize_name("海边日落风景照片", 4, "natural"), "海边日落");
-        assert_eq!(sanitize_name("Hello World Again", 24, "kebab"), "Hello-World-Again");
-        assert_eq!(sanitize_name("Hello World Again", 24, "snake"), "Hello_World_Again");
-        assert_eq!(sanitize_name("hello world_again", 24, "camel"), "HelloWorldAgain");
+        assert_eq!(
+            sanitize_name("Hello World Again", 24, "kebab"),
+            "Hello-World-Again"
+        );
+        assert_eq!(
+            sanitize_name("Hello World Again", 24, "snake"),
+            "Hello_World_Again"
+        );
+        assert_eq!(
+            sanitize_name("hello world_again", 24, "camel"),
+            "HelloWorldAgain"
+        );
         // 第一行之后的内容丢掉
         assert_eq!(sanitize_name("海边\n日落", 24, "natural"), "海边");
         // 引号剥掉
@@ -1085,12 +1126,18 @@ mod tests {
             Some(vec![(1, "海边日落".to_string())])
         );
         assert_eq!(
-            parse_suggestions("```json\n[{\"i\":1,\"n\":\"A\"},{\"i\":2,\"n\":\"B\"}]\n```", 2),
+            parse_suggestions(
+                "```json\n[{\"i\":1,\"n\":\"A\"},{\"i\":2,\"n\":\"B\"}]\n```",
+                2
+            ),
             Some(vec![(1, "A".to_string()), (2, "B".to_string())])
         );
         assert_eq!(
             parse_suggestions("1. 海边日落\n2. 会议纪要", 2),
-            Some(vec![(1, "海边日落".to_string()), (2, "会议纪要".to_string())])
+            Some(vec![
+                (1, "海边日落".to_string()),
+                (2, "会议纪要".to_string())
+            ])
         );
         assert_eq!(
             parse_suggestions("随便说说\n[{\"i\":2,\"n\":\"B\"}]", 2),
@@ -1162,7 +1209,10 @@ mod tests {
         assert_eq!(read_instruction(&path), "正文\n\n内部空行");
         std::fs::write(&path, "\u{feff}# 注释\nBOM 之后的正文").unwrap();
         assert_eq!(read_instruction(&path), "BOM 之后的正文");
-        assert_eq!(read_instruction(&dir.join("missing.txt").to_string_lossy()), DEFAULT_INSTRUCTION);
+        assert_eq!(
+            read_instruction(&dir.join("missing.txt").to_string_lossy()),
+            DEFAULT_INSTRUCTION
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1170,11 +1220,20 @@ mod tests {
     fn endpoint_rules() {
         let mut cfg = Config::default();
         cfg.base_url = "https://api.deepseek.com".into();
-        assert_eq!(chat_endpoint(&cfg), "https://api.deepseek.com/v1/chat/completions");
+        assert_eq!(
+            chat_endpoint(&cfg),
+            "https://api.deepseek.com/v1/chat/completions"
+        );
         cfg.base_url = "https://api.openai.com/v1/".into();
-        assert_eq!(chat_endpoint(&cfg), "https://api.openai.com/v1/chat/completions");
+        assert_eq!(
+            chat_endpoint(&cfg),
+            "https://api.openai.com/v1/chat/completions"
+        );
         cfg.base_url = "https://api.openai.com/v1/chat/completions".into();
-        assert_eq!(chat_endpoint(&cfg), "https://api.openai.com/v1/chat/completions");
+        assert_eq!(
+            chat_endpoint(&cfg),
+            "https://api.openai.com/v1/chat/completions"
+        );
         cfg.protocol = PROTOCOL_ANTHROPIC.into();
         cfg.base_url = "https://api.anthropic.com".into();
         assert_eq!(chat_endpoint(&cfg), "https://api.anthropic.com/v1/messages");
@@ -1206,7 +1265,11 @@ mod tests {
         cfg.protocol = PROTOCOL_ANTHROPIC.into();
         let anth = headers_for(&cfg, true);
         assert!(anth.contains(&("x-api-key".into(), "sk-1".into())));
-        assert!(!anth.iter().any(|(k, _)| k.eq_ignore_ascii_case("authorization")));
+        assert!(
+            !anth
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+        );
         // 自定义头覆盖同名
         cfg.headers = vec![("Accept".into(), "text/plain".into())];
         let over = headers_for(&cfg, true);
@@ -1215,7 +1278,11 @@ mod tests {
         // 不带鉴权时连 Bearer 都不发
         cfg.protocol = PROTOCOL_CHAT.into();
         let anon = headers_for(&cfg, false);
-        assert!(!anon.iter().any(|(k, _)| k.eq_ignore_ascii_case("authorization")));
+        assert!(
+            !anon
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+        );
     }
 
     #[test]
@@ -1228,5 +1295,16 @@ mod tests {
         assert_eq!(cfg.problem(), "");
         cfg.base_url = String::new();
         assert_eq!(cfg.problem(), "未配置 base_url");
+    }
+
+    #[test]
+    fn debug_redacts_llm_api_key_and_custom_header_values() {
+        let mut cfg = Config::default();
+        cfg.api_key = "sk-llm-debug-secret".into();
+        cfg.headers = vec![("X-Api-Key".into(), "llm-header-debug-secret".into())];
+        let shown = format!("{cfg:?}");
+        assert!(!shown.contains("sk-llm-debug-secret"), "{shown}");
+        assert!(!shown.contains("llm-header-debug-secret"), "{shown}");
+        assert!(shown.contains("REDACTED"), "{shown}");
     }
 }

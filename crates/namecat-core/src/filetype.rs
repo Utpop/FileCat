@@ -147,10 +147,16 @@ fn zip_kind(path: &str) -> &'static str {
         None => return "zip",
     };
     let cd_size = u32::from_le_bytes([
-        tail[eocd + 12], tail[eocd + 13], tail[eocd + 14], tail[eocd + 15],
+        tail[eocd + 12],
+        tail[eocd + 13],
+        tail[eocd + 14],
+        tail[eocd + 15],
     ]) as u64;
     let cd_off = u32::from_le_bytes([
-        tail[eocd + 16], tail[eocd + 17], tail[eocd + 18], tail[eocd + 19],
+        tail[eocd + 16],
+        tail[eocd + 17],
+        tail[eocd + 18],
+        tail[eocd + 19],
     ]) as u64;
     if cd_size == 0 || cd_size > ZIP_CD_LIMIT || cd_off >= size {
         return "zip";
@@ -182,9 +188,7 @@ fn zip_kind(path: &str) -> &'static str {
         let extra_len = u16::from_le_bytes([cd[p + 30], cd[p + 31]]) as usize;
         let comment_len = u16::from_le_bytes([cd[p + 32], cd[p + 33]]) as usize;
         let method = u16::from_le_bytes([cd[p + 10], cd[p + 11]]);
-        let local_off = u32::from_le_bytes([
-            cd[p + 42], cd[p + 43], cd[p + 44], cd[p + 45],
-        ]) as u64;
+        let local_off = u32::from_le_bytes([cd[p + 42], cd[p + 43], cd[p + 44], cd[p + 45]]) as u64;
         let name_start = p + 46;
         if name_start + name_len > cd.len() {
             break;
@@ -251,9 +255,7 @@ fn zip_kind(path: &str) -> &'static str {
             has_android = true;
         } else if lower.starts_with("meta-inf/") {
             has_meta_inf = true;
-        } else if (lower == "index.html" || lower == "index.htm")
-            && !lower.starts_with("web/")
-        {
+        } else if (lower == "index.html" || lower == "index.htm") && !lower.starts_with("web/") {
             has_index = true;
         } else if lower.starts_with("3d/3dmodel.model") {
             has_3mf_model = true;
@@ -295,8 +297,8 @@ fn zip_kind(path: &str) -> &'static str {
 
 /// ISO-BMFF 家族的全部扩展名。同族互认，理由见 accepted_exts 里 "mp4" 那段。
 const ISO_BMFF_EXTS: &[&str] = &[
-    "mp4", "m4v", "m4a", "m4b", "m4p", "f4a", "f4b", "f4v", "mov", "qt", "3gp",
-    "3g2", "3gs", "3gg", "heic", "heif", "avif",
+    "mp4", "m4v", "m4a", "m4b", "m4p", "f4a", "f4b", "f4v", "mov", "qt", "3gp", "3g2", "3gs",
+    "3gg", "heic", "heif", "avif",
 ];
 
 /// zip 容器家族的全部扩展名（小写、不含点）。
@@ -305,17 +307,14 @@ const ISO_BMFF_EXTS: &[&str] = &[
 /// 这张表要尽量全：漏一个就是「把用户的正常文件改成 .zip」。
 const ZIPPED_EXTS: &[&str] = &[
     // Microsoft Office 与模板
-    "zip", "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm",
-    "xlsb", "pptx", "pptm", "potx", "potm", "ppsx", "ppsm", "vsdx", "vssx",
-    "vstx", "xps", "oxps",
+    "zip", "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "xlsb", "pptx", "pptm",
+    "potx", "potm", "ppsx", "ppsm", "vsdx", "vssx", "vstx", "xps", "oxps",
     // OpenDocument
     "odt", "ods", "odp", "odg", "odf", "odb", "odc", "ott", "ots", "otp",
     // 运行时包 / 安装包
-    "jar", "apk", "aar", "aab", "whl", "egg", "xpi", "crx", "vsix", "nupkg",
-    "ipa", "kmz",
+    "jar", "apk", "aar", "aab", "whl", "egg", "xpi", "crx", "vsix", "nupkg", "ipa", "kmz",
     // 电子书 / 漫画
-    "epub", "cbz",
-    // 3D / 设计 / 创作工程
+    "epub", "cbz", // 3D / 设计 / 创作工程
     "3mf", "usdz", "sketch", "fig", "kra", "ora", "sb3", "love", "watch",
     // Apple iWork
     "pages", "numbers", "key",
@@ -327,8 +326,8 @@ const ZIPPED_EXTS: &[&str] = &[
 /// .docx、把 .apk 存成 .zip 都是常规操作，文件本身完全合法 —— 细分只用来回答
 /// 「该改成哪个规范后缀」，不用来判断「当前的规范后缀对不对」。
 const ZIP_FAMILY_KINDS: &[&str] = &[
-    "zip", "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub",
-    "apk", "aab", "jar", "whl", "kra", "ora", "3mf", "xpi", "vsix",
+    "zip", "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "apk", "aab", "jar", "whl",
+    "kra", "ora", "3mf", "xpi", "vsix",
 ];
 
 /// 每种类型「本来就该长这样」的扩展名（小写、不含点）。
@@ -483,8 +482,14 @@ fn ole2_kind(path: &str) -> Option<&'static str> {
 fn ftyp_kind(brand: &[u8], data: &[u8]) -> &'static str {
     let eq = |b: &[u8; 4]| brand == b;
     // HEIF 家族
-    if eq(b"heic") || eq(b"heix") || eq(b"hevc") || eq(b"hevx") || eq(b"heim")
-        || eq(b"heis") || eq(b"hevm") || eq(b"hevs")
+    if eq(b"heic")
+        || eq(b"heix")
+        || eq(b"hevc")
+        || eq(b"hevx")
+        || eq(b"heim")
+        || eq(b"heis")
+        || eq(b"hevm")
+        || eq(b"hevs")
     {
         return "heic";
     }
@@ -511,8 +516,15 @@ fn ftyp_kind(brand: &[u8], data: &[u8]) -> &'static str {
         return "mov";
     }
     // 3GPP / 3GPP2
-    if eq(b"3gp4") || eq(b"3gp5") || eq(b"3gp6") || eq(b"3gp7") || eq(b"3gs7") || eq(b"3gg6")
-        || eq(b"3g2a") || eq(b"3g2b") || eq(b"3g2c")
+    if eq(b"3gp4")
+        || eq(b"3gp5")
+        || eq(b"3gp6")
+        || eq(b"3gp7")
+        || eq(b"3gs7")
+        || eq(b"3gg6")
+        || eq(b"3g2a")
+        || eq(b"3g2b")
+        || eq(b"3g2c")
     {
         return "3gp";
     }
@@ -529,7 +541,8 @@ pub fn detect(path: &str) -> Option<&'static str> {
         return None;
     }
     // ---- 容器 / 压缩 ----
-    if starts_with(&data, b"PK\x03\x04") || starts_with(&data, b"PK\x05\x06")
+    if starts_with(&data, b"PK\x03\x04")
+        || starts_with(&data, b"PK\x05\x06")
         || starts_with(&data, b"PK\x07\x08")
     {
         // 光靠魔数只能知道「这是个 zip」；再读一次中央目录，能分出 docx / apk /
@@ -633,10 +646,7 @@ pub fn detect(path: &str) -> Option<&'static str> {
     // MPEG-TS：第 0 字节是同步字节 0x47，之后每 188 字节重复一次。
     // 只看第一个字节会误判任何以 'G' 开头的文本，所以至少要在 0/188/376 三处都见到。
     // 这一步要额外 seek，放在其它视频判定之后。
-    if data[0] == 0x47
-        && read_at(path, 188, 1) == [0x47]
-        && read_at(path, 376, 1) == [0x47]
-    {
+    if data[0] == 0x47 && read_at(path, 188, 1) == [0x47] && read_at(path, 376, 1) == [0x47] {
         return Some("ts");
     }
     if starts_with(&data, b"\x30\x26\xb2\x75\x8e\x66\xcf\x11") {

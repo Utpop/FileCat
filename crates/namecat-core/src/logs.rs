@@ -8,11 +8,12 @@
 //! 这样升级不会让老用户丢掉可撤销的机会。
 
 use serde_json::{Map, Value};
+use std::io::Write;
 
 use crate::consts::{APP_NAME, LOG_SCHEMA, MAX_LOGS, MAX_LOGS_TOTAL};
 use crate::pathops;
 use crate::rename::rename_with_retry;
-use crate::scan::{nkey, natural_key};
+use crate::scan::{natural_key, nkey};
 
 /// 目标目录的 8 位指纹（Windows 下大小写不敏感）。
 pub fn root_hash(root: &str) -> String {
@@ -91,10 +92,7 @@ pub fn legacy_sort_key(name: &str) -> String {
 
 /// 旧版本把日志放在目标目录下的 `_rename_logs`（只读兼容用）。
 pub fn legacy_log_dir(root: &str) -> String {
-    pathops::join(&[
-        &pathops::abspath(root),
-        crate::consts::LOG_DIR_NAME,
-    ])
+    pathops::join(&[&pathops::abspath(root), crate::consts::LOG_DIR_NAME])
 }
 
 /// 写日志要携带的元信息（都是 JSON，源数据由绑定层从 Python 侧取）。
@@ -105,6 +103,67 @@ pub struct LogMeta {
     pub options: Value,
     pub rules: Value,
     pub note: String,
+}
+
+/// 同目录临时文件写完并落盘后原子替换目标。
+///
+/// Windows 的 `std::fs::rename` 不能替换已存在文件，所以撤销日志重写走
+/// `MoveFileExW(REPLACE_EXISTING|WRITE_THROUGH)`。失败时清理临时文件，
+/// 目标旧文件保持原样；不能像旧实现那样让调用方在无提示的情况下继续。
+pub fn atomic_write(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use std::fs::OpenOptions;
+
+    let target = std::path::Path::new(path);
+    let parent = target.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("filecat-log");
+    let tmp = parent.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple()));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        replace_file(&tmp, target)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+#[cfg(windows)]
+fn replace_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    };
+    let wide = |p: &std::path::Path| -> Vec<u16> {
+        p.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let (src, dst) = (wide(from), wide(to));
+    // SAFETY: 两个指针均指向以 NUL 结尾、在调用期间存活的 UTF-16 缓冲区。
+    let ok = unsafe {
+        MoveFileExW(
+            src.as_ptr(),
+            dst.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if ok == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn replace_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
 }
 
 /// 写撤销日志。`pairs` 是 [(旧绝对路径, 新绝对路径)]。
@@ -141,8 +200,10 @@ pub fn save_log(directory: &str, root: &str, pairs: &[(String, String)], meta: &
     data.insert("note".into(), Value::String(meta.note.clone()));
     data.insert("pairs".into(), pairs_to_json(pairs));
 
-    let text = serde_json::to_string_pretty(&Value::Object(data)).unwrap_or_default();
-    if std::fs::write(&path, text.as_bytes()).is_err() {
+    let Ok(text) = serde_json::to_string_pretty(&Value::Object(data)) else {
+        return String::new();
+    };
+    if atomic_write(&path, text.as_bytes()).is_err() {
         return String::new();
     }
     trim_logs(directory, MAX_LOGS as usize, MAX_LOGS_TOTAL as usize);
@@ -194,13 +255,29 @@ pub fn trim_logs(directory: &str, keep: usize, keep_total: usize) {
         known.push(name);
     }
 
+    let protected = |name: &str| -> bool {
+        let path = pathops::join(&[directory, name]);
+        match load_log(&path) {
+            // 损坏/暂时读不了的日志不自动删，保留给用户人工判断。
+            Err(_) => true,
+            Ok(data) => {
+                data.get("partial").and_then(Value::as_bool) == Some(true)
+                    || data
+                        .get("note")
+                        .and_then(Value::as_str)
+                        .is_some_and(|note| note.starts_with("仍有 "))
+            }
+        }
+    };
+
     let mut dropped: Vec<String> = Vec::new();
     for (_tag, mut items) in by_root {
         items.sort();
-        if items.len() > keep {
-            let cut = items.len() - keep;
-            for (_order, name) in items.drain(..cut) {
+        let mut excess = items.len().saturating_sub(keep);
+        for (_order, name) in items {
+            if excess > 0 && !protected(&name) {
                 dropped.push(name);
+                excess -= 1;
             }
         }
     }
@@ -219,9 +296,15 @@ pub fn trim_logs(directory: &str, keep: usize, keep_total: usize) {
             })
             .collect();
         ordered.sort_by(|a, b| a.0.cmp(&b.0));
-        let cut = alive.len() - keep_total;
-        for (_order, name) in ordered.iter().take(cut) {
-            dropped.push(name.clone());
+        let mut over = alive.len() - keep_total;
+        for (_order, name) in &ordered {
+            if over == 0 {
+                break;
+            }
+            if !protected(name) {
+                dropped.push(name.clone());
+                over -= 1;
+            }
         }
     }
     for name in dropped {
@@ -319,7 +402,12 @@ pub fn log_pairs(data: &Value) -> Vec<(String, String)> {
 ///
 /// 这样重复点撤销时只会重试剩下的那几项，而不会把已经还原过的条目又算成
 /// "找不到"（旧实现因此永远删不掉日志，每次都报"未完成"）。
-pub fn rewrite_log(path: &str, data: &Value, pairs: &[(String, String)], missing: &[String]) {
+pub fn rewrite_log(
+    path: &str,
+    data: &Value,
+    pairs: &[(String, String)],
+    missing: &[String],
+) -> Result<(), String> {
     let mut payload = match data.clone() {
         Value::Object(map) => map,
         _ => Map::new(),
@@ -330,16 +418,17 @@ pub fn rewrite_log(path: &str, data: &Value, pairs: &[(String, String)], missing
         note.push_str(&format!("（{} 项原文件已不存在，已跳过）", missing.len()));
     }
     payload.insert("note".into(), Value::String(note));
+    // 显式标记：这份日志对应一次只撤销了一部分的执行。容量轮转必须保留它，
+    // 否则再做 20 次重命名就可能把剩余项唯一的恢复记录淘汰。
+    payload.insert("partial".into(), Value::Bool(true));
 
-    let text = serde_json::to_string_pretty(&Value::Object(payload)).unwrap_or_default();
-    let tmp = format!("{path}.tmp");
-    if std::fs::write(&tmp, text.as_bytes()).is_ok() {
-        if std::fs::rename(&tmp, path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
-    } else {
-        let _ = std::fs::remove_file(&tmp);
-    }
+    let text = serde_json::to_string_pretty(&Value::Object(payload)).map_err(|e| e.to_string())?;
+    atomic_write(path, text.as_bytes()).map_err(|e| {
+        format!(
+            "无法写回未还原项（{}）：{e}",
+            crate::rename::describe_io_error(&e)
+        )
+    })
 }
 
 /// 按日志逆序还原。绝不覆盖已存在的文件（沿用 BatchRenamer 的保守策略）。
@@ -366,8 +455,9 @@ pub fn undo(
     ordered.sort_by(|a, b| {
         let da = a.1.matches('\\').count();
         let db = b.1.matches('\\').count();
-        da.cmp(&db)
-            .then_with(|| natural_key(&pathops::basename(&a.1)).cmp(&natural_key(&pathops::basename(&b.1))))
+        da.cmp(&db).then_with(|| {
+            natural_key(&pathops::basename(&a.1)).cmp(&natural_key(&pathops::basename(&b.1)))
+        })
     });
 
     let mut errors: Vec<String> = Vec::new();
@@ -402,7 +492,9 @@ pub fn undo(
     }
 
     if !pending.is_empty() {
-        rewrite_log(log_path, &data, &pending, &missing);
+        if let Err(err) = rewrite_log(log_path, &data, &pending, &missing) {
+            errors.push(err);
+        }
         return Ok((false, errors));
     }
     // 该还原的都还原了（其余是"原文件已不存在"）：日志没有继续存在的意义
@@ -424,7 +516,10 @@ mod tests {
             split_log_name("rename_20261105_091500_abcdef.json"),
             (String::new(), String::new())
         );
-        assert_eq!(split_log_name("别的文件.json"), (String::new(), String::new()));
+        assert_eq!(
+            split_log_name("别的文件.json"),
+            (String::new(), String::new())
+        );
         // 指纹不是十六进制也不认
         assert_eq!(
             split_log_name("rename_zzzzzzzz_20261105_091500_abcdef.json").0,
@@ -455,5 +550,68 @@ mod tests {
         .unwrap();
         assert_eq!(log_pairs(&data), vec![("a".into(), "b".into())]);
         assert!(log_pairs(&Value::from(3)).is_empty());
+    }
+
+    fn test_meta() -> LogMeta {
+        LogMeta {
+            kind: "rename".into(),
+            summary: Value::Null,
+            executed: Value::Null,
+            options: Value::Null,
+            rules: Value::Null,
+            note: String::new(),
+        }
+    }
+
+    #[test]
+    fn partial_log_survives_retention_rotation_and_rewrite_is_readable() {
+        let dir = std::env::temp_dir().join(format!(
+            "filecat_logs_partial_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let dir_text = dir.to_string_lossy().into_owned();
+        let root = "C:\\filecat_review_fixture\\logs";
+        let first = save_log(
+            &dir_text,
+            root,
+            &[("C:\\old\\a.txt".into(), "C:\\old\\b.txt".into())],
+            &test_meta(),
+        );
+        assert!(!first.is_empty());
+        let original = load_log(&first).expect("初始日志可读");
+        let remaining = vec![("C:\\old\\a.txt".to_string(), "C:\\old\\b.txt".to_string())];
+        rewrite_log(&first, &original, &remaining, &[]).expect("原子重写成功");
+        let rewritten = load_log(&first).expect("重写后仍是完整 JSON");
+        assert_eq!(rewritten["partial"], Value::Bool(true));
+        assert_eq!(log_pairs(&rewritten), remaining);
+
+        for i in 0..(MAX_LOGS + 5) {
+            let path = save_log(
+                &dir_text,
+                root,
+                &[(format!("C:\\old\\n{i}.txt"), format!("C:\\old\\m{i}.txt"))],
+                &test_meta(),
+            );
+            assert!(!path.is_empty());
+        }
+        assert!(
+            std::path::Path::new(&first).exists(),
+            "仍有未还原项的日志不得被轮转删除"
+        );
+        let json_count = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
+            .count();
+        assert_eq!(json_count, MAX_LOGS as usize, "受保护日志占用一个保留名额");
+        assert!(
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .all(|e| !e.file_name().to_string_lossy().ends_with(".tmp")),
+            "原子替换后不应遗留临时文件"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

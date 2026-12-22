@@ -4,7 +4,7 @@
 //! 由 Python 侧怎么用决定（`__dict__` 里挂临时字段、属性可写）。
 
 use crate::pathops;
-use crate::scan::{kind_of, KIND_DIR};
+use crate::scan::{KIND_DIR, kind_of};
 use crate::text;
 use crate::timefmt;
 use std::collections::HashMap;
@@ -67,8 +67,15 @@ pub struct NameCtx {
 }
 
 impl NameCtx {
-    pub fn new(path: &str, name: &str, is_dir: bool, index: i64, total: i64,
-               num: Option<NumArg>, width: i64) -> Self {
+    pub fn new(
+        path: &str,
+        name: &str,
+        is_dir: bool,
+        index: i64,
+        total: i64,
+        num: Option<NumArg>,
+        width: i64,
+    ) -> Self {
         Self {
             path: path.to_string(),
             name: name.to_string(),
@@ -266,7 +273,11 @@ impl NameCtx {
         Some(
             self.vars
                 .as_ref()
-                .and_then(|v| v.iter().find(|(k, _)| *k == low).map(|(_, val)| val.clone()))
+                .and_then(|v| {
+                    v.iter()
+                        .find(|(k, _)| *k == low)
+                        .map(|(_, val)| val.clone())
+                })
                 .unwrap_or_default(),
         )
     }
@@ -278,7 +289,10 @@ impl NameCtx {
             return hit.clone();
         }
         // `hashlib.new("")` 抛 ValueError → 空串；只保留常用四种
-        let val = if !matches!(algo.as_str(), "md5" | "sha1" | "sha256" | "sha512" | "crc32") {
+        let val = if !matches!(
+            algo.as_str(),
+            "md5" | "sha1" | "sha256" | "sha512" | "crc32"
+        ) {
             String::new()
         } else {
             crate::rules::file_digest(&self.path, &algo)
@@ -336,7 +350,9 @@ mod tests {
     fn variables_have_expected_keys() {
         let mut c = ctx("报告 2026.JPG");
         let keys: Vec<String> = c.variables().iter().map(|(k, _)| k.clone()).collect();
-        for expect in ["n", "name", "ext", "extdot", "parent", "size_h", "mtime", "date", "kind"] {
+        for expect in [
+            "n", "name", "ext", "extdot", "parent", "size_h", "mtime", "date", "kind",
+        ] {
             assert!(keys.contains(&expect.to_string()), "缺少 {expect}");
         }
     }
@@ -355,7 +371,7 @@ mod tests {
     fn var_strips_braces_and_dollars() {
         let mut c = ctx("a.txt");
         assert_eq!(c.var("{name}").as_deref(), Some("a"));
-        assert_eq!(c.var("$Counter"), Some(String::new()));  // "counter" 不在快表里
+        assert_eq!(c.var("$Counter"), Some(String::new())); // "counter" 不在快表里
         assert_eq!(c.var("  {EXT}  ").as_deref(), Some("txt"));
     }
 

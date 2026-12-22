@@ -86,6 +86,9 @@ pub struct ExtractPage {
     pub status_color: u32,
     pub progress_label: String,
     pub running: bool,
+    pub scanning: bool,
+    pub dry_running: bool,
+    pub task_generation: u64,
     pub progress_current: usize,
     pub progress_total: usize,
     pub progress_detail: String,
@@ -143,6 +146,9 @@ impl ExtractPage {
             status_color: T2,
             progress_label: "就绪".into(),
             running: false,
+            scanning: false,
+            dry_running: false,
+            task_generation: 0,
             progress_current: 0,
             progress_total: 0,
             progress_detail: String::new(),
@@ -183,6 +189,9 @@ impl ExtractPage {
         if self.running {
             return;
         }
+        self.task_generation = self.task_generation.wrapping_add(1);
+        self.scanning = false;
+        self.dry_running = false;
         self.plan = None;
         self.options = None;
         self.items.clear();
@@ -201,6 +210,9 @@ impl ExtractPage {
     }
 
     pub fn scan(&mut self, cx: &mut Context<FileCatApp>) {
+        if self.running || self.dry_running {
+            return;
+        }
         self.exclude_dirs = self.exclude_dirs_input.read(cx).text();
         self.exclude_exts = self.exclude_exts_input.read(cx).text();
         let opts = self.build_options();
@@ -210,51 +222,101 @@ impl ExtractPage {
             cx.notify();
             return;
         }
-        match plan::build_plan(&opts) {
-            Ok(p) => {
-                self.apply_stats(&p);
-                self.items = p.items.clone();
-                self.progress_label = format!("已生成 {} 项", self.stats_total);
-                self.status_text = format!("已扫描 {} 项", self.stats_total);
-                self.status_color = OK;
-                self.plan = Some(p);
-                self.options = Some(opts);
-            }
-            Err(err) => {
-                self.status_text = format!("扫描失败：{err}");
-                self.status_color = ERR;
-            }
-        }
+        self.task_generation = self.task_generation.wrapping_add(1);
+        let generation = self.task_generation;
+        self.scanning = true;
+        self.dry_running = false;
+        self.plan = None;
+        self.options = None;
+        self.status_text = "正在后台扫描并生成计划…".into();
+        self.status_color = INFO;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            let opts_thread = opts.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { plan::build_plan(&opts_thread).map_err(|e| e.to_string()) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.extract.task_generation != generation || this.extract.running {
+                    return;
+                }
+                this.extract.scanning = false;
+                match result {
+                    Ok(p) => {
+                        this.extract.apply_stats(&p);
+                        this.extract.items = p.items.clone();
+                        this.extract.progress_label =
+                            format!("已生成 {} 项", this.extract.stats_total);
+                        this.extract.status_text =
+                            format!("已扫描 {} 项", this.extract.stats_total);
+                        this.extract.status_color = OK;
+                        this.extract.plan = Some(p);
+                        this.extract.options = Some(opts);
+                    }
+                    Err(err) => {
+                        this.extract.status_text = format!("扫描失败：{err}");
+                        this.extract.status_color = ERR;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn dry_run(&mut self, cx: &mut Context<FileCatApp>) {
+        if self.running || self.scanning || self.dry_running {
+            return;
+        }
         let (Some(opts), Some(plan)) = (self.options.as_ref(), self.plan.as_ref()) else {
             return;
         };
-        let stop = StopFlag::new();
-        match execute::execute(opts, plan, true, &stop, &NoProgress) {
-            Ok(result) => {
-                self.items = result.items.clone();
-                self.stats_done = result.succeeded;
-                self.stats_skipped = result.skipped;
-                self.stats_error = result.failed;
-                self.progress_label = format!(
-                    "模拟完成：成功 {} · 跳过 {} · 失败 {}",
-                    result.succeeded, result.skipped, result.failed
-                );
-                self.status_text = format!(
-                    "模拟完成：成功 {} · 跳过 {} · 失败 {}",
-                    result.succeeded, result.skipped, result.failed
-                );
-                self.status_color = OK;
-            }
-            Err(err) => {
-                self.status_text = format!("模拟运行失败：{err}");
-                self.status_color = ERR;
-            }
-        }
+        let opts = opts.clone();
+        let plan = plan.clone();
+        self.task_generation = self.task_generation.wrapping_add(1);
+        let generation = self.task_generation;
+        self.dry_running = true;
+        self.status_text = "正在后台模拟运行…".into();
+        self.status_color = INFO;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let stop = StopFlag::new();
+                    execute::execute(&opts, &plan, true, &stop, &NoProgress)
+                        .map_err(|e| e.to_string())
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.extract.task_generation != generation || this.extract.running {
+                    return;
+                }
+                this.extract.dry_running = false;
+                match result {
+                    Ok(result) => {
+                        this.extract.items = result.items.clone();
+                        this.extract.stats_done = result.succeeded;
+                        this.extract.stats_skipped = result.skipped;
+                        this.extract.stats_error = result.failed;
+                        let text = format!(
+                            "模拟完成：成功 {} · 跳过 {} · 失败 {}",
+                            result.succeeded, result.skipped, result.failed
+                        );
+                        this.extract.progress_label = text.clone();
+                        this.extract.status_text = text;
+                        this.extract.status_color = OK;
+                    }
+                    Err(err) => {
+                        this.extract.status_text = format!("模拟运行失败：{err}");
+                        this.extract.status_color = ERR;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// 后台真正执行提取：严格复用已生成的 plan；每 80ms 轮询真实进度，可随时停止。
@@ -263,7 +325,7 @@ impl ExtractPage {
         overwrite_confirmed: bool,
         cx: &mut Context<FileCatApp>,
     ) -> Result<(), String> {
-        if self.running {
+        if self.running || self.scanning || self.dry_running {
             return Err("已有提取任务正在运行".into());
         }
         let (Some(mut opts), Some(plan)) = (self.options.clone(), self.plan.clone()) else {
@@ -275,6 +337,9 @@ impl ExtractPage {
         opts.overwrite_confirmed = overwrite_confirmed;
         let stop = Arc::new(StopFlag::new());
         self.stop_flag = Some(stop.clone());
+        self.task_generation = self.task_generation.wrapping_add(1);
+        self.scanning = false;
+        self.dry_running = false;
         self.running = true;
         self.run_started = Some(std::time::Instant::now());
         let total = plan.items.len();
@@ -445,6 +510,10 @@ impl ExtractPage {
     }
 
     /// 撤销最新一份有效提取记录（core rollback::undo_latest），成功后清空旧清单待重扫。
+    #[allow(
+        dead_code,
+        reason = "实际 UI 走后台 confirm_extract_undo；保留同步入口供对照测试"
+    )]
     pub fn undo_latest_native(&mut self, cx: &mut Context<FileCatApp>) -> Result<String, String> {
         match rollback::undo_latest(&crate::backend::data_root_string(), &NoProgress) {
             Ok(r) => {

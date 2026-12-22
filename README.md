@@ -2,11 +2,11 @@
 
 FileCat 是面向 Windows 10/11 x64 的本地文件整理工具，用于批量重命名、文件提取、执行记录与撤销。桌面端使用 **Rust + 官方 GPUI 0.3** 原生渲染，以单个 `FileCat.exe` 运行，无需安装额外运行环境，也没有控制台窗口。
 
-当前版本：**4.0.0** · [下载最新版本](https://github.com/Utpop/FileCat/releases/latest) · [查看全部发布](https://github.com/Utpop/FileCat/releases)
+当前版本：**4.1.0** · [下载最新版本](https://github.com/Utpop/FileCat/releases/latest) · [查看全部发布](https://github.com/Utpop/FileCat/releases)
 
 ## 下载与运行
 
-1. 从 Releases 下载 `FileCat-4.0.0-gpui-win64.zip` 或单文件 `FileCat.exe`。
+1. 从 Releases 下载 `FileCat-4.1.0-gpui-win64.zip` 或单文件 `FileCat.exe`。
 2. 解压后双击 `FileCat.exe`。
 3. 选择文件夹或拖入文件，配置规则，预览并确认后执行。
 
@@ -27,6 +27,7 @@ FileCat 是面向 Windows 10/11 x64 的本地文件整理工具，用于批量�
 - 支持作用范围、定位文字、字符区间、出现次数、保留扩展名、保留分隔符等高级属性。
 - 预览阶段校验待重命名、名称未变、冲突、无效、已跳过状态；可取消勾选单行，仅对勾选行执行。
 - 执行前确认，真实落盘不覆盖已有目标，并生成可撤销的重命名日志。
+- 4.1.0 起重命名整批回滚覆盖所有已落位目录组；扫描、预览校验与真实重命名在后台执行，确认框绑定不可变计划快照，计划变化会使确认失效。
 - 预设支持内置/自定义加载、保存当前、编辑、内置另存、隐藏恢复、删除确认、导入导出与打开目录。
 - 支持导出工作台 CSV（UTF-8 BOM，8 列）。
 
@@ -36,7 +37,7 @@ FileCat 是面向 Windows 10/11 x64 的本地文件整理工具，用于批量�
 - 同名冲突支持自动改名、跳过、覆盖；覆盖前需危险确认并备份旧目标。
 - 支持组折叠、全部展开折叠、实时文本筛选、模拟运行与后台真实执行。
 - 展示进度、百分比、耗时、平均速率，可中途停止；停止后已完成保留，未处理保持原状。
-- 撤销上次可恢复源文件与旧目标，并清理本次生成的空目录。
+- 撤销上次可恢复源文件与旧目标；开启清理时只删除本次成功搬走文件的祖先目录，预先存在的无关空目录不会被删。计划执行前会核对搬运方式、深度、类型、排除项与清理选项。
 - 支持导出提取 CSV（UTF-8 BOM，10 列）。
 
 ### 执行记录
@@ -50,6 +51,7 @@ FileCat 是面向 Windows 10/11 x64 的本地文件整理工具，用于批量�
 - 支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 协议及内置供应商预设。
 - 协议、预设、模型均为下拉选择；支持手动添加模型、自定义请求头和整理要求编辑。
 - API Key 掩码输入，仅保存在内存与 Windows DPAPI 加密文件中，不写入配置 JSON、预设或日志。
+- Windows 上 DPAPI 加密失败会明确报错并保留旧密钥文件，绝不静默降级为可逆 Base64（旧版本 Base64 文件仍可读）。密钥和配置任一保存失败都会显示失败，不会虚报已保存。
 - 支持后台测试连接、获取并保存模型列表、取消等待。
 - LLM 规则可在工作台后台批量精简文件名并重新校验预览；取消后停止重试与后续批次，迟到结果不会回写。
 
@@ -89,7 +91,7 @@ cargo +nightly build --release -p filecat-gpui
 powershell -File tools/build_gpui_release.ps1
 ```
 
-优化产物位于 `target/release/FileCat.exe`；打包脚本生成 `dist/gpui/FileCat-4.0.0-gpui-win64.zip` 并输出 SHA-256。
+优化产物位于 `target/release/FileCat.exe`；打包脚本生成 `dist/gpui/FileCat-4.1.0-gpui-win64.zip` 并输出 SHA-256。
 
 ## 仓库结构
 

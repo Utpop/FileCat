@@ -908,6 +908,17 @@ pub enum RulePickerMode {
     Replace(usize),
 }
 
+/// 用户点“执行重命名”那一刻冻结的计划。确认只能执行它，不能读取之后可能
+/// 被 F5、规则输入或后台 LLM 回调改写的 workspace.plan。
+#[derive(Clone, Debug)]
+pub struct ApplySnapshot {
+    pub root: String,
+    pub items: Vec<namecat_core::scan::ScanItem>,
+    pub planned: Vec<PlannedItem>,
+    pub rules: Vec<Rule>,
+    pub revision: u64,
+}
+
 /// 所有规则属性输入框/下拉框的统一宽度，避免长短参差。
 pub const RULE_CONTROL_WIDTH: f32 = 300.0;
 /// 标签文字右缘与控件左缘之间的留白（比上一版10px略宽）。
@@ -1171,6 +1182,12 @@ pub struct WorkspacePage {
     pub adv_depth_input: Entity<TextInput>,
     pub adv_verify_draft: bool,
     pub plan: Option<Vec<PlannedItem>>,
+    pub scanning: bool,
+    pub planning: bool,
+    pub executing: bool,
+    pub scan_generation: u64,
+    pub plan_generation: u64,
+    pub plan_revision: u64,
     pub unchecked: std::collections::HashSet<usize>,
     pub drop_selected: Option<Vec<String>>,
     pub drop_strict: bool,
@@ -1255,6 +1272,12 @@ impl WorkspacePage {
                 .new(|cx| TextInput::new(cx, "", "留空=最多12层；可填 1 到 64", 300.0, 30.0, 12.0)),
             adv_verify_draft: false,
             plan: None,
+            scanning: false,
+            planning: false,
+            executing: false,
+            scan_generation: 0,
+            plan_generation: 0,
+            plan_revision: 0,
             unchecked: std::collections::HashSet::new(),
             drop_selected: None,
             drop_strict: false,
@@ -1377,16 +1400,12 @@ impl WorkspacePage {
                         |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                             this.workspace.root =
                                 this.workspace.path_input.read(cx).text().trim().to_string();
-                            this.workspace.scan();
-                            if !this.workspace.rules.is_empty() {
-                                this.workspace.recompute(cx);
-                            }
+                            this.workspace.scan(cx);
                             this.status = if this.workspace.root.trim().is_empty() {
                                 "请先选择要处理的文件夹".into()
                             } else {
-                                format!("已扫描 {} 项", this.workspace.scanned).into()
+                                "正在后台扫描…".into()
                             };
-                            this.start_workspace_llm(cx);
                             cx.notify();
                         },
                     ),
@@ -1663,7 +1682,7 @@ impl WorkspacePage {
                                               cx| {
                                             if let Some(r) = this.workspace.rules.get_mut(i) {
                                                 r.enabled = !r.enabled;
-                                                this.workspace.plan = None;
+                                                this.workspace.invalidate_plan();
                                             }
                                             cx.notify();
                                         },
@@ -2108,6 +2127,8 @@ impl WorkspacePage {
                                     if !this.workspace.unchecked.remove(&i) {
                                         this.workspace.unchecked.insert(i);
                                     }
+                                    this.workspace.plan_revision =
+                                        this.workspace.plan_revision.wrapping_add(1);
                                     cx.notify();
                                 },
                             ))
@@ -2312,15 +2333,12 @@ impl WorkspacePage {
                     "执行重命名",
                     ButtonKind::Cta,
                     Some("play"),
-                    ok_count == 0,
+                    ok_count == 0 || self.scanning || self.planning || self.executing,
                 )
                 .on_click(cx.listener(
                     move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                        this.pending_apply = Some(crate::app::PendingApply {
-                            count: ok_count,
-                            skipped,
-                        });
-                        cx.notify();
+                        let _ = skipped;
+                        this.request_workspace_apply(cx);
                     },
                 )),
             )
@@ -2331,35 +2349,76 @@ impl WorkspacePage {
         let _ = cx;
     }
 
-    pub fn scan(&mut self) {
+    pub fn scan(&mut self, cx: &mut Context<FileCatApp>) {
         self.drop_selected = None;
         self.drop_strict = false;
-        self.scan_current();
+        self.scan_current(cx);
     }
 
-    /// 使用当前 root 与已设置的拖放路径集合扫描（不清空 drop_selected）。
-    pub fn scan_current(&mut self) {
+    /// 作废当前预览及所有在途计划任务。确认框持有旧 revision，会被拒绝。
+    pub fn invalidate_plan(&mut self) {
+        self.plan_generation = self.plan_generation.wrapping_add(1);
+        self.planning = false;
+        self.plan = None;
+        self.plan_revision = self.plan_revision.wrapping_add(1);
+    }
+
+    /// 在后台扫描；使用当前 root 与已设置的拖放路径集合（不清空 drop_selected）。
+    /// 扫描/哈希/读文件类型的耗时工作不占 GPUI 主线程。完成后若已有规则，自动
+    /// 提交后台计划任务；旧 generation 的扫描结果直接丢弃。
+    pub fn scan_current(&mut self, cx: &mut Context<FileCatApp>) {
+        if self.executing {
+            return;
+        }
+        self.scan_generation = self.scan_generation.wrapping_add(1);
+        let generation = self.scan_generation;
+        self.invalidate_plan();
+        self.unchecked.clear();
+        self.scanning = false;
         let root = self.root.trim().to_string();
         if root.is_empty() {
             self.scan_result = None;
             self.scanned = 0;
-            self.unchecked.clear();
+            cx.notify();
             return;
         }
-        let result = scan_root_selected_filtered(
-            &root,
-            self.only_idx,
-            self.recursive,
-            self.include_hidden,
-            self.sort_idx,
-            self.drop_selected.clone(),
-            self.drop_strict,
-            &self.advanced_filter,
-        );
-        self.scanned = result.total();
-        self.scan_result = Some(result);
-        self.plan = None;
-        self.unchecked.clear();
+        self.scanning = true;
+        let only = self.only_idx;
+        let recursive = self.recursive;
+        let hidden = self.include_hidden;
+        let sort = self.sort_idx;
+        let selected = self.drop_selected.clone();
+        let strict = self.drop_strict;
+        let filter = self.advanced_filter.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    scan_root_selected_filtered(
+                        &root, only, recursive, hidden, sort, selected, strict, &filter,
+                    )
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.workspace.scan_generation != generation {
+                    return;
+                }
+                this.workspace.scanning = false;
+                this.workspace.scanned = result.total();
+                this.workspace.scan_result = Some(result);
+                if !this.workspace.root.trim().is_empty() {
+                    crate::backend::prefs::save_last_root(this.workspace.root.trim());
+                }
+                this.status = format!("已扫描 {} 项", this.workspace.scanned).into();
+                if !this.workspace.rules.is_empty() {
+                    this.workspace.recompute(cx);
+                    this.start_workspace_llm(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     /// 从属性面板读回选中规则的 a/b/c 字段，并在已有扫描清单上重新算名校验。
@@ -2367,6 +2426,7 @@ impl WorkspacePage {
         let Some(idx) = self.selected_rule else {
             return;
         };
+        let mut invalidated = false;
         let a = self.rule_a_input.read(cx).text();
         let b = self.rule_b_input.read(cx).text();
         let c = self.rule_c_input.read(cx).text();
@@ -2438,46 +2498,46 @@ impl WorkspacePage {
                 rule.a = a;
                 rule.b = b;
                 rule.c = c;
-                self.plan = None;
+                invalidated = true;
             }
         }
-        if self.plan.is_some() {
-            self.refresh_plan(cx);
+        if invalidated {
+            self.invalidate_plan();
         }
     }
 
-    pub fn recompute(&mut self, _cx: &App) {
-        self.refresh_plan(_cx);
+    pub fn recompute(&mut self, cx: &mut Context<FileCatApp>) {
+        self.refresh_plan(cx);
     }
 
-    /// 确认后真正执行重命名：原生 core 落盘 + 写撤销日志；成功后重扫磁盘刷新清单。
-    pub fn execute_plan(
-        &mut self,
-        cx: &mut Context<FileCatApp>,
-    ) -> Option<crate::backend::rename::ApplyResult> {
-        let scan = self.scan_result.clone()?;
-        let mut plan = self.plan.clone()?;
+    /// 冻结当前已完成的预览。扫描/计划/执行仍在进行时不接受新确认。
+    pub fn apply_snapshot(&self) -> Option<ApplySnapshot> {
+        if self.scanning || self.planning || self.executing {
+            return None;
+        }
+        let scan = self.scan_result.as_ref()?;
+        let mut planned = self.plan.clone()?;
+        if planned.is_empty() || self.rules.is_empty() {
+            return None;
+        }
         for i in &self.unchecked {
-            if let Some(p) = plan.get_mut(*i) {
+            if let Some(p) = planned.get_mut(*i) {
                 if p.status == "ok" {
                     p.status = "skip".into();
                     p.note = "未勾选，已跳过".into();
                 }
             }
         }
-        let result = crate::backend::rename::apply_plan(
-            &self.root,
-            &scan.items,
-            &plan,
-            &self.rules,
-            &crate::backend::rename_log_dir().to_string_lossy(),
-        );
-        if result.done > 0 {
-            self.scan();
-            self.plan = None;
-            cx.notify();
+        if planned.iter().all(|p| p.status != "ok") {
+            return None;
         }
-        Some(result)
+        Some(ApplySnapshot {
+            root: self.root.clone(),
+            items: scan.items.clone(),
+            planned,
+            rules: self.rules.clone(),
+            revision: self.plan_revision,
+        })
     }
 
     fn sync_rule_fields(&mut self, cx: &mut Context<FileCatApp>) {
@@ -2576,7 +2636,7 @@ impl WorkspacePage {
             return;
         }
         self.rules.remove(i);
-        self.plan = None;
+        self.invalidate_plan();
         self.selected_rule = match self.selected_rule {
             Some(s) if s == i => None,
             Some(s) if s > i => Some(s - 1),
@@ -2597,7 +2657,7 @@ impl WorkspacePage {
         copy.skip_ext = r.skip_ext;
         self.rules.insert(i + 1, copy);
         self.selected_rule = Some(i + 1);
-        self.plan = None;
+        self.invalidate_plan();
         self.sync_rule_fields(cx);
     }
 
@@ -2614,16 +2674,21 @@ impl WorkspacePage {
             Some(s) if s == j => Some(i),
             other => other,
         };
-        self.plan = None;
+        self.invalidate_plan();
         self.sync_rule_fields(cx);
     }
 
-    fn refresh_plan(&mut self, _cx: &App) {
+    /// 后台计算规则链与校验。plan_generation 是计划的版本：规则、预设、扫描、
+    /// LLM 回填每改变一次就换新任务；旧任务即使迟到也不能覆盖新计划。
+    fn refresh_plan(&mut self, cx: &mut Context<FileCatApp>) {
+        if self.scanning || self.executing {
+            return;
+        }
         let Some(scan_items) = self.scan_result.as_ref().map(|s| s.items.clone()) else {
             return;
         };
         if self.rules.is_empty() {
-            self.plan = None;
+            self.invalidate_plan();
             return;
         }
         let sig = llm_context_signature(&self.rules, &self.plan_overrides, &scan_items);
@@ -2654,32 +2719,50 @@ impl WorkspacePage {
                 self.llm_running = false;
             }
         }
-        self.plan = if !self.llm_item_by_rule.is_empty() {
-            Some(compute_plan_with_item_llm(
-                &scan_items,
-                &self.rules,
-                &self.plan_overrides,
-                Some(&self.llm_item_by_rule),
-            ))
-        } else {
-            let llm_by_rule = if self.llm_by_rule.is_empty() {
-                None
-            } else {
-                Some(&self.llm_by_rule)
-            };
-            Some(compute_plan_with_llm_rules(
-                &scan_items,
-                &self.rules,
-                &self.plan_overrides,
-                llm_by_rule,
-            ))
-        };
+        let rules = self.rules.clone();
+        let overrides = self.plan_overrides.clone();
+        let by_item = self.llm_item_by_rule.clone();
+        let by_rule = self.llm_by_rule.clone();
+        self.plan_generation = self.plan_generation.wrapping_add(1);
+        let generation = self.plan_generation;
+        self.planning = true;
+        self.plan = None;
+        self.plan_revision = self.plan_revision.wrapping_add(1);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let plan = cx
+                .background_executor()
+                .spawn(async move {
+                    if !by_item.is_empty() {
+                        compute_plan_with_item_llm(&scan_items, &rules, &overrides, Some(&by_item))
+                    } else {
+                        let llm_by_rule = if by_rule.is_empty() {
+                            None
+                        } else {
+                            Some(&by_rule)
+                        };
+                        compute_plan_with_llm_rules(&scan_items, &rules, &overrides, llm_by_rule)
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.workspace.plan_generation != generation || this.workspace.executing {
+                    return;
+                }
+                this.workspace.planning = false;
+                this.workspace.plan = Some(plan);
+                this.workspace.plan_revision = this.workspace.plan_revision.wrapping_add(1);
+                this.status = format!("预览已更新：{} 项", this.workspace.scanned).into();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn apply_preset(&mut self, preset: Preset, cx: &mut Context<FileCatApp>) {
         self.rules = preset.rules;
         self.selected_rule = if self.rules.is_empty() { None } else { Some(0) };
-        self.plan = None;
+        self.invalidate_plan();
         self.plan_overrides = preset.plan;
         self.preset_note = preset.note;
         // 预设 scan.kinds = ["image","video"] 映射到「图片 + 视频」档；其余保持当前扫描范围。
@@ -2883,7 +2966,7 @@ impl WorkspacePage {
                         "reverse".into(),
                         Value::String(if current { "0" } else { "1" }.into()),
                     );
-                    this.workspace.plan = None;
+                    this.workspace.invalidate_plan();
                     this.workspace.sync_rule_fields(cx);
                     cx.notify();
                 },
@@ -3209,7 +3292,7 @@ impl WorkspacePage {
                               cx| {
                             if let Some(r) = this.workspace.rules.get_mut(index) {
                                 r.skip_ext = !r.skip_ext;
-                                this.workspace.plan = None;
+                                this.workspace.invalidate_plan();
                                 this.workspace.sync_rule_fields(cx);
                             }
                             cx.notify();
@@ -3235,7 +3318,7 @@ impl WorkspacePage {
                               cx| {
                             if let Some(r) = this.workspace.rules.get_mut(index) {
                                 r.keep_sep = !r.keep_sep;
-                                this.workspace.plan = None;
+                                this.workspace.invalidate_plan();
                                 this.workspace.sync_rule_fields(cx);
                             }
                             cx.notify();
@@ -3521,7 +3604,7 @@ impl WorkspacePage {
                                 value,
                             );
                             if changed {
-                                this.workspace.plan = None;
+                                this.workspace.invalidate_plan();
                                 this.workspace.sync_rule_fields(cx);
                             }
                             this.workspace.open_choice = None;
@@ -3735,7 +3818,7 @@ impl WorkspacePage {
                                                                         kind,
                                                                     );
                                                                     if picked {
-                                                                        this.workspace.plan = None;
+                                                                        this.workspace.invalidate_plan();
                                                                         this.workspace
                                                                             .sync_rule_fields(cx);
                                                                         let label =
@@ -4541,7 +4624,7 @@ impl WorkspacePage {
                     let root = dir.to_string_lossy().into_owned();
                     this.workspace.root = root.clone();
                     this.workspace.scan_result = None;
-                    this.workspace.plan = None;
+                    this.workspace.invalidate_plan();
                     this.workspace.scanned = 0;
                     this.workspace.unchecked.clear();
                     this.workspace.drop_selected = selected;
@@ -4550,16 +4633,8 @@ impl WorkspacePage {
                         .path_input
                         .update(cx, |input, cx| input.set_text(root.clone(), cx));
                     this.status_path = root.clone().into();
-                    this.workspace.scan_current();
-                    if !this.workspace.rules.is_empty() {
-                        this.workspace.recompute(cx);
-                    }
-                    this.status = if this.workspace.scan_result.is_some() {
-                        format!("已拖入并扫描 {} 项", this.workspace.scanned).into()
-                    } else {
-                        format!("已拖入路径：{root}").into()
-                    };
-                    this.start_workspace_llm(cx);
+                    this.workspace.scan_current(cx);
+                    this.status = "正在后台扫描拖入的路径…".into();
                     crate::backend::prefs::save_last_root(&root);
                     cx.notify();
                 },

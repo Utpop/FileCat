@@ -252,7 +252,11 @@ impl ExtractOptions {
             .iter()
             .map(|s| {
                 let s = s.trim().to_ascii_lowercase();
-                if s.starts_with('.') { s } else { format!(".{s}") }
+                if s.starts_with('.') {
+                    s
+                } else {
+                    format!(".{s}")
+                }
             })
             .filter(|s| s.len() > 1)
             .collect()
@@ -316,9 +320,19 @@ pub struct ExtractPlan {
     pub root: PathBuf,
     pub mode: ExtractMode,
     pub conflict: ConflictPolicy,
+    /// 以下选项决定计划包含哪些条目/目标，执行前必须与当前选项逐一一致。
+    #[serde(default)]
+    pub kind: ExtractKind,
+    #[serde(default)]
+    pub exclude_dirs: Vec<String>,
+    #[serde(default)]
+    pub exclude_exts: Vec<String>,
+    #[serde(default)]
+    pub clean_empty_dirs: bool,
     pub max_depth: usize,
     pub items: Vec<PlanItem>,
-    /// 扫描时发现的候选空目录（绝对路径，最深优先）；执行清理时重新验证。
+    /// 扫描范围内的普通目录快照（绝对路径，最深优先）。执行时只从这里
+    /// 挑选本次成功搬走文件的祖先，既有空目录本身不会自动成为清理对象。
     #[serde(serialize_with = "path_serde::vec")]
     pub empty_dir_candidates: Vec<PathBuf>,
     pub scanned_count: usize,
@@ -519,11 +533,19 @@ mod tests {
     fn plan_stats_counts_statuses() {
         let mut p = ExtractPlan::default();
         p.items.push(PlanItem {
-            index: 0, name: "a".into(), source: PathBuf::from("a"),
-            source_dir: PathBuf::from("."), target: PathBuf::from("a"),
-            target_dir: PathBuf::from("."), size: 1, depth: 1,
-            status: FileStatus::Ready, message: String::new(), renamed: false,
-            overwritten: false, backup: None,
+            index: 0,
+            name: "a".into(),
+            source: PathBuf::from("a"),
+            source_dir: PathBuf::from("."),
+            target: PathBuf::from("a"),
+            target_dir: PathBuf::from("."),
+            size: 1,
+            depth: 1,
+            status: FileStatus::Ready,
+            message: String::new(),
+            renamed: false,
+            overwritten: false,
+            backup: None,
         });
         assert_eq!(p.stats().total, 1);
         assert_eq!(p.stats().pending, 1);
@@ -538,25 +560,43 @@ mod tests {
         use std::os::windows::ffi::OsStringExt;
         let bad = PathBuf::from(std::ffi::OsString::from_wide(&[0xD800, b'x' as u16]));
         let item = PlanItem {
-            index: 0, name: "x".into(), source: bad.clone(),
-            source_dir: bad.clone(), target: bad.clone(), target_dir: bad.clone(),
-            size: 1, depth: 1, status: FileStatus::Ready, message: String::new(),
-            renamed: false, overwritten: false, backup: Some(bad.clone()),
+            index: 0,
+            name: "x".into(),
+            source: bad.clone(),
+            source_dir: bad.clone(),
+            target: bad.clone(),
+            target_dir: bad.clone(),
+            size: 1,
+            depth: 1,
+            status: FileStatus::Ready,
+            message: String::new(),
+            renamed: false,
+            overwritten: false,
+            backup: Some(bad.clone()),
         };
         let mut plan = ExtractPlan::default();
         plan.root = bad.clone();
         plan.empty_dir_candidates.push(bad.clone());
         plan.items.push(item);
         let result = ExecResult {
-            log_path: Some(bad.clone()), cleaned: vec![bad.clone()], ..Default::default()
+            log_path: Some(bad.clone()),
+            cleaned: vec![bad.clone()],
+            ..Default::default()
         };
         // 任何一处都不能再抛 "path contains invalid UTF-8"
         assert!(serde_json::to_string(&plan).is_ok());
         assert!(serde_json::to_string(&result).is_ok());
         let entry = RollbackEntry {
-            index: 0, source: bad.clone(), target: bad.clone(), size: 1,
-            status: FileStatus::Done, message: String::new(), renamed: false,
-            overwritten: false, backup: Some(bad.clone()), source_mtime: 0,
+            index: 0,
+            source: bad.clone(),
+            target: bad.clone(),
+            size: 1,
+            status: FileStatus::Done,
+            message: String::new(),
+            renamed: false,
+            overwritten: false,
+            backup: Some(bad.clone()),
+            source_mtime: 0,
             target_mtime: 0,
         };
         assert!(serde_json::to_string(&entry).is_ok());

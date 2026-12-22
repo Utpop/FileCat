@@ -40,10 +40,7 @@ impl Preset {
     pub fn to_dict(&self) -> Value {
         let mut map = Map::new();
         map.insert("app".into(), Value::String(app_name().to_string()));
-        map.insert(
-            "version".into(),
-            Value::String(crate::APP_VER.to_string()),
-        );
+        map.insert("version".into(), Value::String(crate::APP_VER.to_string()));
         map.insert("name".into(), Value::String(self.name.clone()));
         map.insert("note".into(), Value::String(self.note.clone()));
         map.insert(
@@ -149,8 +146,8 @@ pub fn save_value(value: &Value, path: &str, dir: &str) -> crate::Result<String>
             std::fs::create_dir_all(parent)?;
         }
     }
-    let body = serde_json::to_string_pretty(value)
-        .map_err(|err| crate::Error::Json(err.to_string()))?;
+    let body =
+        serde_json::to_string_pretty(value).map_err(|err| crate::Error::Json(err.to_string()))?;
     // 照抄 Python：`open(..., "w", encoding="utf-8")` 走文本模式，Windows 上把
     // "\n" 翻成 "\r\n"。不翻的话旧版本读新文件没问题，但**新版本写的文件**
     // 与旧版本逐字节不同（对拍会红，用户拿 diff 看也莫名其妙）。
@@ -205,7 +202,12 @@ fn builtin_scan(kinds: &[&str]) -> Map<String, Value> {
     let mut map = Map::new();
     map.insert(
         "kinds".into(),
-        Value::Array(kinds.iter().map(|k| Value::String((*k).to_string())).collect()),
+        Value::Array(
+            kinds
+                .iter()
+                .map(|k| Value::String((*k).to_string()))
+                .collect(),
+        ),
     );
     map
 }
@@ -317,7 +319,10 @@ mod tests {
         assert_eq!(back.rules.len(), 1);
         assert_eq!(back.rules[0].kind, "llm");
         assert_eq!(
-            back.rules[0].extras.get("instruction").and_then(|v| v.as_str()),
+            back.rules[0]
+                .extras
+                .get("instruction")
+                .and_then(|v| v.as_str()),
             Some("只留地名")
         );
         assert_eq!(back.scan["kinds"][0], Value::String("file".into()));

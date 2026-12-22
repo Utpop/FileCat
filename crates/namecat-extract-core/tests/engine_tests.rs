@@ -79,7 +79,13 @@ impl e::Progress for Silent {
 fn target_names(plan: &e::ExtractPlan) -> Vec<String> {
     plan.items
         .iter()
-        .map(|it| it.target.file_name().unwrap().to_string_lossy().into_owned())
+        .map(|it| {
+            it.target
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect()
 }
 
@@ -196,7 +202,12 @@ fn conflict_rename_keeps_both_and_extension() {
     assert!(names.contains(&"a (3).jpg".to_string()));
     // 每个目标路径唯一（含保留下来的根目录 a.jpg）
     let mut all: Vec<PathBuf> = vec![root.join("a.jpg")];
-    all.extend(plan.items.iter().filter(|i| i.status != e::FileStatus::Skip).map(|i| i.target.clone()));
+    all.extend(
+        plan.items
+            .iter()
+            .filter(|i| i.status != e::FileStatus::Skip)
+            .map(|i| i.target.clone()),
+    );
     let mut sorted = all.clone();
     sorted.sort();
     sorted.dedup();
@@ -211,7 +222,10 @@ fn conflict_skip_leaves_existing() {
     write(&root, "sub/same.txt", "sub");
     let o = opts(&s, e::ExtractMode::Flatten, e::ConflictPolicy::Skip);
     let plan = e::plan::build_plan(&o).unwrap();
-    let conflict = plan.items.iter().find(|i| i.name == "same.txt" && i.status != e::FileStatus::Skip);
+    let conflict = plan
+        .items
+        .iter()
+        .find(|i| i.name == "same.txt" && i.status != e::FileStatus::Skip);
     assert!(conflict.is_none() || conflict.unwrap().status == e::FileStatus::Skip);
     let stop = e::StopFlag::new();
     let _res = e::execute::execute(&o, &plan, false, &stop, &Silent).unwrap();
@@ -228,14 +242,17 @@ fn overwrite_requires_confirmation_and_backs_up() {
     let mut o = opts(&s, e::ExtractMode::Flatten, e::ConflictPolicy::Overwrite);
     o.overwrite_confirmed = false;
     // 计划生成是只读预览，不应被「尚未确认」拦住（用户得先看到覆盖清单）。
-    let plan = e::plan::build_plan(&o).unwrap_or_else(|err| {
-        panic!("覆盖预览不应要求确认：{err}")
-    });
-    assert!(plan.items.iter().any(|i| i.overwritten), "应标出将被覆盖的项");
+    let plan = e::plan::build_plan(&o).unwrap_or_else(|err| panic!("覆盖预览不应要求确认：{err}"));
+    assert!(
+        plan.items.iter().any(|i| i.overwritten),
+        "应标出将被覆盖的项"
+    );
     // 真正写盘时才强制要求确认：模拟运行零写入，允许；真实执行未确认必须拒绝。
     let stop = e::StopFlag::new();
-    assert!(e::execute::execute(&o, &plan, false, &stop, &Silent).is_err(),
-            "真实执行未确认必须拒绝");
+    assert!(
+        e::execute::execute(&o, &plan, false, &stop, &Silent).is_err(),
+        "真实执行未确认必须拒绝"
+    );
     let sim = e::execute::execute(&o, &plan, true, &stop, &Silent).unwrap();
     assert!(sim.dry_run, "模拟运行不受确认位限制");
     o.overwrite_confirmed = true;
@@ -254,7 +271,10 @@ fn overwrite_requires_confirmation_and_backs_up() {
     let undo = e::rollback::undo_latest(&s.program_root(), &Silent).unwrap();
     assert_eq!(undo.succeeded, 1);
     assert_eq!(fs::read_to_string(root.join("same.txt")).unwrap(), "OLD");
-    assert_eq!(fs::read_to_string(root.join("sub").join("same.txt")).unwrap(), "NEW");
+    assert_eq!(
+        fs::read_to_string(root.join("sub").join("same.txt")).unwrap(),
+        "NEW"
+    );
 }
 
 #[test]
@@ -270,7 +290,10 @@ fn dry_run_never_writes_anything() {
     assert!(res.dry_run);
     assert!(res.log_path.is_none(), "模拟运行不写日志");
     assert!(!s.rollback().exists(), "模拟运行不建日志目录");
-    assert_eq!(fs::read_to_string(root.join("a").join("b").join("f.txt")).unwrap(), before);
+    assert_eq!(
+        fs::read_to_string(root.join("a").join("b").join("f.txt")).unwrap(),
+        before
+    );
     assert!(!root.join("f.txt").exists());
     assert!(res.items.iter().all(|i| i.status == e::FileStatus::DryRun));
 }
@@ -300,12 +323,19 @@ fn stop_keeps_completed_and_marks_rest_stopped() {
         }
     }
     let flag = std::sync::Arc::new(e::StopFlag::new());
-    let p = Stopper { flag: flag.clone(), n: Default::default() };
+    let p = Stopper {
+        flag: flag.clone(),
+        n: Default::default(),
+    };
     let res = e::execute::execute(&o, &plan, false, &flag, &p).unwrap();
     assert!(res.stopped);
     assert!(res.succeeded >= 1);
     assert!(res.items.iter().any(|i| i.status == e::FileStatus::Stopped));
-    assert!(!res.items.iter().any(|i| i.status == e::FileStatus::Stopped && i.message.contains("完成")));
+    assert!(
+        !res.items
+            .iter()
+            .any(|i| i.status == e::FileStatus::Stopped && i.message.contains("完成"))
+    );
 }
 
 #[test]
@@ -318,8 +348,17 @@ fn clean_empty_dirs_deepest_first_and_undo_restores() {
     let plan = e::plan::build_plan(&o).unwrap();
     let stop = e::StopFlag::new();
     let res = e::execute::execute(&o, &plan, false, &stop, &Silent).unwrap();
-    assert_eq!(res.errors, Vec::<String>::new(), "清理不应报错：{:?}", res.errors);
-    assert_eq!(res.cleaned_dirs, 3, "候选目录 {:?}", plan.empty_dir_candidates);
+    assert_eq!(
+        res.errors,
+        Vec::<String>::new(),
+        "清理不应报错：{:?}",
+        res.errors
+    );
+    assert_eq!(
+        res.cleaned_dirs, 3,
+        "候选目录 {:?}",
+        plan.empty_dir_candidates
+    );
     assert!(!root.join("a").exists());
     assert!(root.join("f.txt").is_file());
     let undo = e::rollback::undo_latest(&s.program_root(), &Silent).unwrap();
@@ -348,7 +387,11 @@ fn rollback_dir_is_fixed_and_excluded_from_scan() {
     assert!(names.contains(&"real.txt"));
     assert!(!names.contains(&"rollback_old.json"));
     assert!(!names.contains(&"old.bak"));
-    assert!(rb.to_string_lossy().replace('\\', "/").contains("Extract/Rollback_Log"));
+    assert!(
+        rb.to_string_lossy()
+            .replace('\\', "/")
+            .contains("Extract/Rollback_Log")
+    );
 }
 
 #[test]
@@ -363,7 +406,10 @@ fn log_schema_and_atomic_write() {
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["schema"], e::model::SCHEMA);
     assert_eq!(v["operation_id"], op_id);
-    assert!(!path.with_extension("json.tmp").exists(), "临时文件已原子替换");
+    assert!(
+        !path.with_extension("json.tmp").exists(),
+        "临时文件已原子替换"
+    );
     assert!(dir.join("backups").is_dir());
     let logs = e::rollback::list_logs(&s.program_root());
     assert_eq!(logs.len(), 1);
@@ -384,29 +430,58 @@ fn overwrite_multiple_sources_keep_unique_targets_and_undo_restores() {
     let plan = e::plan::build_plan(&o).unwrap();
     // 同一个目标只允许第一个源覆盖，其余必须自动改名
     let ow: Vec<_> = plan.items.iter().filter(|i| i.overwritten).collect();
-    assert_eq!(ow.len(), 1, "覆盖项必须唯一：{:?}",
-               plan.items.iter().map(|i| (i.name.as_str(), i.overwritten, i.target.clone())).collect::<Vec<_>>());
-    let mut targets: Vec<_> = plan.items.iter()
+    assert_eq!(
+        ow.len(),
+        1,
+        "覆盖项必须唯一：{:?}",
+        plan.items
+            .iter()
+            .map(|i| (i.name.as_str(), i.overwritten, i.target.clone()))
+            .collect::<Vec<_>>()
+    );
+    let mut targets: Vec<_> = plan
+        .items
+        .iter()
         .filter(|i| i.status != e::FileStatus::Skip)
-        .map(|i| i.target.clone()).collect();
+        .map(|i| i.target.clone())
+        .collect();
     targets.sort();
     targets.dedup();
-    assert_eq!(targets.len(), plan.items.iter().filter(|i| i.status != e::FileStatus::Skip).count(),
-               "本批次目标必须两两不同");
+    assert_eq!(
+        targets.len(),
+        plan.items
+            .iter()
+            .filter(|i| i.status != e::FileStatus::Skip)
+            .count(),
+        "本批次目标必须两两不同"
+    );
     let stop = e::StopFlag::new();
     let res = e::execute::execute(&o, &plan, false, &stop, &Silent).unwrap();
     // 根目录 a.txt 是 Skip（已在目标位置），只有 s1/s2 两个源需要搬运
-    assert_eq!(res.succeeded, 2, "两个子目录源都应成功落位：{:?}", res.errors);
+    assert_eq!(
+        res.succeeded, 2,
+        "两个子目录源都应成功落位：{:?}",
+        res.errors
+    );
     // OLD 在备份里，ONE/TWO 各占一个独立目标名，谁都没被悄悄吃掉
     let backups = s.rollback().join(e::model::BACKUP_SUBDIR);
     assert_eq!(fs::read_dir(&backups).unwrap().flatten().count(), 1);
     let undo = e::rollback::undo_latest(&s.program_root(), &Silent).unwrap();
-    assert!(undo.complete && undo.failed == 0 && undo.skipped == 0,
-            "撤销应完全成功：{:?}", undo.errors);
+    assert!(
+        undo.complete && undo.failed == 0 && undo.skipped == 0,
+        "撤销应完全成功：{:?}",
+        undo.errors
+    );
     assert_eq!(undo.succeeded, 2);
     assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "OLD");
-    assert_eq!(fs::read_to_string(root.join("s1").join("a.txt")).unwrap(), "ONE");
-    assert_eq!(fs::read_to_string(root.join("s2").join("a.txt")).unwrap(), "TWO");
+    assert_eq!(
+        fs::read_to_string(root.join("s1").join("a.txt")).unwrap(),
+        "ONE"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("s2").join("a.txt")).unwrap(),
+        "TWO"
+    );
 }
 
 #[test]
@@ -421,10 +496,15 @@ fn reexecuted_plan_is_rejected_without_second_log() {
     let before = e::rollback::list_logs(&s.program_root()).len();
     assert_eq!(before, 1);
     // 拿同一份 plan 再跑：必须拒绝，且不能多出一份空日志
-    assert!(e::execute::execute(&o, &plan, false, &stop, &Silent).is_err(),
-            "已执行过的计划必须拒绝重跑");
-    assert_eq!(e::rollback::list_logs(&s.program_root()).len(), before,
-               "拒绝重跑不得产生新日志");
+    assert!(
+        e::execute::execute(&o, &plan, false, &stop, &Silent).is_err(),
+        "已执行过的计划必须拒绝重跑"
+    );
+    assert_eq!(
+        e::rollback::list_logs(&s.program_root()).len(),
+        before,
+        "拒绝重跑不得产生新日志"
+    );
     // GUI 把执行结果（DryRun/Done）回传成 plan 时同样要拦住
     let mut stale = plan.clone();
     stale.items[0].status = e::FileStatus::Done;
@@ -447,7 +527,10 @@ fn empty_execution_writes_no_log_and_undo_skips_empty_record() {
     let dir = e::rollback::prepare_log(&o).unwrap().0;
     let _ = dir;
     let undo = e::rollback::undo_latest(&s.program_root(), &Silent).unwrap();
-    assert!(!undo.complete, "没有可撤销记录时应明确报告，而不是「撤销完成」");
+    assert!(
+        !undo.complete,
+        "没有可撤销记录时应明确报告，而不是「撤销完成」"
+    );
 }
 
 #[test]
@@ -498,8 +581,10 @@ fn checkpoint_recovers_entries_after_crash() {
     // 真正要撤销时才做恢复并原子写回完整日志
     let _ = e::rollback::undo_latest(&s.program_root(), &Silent).unwrap();
     let logs2 = e::rollback::list_logs(&s.program_root());
-    assert_ne!(logs2[0].1.result, "running",
-               "undo_one 应把检查点恢复结果落盘，不再停留在 running");
+    assert_ne!(
+        logs2[0].1.result, "running",
+        "undo_one 应把检查点恢复结果落盘，不再停留在 running"
+    );
 }
 
 #[test]
@@ -538,13 +623,17 @@ fn forged_plan_with_out_of_root_target_is_rejected() {
     plan.items[0].target = PathBuf::from(r"C:\\Windows\\System32\\evil.txt");
     plan.items[0].overwritten = true;
     let stop = e::StopFlag::new();
-    assert!(e::execute::execute(&o, &plan, false, &stop, &Silent).is_err(),
-            "越界目标必须被拒绝，不能触发任意路径删除");
+    assert!(
+        e::execute::execute(&o, &plan, false, &stop, &Silent).is_err(),
+        "越界目标必须被拒绝，不能触发任意路径删除"
+    );
     // 含 `..` 的路径虽以 root 开头，但系统解析后越界，同样必须拒绝
     let mut plan3 = e::plan::build_plan(&o).unwrap();
     plan3.items[0].target = root.join("sub").join("..").join("..").join("outside.txt");
-    assert!(e::execute::execute(&o, &plan3, false, &stop, &Silent).is_err(),
-            "含 .. 的越界路径必须被拒绝");
+    assert!(
+        e::execute::execute(&o, &plan3, false, &stop, &Silent).is_err(),
+        "含 .. 的越界路径必须被拒绝"
+    );
     // 冲突策略与选项不一致也要拒绝
     let mut plan2 = e::plan::build_plan(&o).unwrap();
     plan2.conflict = e::ConflictPolicy::Overwrite;
@@ -567,9 +656,10 @@ fn one_level_overwrite_nested_same_name_keeps_both_files() {
     let res = e::execute::execute(&o, &plan, false, &stop, &Silent).unwrap();
     assert_eq!(res.failed, 0, "不应有源不存在的失败：{:?}", res.errors);
     assert!(root.join("x.txt").is_file(), "外层文件应上移到根");
-    assert!(root.join("a").join("x (2).txt").is_file()
-            || root.join("a").join("x.txt").is_file(),
-            "内层文件应单独占一个目标，不覆盖外层");
+    assert!(
+        root.join("a").join("x (2).txt").is_file() || root.join("a").join("x.txt").is_file(),
+        "内层文件应单独占一个目标，不覆盖外层"
+    );
 }
 
 #[test]
@@ -584,7 +674,15 @@ fn csv_has_bom_and_required_columns() {
     let bytes = fs::read(&out).unwrap();
     assert_eq!(&bytes[..3], &[0xEF, 0xBB, 0xBF]);
     let text = String::from_utf8_lossy(&bytes[3..]);
-    for h in ["文件名", "来源目录", "原始路径", "目标路径", "文件大小(字节)", "操作状态", "错误信息"] {
+    for h in [
+        "文件名",
+        "来源目录",
+        "原始路径",
+        "目标路径",
+        "文件大小(字节)",
+        "操作状态",
+        "错误信息",
+    ] {
         assert!(text.contains(h), "缺列 {h}");
     }
 }
@@ -696,3 +794,82 @@ fn kind_uses_suffix_semantics_like_exclude_exts() {
     assert!(e::kinds::accepts("anything.bin", e::ExtractKind::All));
 }
 
+#[test]
+fn cleanup_never_deletes_preexisting_empty_dirs_when_nothing_moves() {
+    let s = Sandbox::new("clean_preexisting_only");
+    let root = s.root();
+    write(&root, "already_here.txt", "keep");
+    let empty = root.join("preexisting_empty");
+    fs::create_dir_all(&empty).unwrap();
+    let mut o = opts(&s, e::ExtractMode::Flatten, e::ConflictPolicy::Rename);
+    o.clean_empty_dirs = true;
+    let plan = e::plan::build_plan(&o).unwrap();
+    assert!(plan.empty_dir_candidates.contains(&empty));
+    let stop = e::StopFlag::new();
+    let res = e::execute::execute(&o, &plan, false, &stop, &Silent).unwrap();
+    assert_eq!(res.succeeded, 0);
+    assert_eq!(res.skipped, 1);
+    assert_eq!(res.cleaned_dirs, 0);
+    assert!(empty.is_dir(), "零搬移时不得删除原有空目录");
+    assert!(e::rollback::list_logs(&s.program_root()).is_empty());
+}
+
+#[test]
+fn cleanup_only_removes_ancestors_vacated_by_successful_moves() {
+    let s = Sandbox::new("clean_vacated_only");
+    let root = s.root();
+    write(&root, "a/b/keep.txt", "payload");
+    let unrelated_empty = root.join("unrelated_empty");
+    fs::create_dir_all(&unrelated_empty).unwrap();
+    let mut o = opts(&s, e::ExtractMode::Flatten, e::ConflictPolicy::Rename);
+    o.clean_empty_dirs = true;
+    let plan = e::plan::build_plan(&o).unwrap();
+    let stop = e::StopFlag::new();
+    let res = e::execute::execute(&o, &plan, false, &stop, &Silent).unwrap();
+    assert_eq!(
+        res.cleaned_dirs, 2,
+        "只删搬空的 a/b 与 a：{:?}",
+        res.cleaned
+    );
+    assert!(!root.join("a").exists());
+    assert!(unrelated_empty.is_dir(), "与搬移无关的既有空目录必须保留");
+    assert!(root.join("keep.txt").is_file());
+    let undo = e::rollback::undo_latest(&s.program_root(), &Silent).unwrap();
+    assert!(undo.complete, "{:?}", undo.errors);
+    assert_eq!(undo.restored_dirs, 2);
+    assert!(root.join("a/b/keep.txt").is_file());
+    assert!(unrelated_empty.is_dir());
+}
+
+#[test]
+fn execute_rejects_plan_when_shape_options_changed_after_preview() {
+    let s = Sandbox::new("shape_validation");
+    let root = s.root();
+    write(&root, "a/movie.mp4", "v");
+    write(&root, "a/pic.jpg", "i");
+    let base = opts(&s, e::ExtractMode::Flatten, e::ConflictPolicy::Rename);
+    let plan = e::plan::build_plan(&base).unwrap();
+    let stop = e::StopFlag::new();
+
+    let mut changed = base.clone();
+    changed.mode = e::ExtractMode::OneLevel;
+    assert!(e::plan::validate_for_execute(&plan, &changed).is_err());
+    changed = base.clone();
+    changed.kind = e::ExtractKind::Image;
+    assert!(e::plan::validate_for_execute(&plan, &changed).is_err());
+    changed = base.clone();
+    changed.max_depth = 1;
+    assert!(e::plan::validate_for_execute(&plan, &changed).is_err());
+    changed = base.clone();
+    changed.exclude_dirs = vec!["node_modules".into()];
+    assert!(e::plan::validate_for_execute(&plan, &changed).is_err());
+    changed = base.clone();
+    changed.exclude_exts = vec![".tmp".into()];
+    assert!(e::plan::validate_for_execute(&plan, &changed).is_err());
+    changed = base.clone();
+    changed.clean_empty_dirs = true;
+    assert!(e::plan::validate_for_execute(&plan, &changed).is_err());
+    assert!(e::plan::validate_for_execute(&plan, &base).is_ok());
+    assert!(e::execute::execute(&changed, &plan, false, &stop, &Silent).is_err());
+    assert!(root.join("a/movie.mp4").is_file(), "拒绝后不应搬动任何文件");
+}

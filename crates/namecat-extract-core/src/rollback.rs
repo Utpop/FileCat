@@ -9,9 +9,8 @@
 
 use crate::fs::{backup_file, dir_exists, ensure_dir, file_exists, move_no_replace, mtime_of};
 use crate::model::{
-    CleanedDir, Error, ExecResult, ExtractOptions, FileStatus, Progress, RollbackEntry,
-    RollbackLog, RollbackState, UndoResult, BACKUP_SUBDIR, INTERNAL_DIR_NAME, ROLLBACK_DIR_NAME,
-    SCHEMA,
+    BACKUP_SUBDIR, CleanedDir, Error, ExecResult, ExtractOptions, FileStatus, INTERNAL_DIR_NAME,
+    Progress, ROLLBACK_DIR_NAME, RollbackEntry, RollbackLog, RollbackState, SCHEMA, UndoResult,
 };
 use std::path::{Path, PathBuf};
 
@@ -20,6 +19,44 @@ pub fn rollback_dir(program_root: &str) -> PathBuf {
     Path::new(program_root)
         .join(INTERNAL_DIR_NAME)
         .join(ROLLBACK_DIR_NAME)
+}
+
+/// 当前进程正在真实执行的日志 ID。仅存在于内存：进程崩溃重启后自然为空，
+/// 因而不会把旧 `running` 日志误当成仍在执行。
+static ACTIVE_OPS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+/// 执行任务的活跃标记；离开作用域（正常结束、错误返回或 unwind）自动注销。
+pub struct ActiveGuard {
+    operation_id: String,
+}
+
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        let map =
+            ACTIVE_OPS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+        let mut set = map.lock().unwrap_or_else(|e| e.into_inner());
+        set.remove(&self.operation_id);
+    }
+}
+
+/// 在真实执行开始前登记日志为活跃；应紧跟 `prepare_log` 调用并保留返回值。
+pub fn activate(operation_id: &str) -> ActiveGuard {
+    let map = ACTIVE_OPS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+    let mut set = map.lock().unwrap_or_else(|e| e.into_inner());
+    set.insert(operation_id.to_string());
+    ActiveGuard {
+        operation_id: operation_id.to_string(),
+    }
+}
+
+/// 该 operation_id 是否由当前进程的某个真实执行任务持有。
+pub fn is_active(operation_id: &str) -> bool {
+    ACTIVE_OPS.get().is_some_and(|map| {
+        map.lock()
+            .map(|set| set.contains(operation_id))
+            .unwrap_or(false)
+    })
 }
 
 /// 建目录（含 backups），并做一次真实试写。失败即返回 Err —— 调用方据此
@@ -102,10 +139,11 @@ pub fn read_pending(path: &Path) -> Vec<RollbackEntry> {
 
 /// 原子写日志：先写 `<name>.tmp`，再 rename 成最终文件。
 pub fn write_log_atomic(path: &Path, log: &RollbackLog) -> crate::model::Result<()> {
-    let parent = path.parent().ok_or_else(|| Error::Log("日志没有父目录".into()))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| Error::Log("日志没有父目录".into()))?;
     std::fs::create_dir_all(parent)?;
-    let text = serde_json::to_string_pretty(log)
-        .map_err(|e| Error::Json(e.to_string()))?;
+    let text = serde_json::to_string_pretty(log).map_err(|e| Error::Json(e.to_string()))?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, text.as_bytes())?;
     // 同目录 rename 是原子的；目标不存在（操作 ID 唯一），不会覆盖既有日志。
@@ -158,12 +196,13 @@ pub fn list_logs(program_root: &str) -> Vec<(PathBuf, RollbackLog)> {
 ///
 /// 忽略 0 条目的空日志：重复执行旧计划、空目录执行都会产生这种记录，
 /// 若不跳过，它会挡在真正那份日志前面，让「撤销上次」永远够不着真实数据。
-pub fn undo_latest(program_root: &str, progress: &dyn Progress) -> crate::model::Result<UndoResult> {
-    let candidate = list_logs(program_root)
-        .into_iter()
-        .find(|(_, log)| {
-            log.state != RollbackState::Undone && !log.dry_run && !log.entries.is_empty()
-        });
+pub fn undo_latest(
+    program_root: &str,
+    progress: &dyn Progress,
+) -> crate::model::Result<UndoResult> {
+    let candidate = list_logs(program_root).into_iter().find(|(_, log)| {
+        log.state != RollbackState::Undone && !log.dry_run && !log.entries.is_empty()
+    });
     match candidate {
         Some((path, log)) => undo_one(&path, &log, progress),
         None => Ok(UndoResult {
@@ -177,12 +216,15 @@ pub fn undo_latest(program_root: &str, progress: &dyn Progress) -> crate::model:
 /// 按日志路径撤销指定一次操作。
 pub fn undo_path(path: &Path, progress: &dyn Progress) -> crate::model::Result<UndoResult> {
     let text = std::fs::read_to_string(path)?;
-    let log: RollbackLog = serde_json::from_str(&text)
-        .map_err(|e| Error::Json(e.to_string()))?;
+    let log: RollbackLog = serde_json::from_str(&text).map_err(|e| Error::Json(e.to_string()))?;
     undo_one(path, &log, progress)
 }
 
-fn undo_one(path: &Path, log: &RollbackLog, progress: &dyn Progress) -> crate::model::Result<UndoResult> {
+fn undo_one(
+    path: &Path,
+    log: &RollbackLog,
+    progress: &dyn Progress,
+) -> crate::model::Result<UndoResult> {
     if log.state == RollbackState::Undone {
         return Ok(UndoResult {
             operation_id: log.operation_id.clone(),
@@ -190,7 +232,9 @@ fn undo_one(path: &Path, log: &RollbackLog, progress: &dyn Progress) -> crate::m
             ..Default::default()
         });
     }
-    let dir = path.parent().ok_or_else(|| Error::Log("日志没有父目录".into()))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| Error::Log("日志没有父目录".into()))?;
 
     // 崩溃恢复：正式日志停在 running（没来得及 finalize）时，用逐条落盘的
     // .pending 补齐 entries。恢复只发生在「真正要撤销」的这一刻，并在这里
@@ -240,21 +284,28 @@ fn undo_one(path: &Path, log: &RollbackLog, progress: &dyn Progress) -> crate::m
         // 用户把文件放回后仍可再次撤销。
         if !file_exists(&entry.target) {
             out.skipped += 1;
-            out.errors.push(format!("目标已不存在，跳过：{}", entry.target.display()));
+            out.errors
+                .push(format!("目标已不存在，跳过：{}", entry.target.display()));
             remaining.push(entry.clone());
             continue;
         }
         // 目标被用户后续修改过 → 跳过，避免覆盖用户新数据
         if entry.target_mtime != 0 && mtime_of(&entry.target) != entry.target_mtime {
             out.skipped += 1;
-            out.errors.push(format!("目标已被后续修改，跳过：{}", entry.target.display()));
+            out.errors.push(format!(
+                "目标已被后续修改，跳过：{}",
+                entry.target.display()
+            ));
             remaining.push(entry.clone());
             continue;
         }
         // 原位置已经有别的文件 → 跳过，禁止强制覆盖
         if file_exists(&entry.source) {
             out.skipped += 1;
-            out.errors.push(format!("原位置已存在其他文件，跳过：{}", entry.source.display()));
+            out.errors.push(format!(
+                "原位置已存在其他文件，跳过：{}",
+                entry.source.display()
+            ));
             remaining.push(entry.clone());
             continue;
         }
@@ -273,19 +324,28 @@ fn undo_one(path: &Path, log: &RollbackLog, progress: &dyn Progress) -> crate::m
         if entry.overwritten {
             // 覆盖项：先确认备份还在，再动目标。备份缺失时绝不能把新文件
             // 搬走（那样目标位置会永久空缺），直接失败并保留条目。
-            let backup = entry
-                .backup
-                .as_ref()
-                .map(|b| if b.is_absolute() { b.clone() } else { dir.join(b) });
+            let backup = entry.backup.as_ref().map(|b| {
+                if b.is_absolute() {
+                    b.clone()
+                } else {
+                    dir.join(b)
+                }
+            });
             let Some(b) = backup else {
                 out.failed += 1;
-                out.errors.push(format!("未记录备份路径，无法恢复：{}", entry.target.display()));
+                out.errors.push(format!(
+                    "未记录备份路径，无法恢复：{}",
+                    entry.target.display()
+                ));
                 remaining.push(entry.clone());
                 continue;
             };
             if !file_exists(&b) {
                 out.failed += 1;
-                out.errors.push(format!("备份文件缺失，无法恢复：{}", entry.target.display()));
+                out.errors.push(format!(
+                    "备份文件缺失，无法恢复：{}",
+                    entry.target.display()
+                ));
                 remaining.push(entry.clone());
                 continue;
             }
@@ -299,9 +359,17 @@ fn undo_one(path: &Path, log: &RollbackLog, progress: &dyn Progress) -> crate::m
             // 目标位置此刻应为空；若被第三方抢先放了文件，绝不覆盖它，
             // 而是把新文件搬回目标、保留条目，等用户处理后再重入。
             if file_exists(&entry.target) {
-                let _ = move_no_replace(&entry.source, &entry.target);
                 out.failed += 1;
-                out.errors.push(format!("目标位置已被占用，撤销暂停：{}", entry.target.display()));
+                out.errors.push(match move_no_replace(&entry.source, &entry.target) {
+                    Ok(()) => format!(
+                        "目标位置曾被占用，已把新文件放回目标并暂停撤销，请检查占用后重试：{}",
+                        entry.target.display()
+                    ),
+                    Err(e) => format!(
+                        "目标位置已被占用，且新文件回退失败；新文件仍在 {}，目标是第三方文件，撤销尚未完成：{e}",
+                        entry.source.display()
+                    ),
+                });
                 remaining.push(entry.clone());
                 continue;
             }
@@ -309,9 +377,15 @@ fn undo_one(path: &Path, log: &RollbackLog, progress: &dyn Progress) -> crate::m
                 // copy 失败时目标和原位置都空着 —— 必须把刚搬回去的新文件
                 // 再搬回目标，让磁盘回到「撤销前」的一致状态，否则重入时
                 // 目标不存在会被跳过、条目消失。
-                let _ = move_no_replace(&entry.source, &entry.target);
                 out.failed += 1;
-                out.errors.push(format!("恢复备份失败（已回滚，可重试）：{e}"));
+                out.errors.push(match move_no_replace(&entry.source, &entry.target) {
+                    Ok(()) => format!("恢复备份失败，已回滚到撤销前状态，可重试：{e}"),
+                    Err(rollback_err) => format!(
+                        "恢复备份失败，且新文件回退也失败；新文件仍在 {}，目标可能为空或含部分恢复数据，旧目标备份在 {}，请手动恢复：{e} / {rollback_err}",
+                        entry.source.display(),
+                        b.display()
+                    ),
+                });
                 remaining.push(entry.clone());
                 continue;
             }
@@ -403,7 +477,10 @@ pub fn finalize_log(
     log.result = if result.stopped {
         "stopped".into()
     } else if result.failed > 0 {
-        format!("completed_with_errors:{}/{}", result.succeeded, result.failed)
+        format!(
+            "completed_with_errors:{}/{}",
+            result.succeeded, result.failed
+        )
     } else {
         "completed".into()
     };
@@ -433,7 +510,12 @@ pub fn finalize_log(
 }
 
 /// 覆盖前备份：返回相对日志目录的路径。
-pub fn make_backup(target: &Path, dir: &Path, op_id: &str, seq: usize) -> crate::model::Result<PathBuf> {
+pub fn make_backup(
+    target: &Path,
+    dir: &Path,
+    op_id: &str,
+    seq: usize,
+) -> crate::model::Result<PathBuf> {
     backup_file(target, dir, op_id, seq)
 }
 
@@ -445,7 +527,11 @@ mod tests {
     fn fixed_dir_layout() {
         let d = rollback_dir(r"C:\Apps\FileCat");
         assert!(d.ends_with("Rollback_Log"));
-        assert!(d.to_string_lossy().replace('\\', "/").contains("Extract/Rollback_Log"));
+        assert!(
+            d.to_string_lossy()
+                .replace('\\', "/")
+                .contains("Extract/Rollback_Log")
+        );
     }
 
     #[test]

@@ -140,7 +140,7 @@ pub const DEFAULT_MAX_TOKENS: i64 = 1024;
 // --------------------------------------------------------------------------- //
 
 /// 供应商配置。`api_key` 只活在内存里，[`Config::as_dict`] 永远不带它。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Config {
     pub name: String,
     pub protocol: String,
@@ -156,6 +156,34 @@ pub struct Config {
     pub temperature: f64,
     pub max_tokens: i64,
     pub api_key: String,
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("name", &self.name)
+            .field("protocol", &self.protocol)
+            .field("preset", &self.preset)
+            .field("kind", &self.kind)
+            .field("base_url", &self.base_url)
+            .field("models_url", &self.models_url)
+            .field("model", &self.model)
+            .field("models", &self.models)
+            .field("headers", &format!("<{} 条，值已隐藏>", self.headers.len()))
+            .field("timeout", &self.timeout)
+            .field("batch", &self.batch)
+            .field("temperature", &self.temperature)
+            .field("max_tokens", &self.max_tokens)
+            .field(
+                "api_key",
+                &if self.api_key.is_empty() {
+                    "<空>"
+                } else {
+                    "<REDACTED>"
+                },
+            )
+            .finish()
+    }
 }
 
 impl Default for Config {
@@ -249,7 +277,9 @@ impl Config {
             if value.is_null() {
                 continue;
             }
-            let Some(parsed) = py_int(value) else { continue };
+            let Some(parsed) = py_int(value) else {
+                continue;
+            };
             match field {
                 0 => cfg.timeout = parsed,
                 1 => cfg.batch = parsed,
@@ -327,7 +357,9 @@ impl Config {
 /// Python `int(value)` 的近似：数值截断、字符串去空白后解析、布尔当 0/1。
 fn py_int(value: &Value) -> Option<i64> {
     match value {
-        Value::Number(num) => num.as_i64().or_else(|| num.as_f64().map(|f| f.trunc() as i64)),
+        Value::Number(num) => num
+            .as_i64()
+            .or_else(|| num.as_f64().map(|f| f.trunc() as i64)),
         Value::String(text) => text.trim().replace('_', "").parse::<i64>().ok(),
         Value::Bool(flag) => Some(i64::from(*flag)),
         _ => None,
@@ -365,33 +397,52 @@ pub fn load_config(config_path: &str, secret_path: &str) -> Config {
 /// 写配置。
 ///
 /// `api_key = None` → 不动已保存的密钥（界面"留空即沿用"走这条）；
-/// `Some("")` → 清除密钥；`Some(key)` → 覆盖。返回配置文件路径（写失败返回空串）。
+/// `Some("")` → 清除密钥；`Some(key)` → 覆盖。只有密钥操作与配置原子写入都
+/// 成功才返回路径；任何一步失败都返回可分类错误，调用方不得显示“已保存”。
 pub fn save_config(
     cfg: &Config,
     config_path: &str,
     api_key: Option<&str>,
     secret_path: &str,
-) -> String {
+) -> Result<String, SaveConfigError> {
     if let Some(parent) = std::path::Path::new(config_path).parent() {
         if !parent.as_os_str().is_empty() && std::fs::create_dir_all(parent).is_err() {
-            return String::new();
+            return Err(SaveConfigError::ConfigWrite(format!(
+                "无法创建配置目录：{}",
+                parent.display()
+            )));
         }
     }
     // 注意：Python 版是 `newline="\n"` 且**不**补尾部换行，这里照抄
-    let body = serde_json::to_string_pretty(&cfg.as_dict()).unwrap_or_default();
-    if std::fs::write(config_path, body.as_bytes()).is_err() {
-        return String::new();
-    }
+    let body = serde_json::to_string_pretty(&cfg.as_dict())
+        .map_err(|e| SaveConfigError::ConfigWrite(e.to_string()))?;
+    // 先完成密钥写入/清除，再原子替换普通配置；密钥失败时旧配置保持原样。
     match api_key {
         Some("") => {
-            secrets::clear_secret(secret_path);
+            secrets::clear_secret(secret_path)?;
         }
         Some(key) => {
-            secrets::save_secret(secret_path, key);
+            let written = secrets::save_secret(secret_path, key)?;
+            if !written {
+                return Err(SaveConfigError::Secret(secrets::SecretError::Write(
+                    "密钥未写入".into(),
+                )));
+            }
         }
         None => {}
     }
-    config_path.to_string()
+    crate::logs::atomic_write(config_path, body.as_bytes())
+        .map_err(|e| SaveConfigError::ConfigWrite(e.to_string()))?;
+    Ok(config_path.to_string())
+}
+
+/// 配置/密钥保存失败的分类；Display 可直接作为状态栏正文。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SaveConfigError {
+    #[error("写入供应商配置失败：{0}")]
+    ConfigWrite(String),
+    #[error("保存 API Key 失败：{0}")]
+    Secret(#[from] secrets::SecretError),
 }
 
 /// 套用供应商预设：填好地址与模型列表 URL；密钥不动。
@@ -600,10 +651,7 @@ pub fn list_models(cfg: &Config, net: &dyn Transport) -> (Vec<String>, String) {
     }
     let names = parse_models(&response.body);
     if names.is_empty() {
-        return (
-            Vec::new(),
-            format!("模型列表为空或格式不认（{url}）"),
-        );
+        return (Vec::new(), format!("模型列表为空或格式不认（{url}）"));
     }
     (names, String::new())
 }
@@ -624,19 +672,13 @@ pub fn probe_payload(cfg: &Config) -> Value {
     if cfg.kind == "ollama" {
         map.insert("model".into(), Value::String(cfg.model.clone()));
         map.insert("stream".into(), Value::Bool(false));
-        map.insert(
-            "messages".into(),
-            Value::Array(vec![probe_message("ping")]),
-        );
+        map.insert("messages".into(), Value::Array(vec![probe_message("ping")]));
         return Value::Object(map);
     }
     map.insert("model".into(), Value::String(cfg.model.clone()));
     if cfg.protocol == PROTOCOL_ANTHROPIC {
         map.insert("max_tokens".into(), Value::from(16));
-        map.insert(
-            "messages".into(),
-            Value::Array(vec![probe_message("ping")]),
-        );
+        map.insert("messages".into(), Value::Array(vec![probe_message("ping")]));
         return Value::Object(map);
     }
     if cfg.protocol == PROTOCOL_RESPONSES {
@@ -645,10 +687,7 @@ pub fn probe_payload(cfg: &Config) -> Value {
         return Value::Object(map);
     }
     map.insert("max_tokens".into(), Value::from(16));
-    map.insert(
-        "messages".into(),
-        Value::Array(vec![probe_message("ping")]),
-    );
+    map.insert("messages".into(), Value::Array(vec![probe_message("ping")]));
     Value::Object(map)
 }
 
@@ -673,10 +712,7 @@ pub fn probe_ok(cfg: &Config, body: &str) -> bool {
         }
     }
     if cfg.kind == "ollama" {
-        return map
-            .get("message")
-            .map(llm::truthy_json)
-            .unwrap_or(false)
+        return map.get("message").map(llm::truthy_json).unwrap_or(false)
             || map.get("response").map(llm::truthy_json).unwrap_or(false);
     }
     if cfg.protocol == PROTOCOL_ANTHROPIC {
@@ -684,7 +720,10 @@ pub fn probe_ok(cfg: &Config, body: &str) -> bool {
     }
     if cfg.protocol == PROTOCOL_RESPONSES {
         return map.get("output").map(llm::truthy_json).unwrap_or(false)
-            || map.get("output_text").map(llm::truthy_json).unwrap_or(false);
+            || map
+                .get("output_text")
+                .map(llm::truthy_json)
+                .unwrap_or(false);
     }
     matches!(map.get("choices"), Some(Value::Array(_)))
 }
@@ -852,7 +891,12 @@ mod tests {
                 );
             }
         }
-        assert!(preset_by_key("ollama").unwrap().base_url.starts_with("http://127.0.0.1"));
+        assert!(
+            preset_by_key("ollama")
+                .unwrap()
+                .base_url
+                .starts_with("http://127.0.0.1")
+        );
         assert!(preset_by_key("nope").is_none());
     }
 
@@ -1033,5 +1077,42 @@ mod tests {
         assert!(result.ok);
         assert_eq!(result.message, "连接成功 · 拉到 2 个模型");
         assert!(result.set_model);
+    }
+
+    #[test]
+    fn debug_redacts_api_key_and_custom_header_values() {
+        let mut cfg = Config::default();
+        cfg.api_key = "sk-provider-debug-secret".into();
+        cfg.headers = vec![("Authorization".into(), "Bearer header-debug-secret".into())];
+        let shown = format!("{cfg:?}");
+        assert!(!shown.contains("sk-provider-debug-secret"), "{shown}");
+        assert!(!shown.contains("header-debug-secret"), "{shown}");
+        assert!(shown.contains("REDACTED"), "{shown}");
+    }
+
+    #[test]
+    fn save_config_reports_secret_failure_and_leaves_new_config_unwritten() {
+        let base = std::env::temp_dir().join(format!(
+            "filecat_provider_save_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        let config_path = base.join("llm_provider.json");
+        let secret_path = base.join("secret_is_directory");
+        std::fs::create_dir_all(&secret_path).unwrap();
+        let mut cfg = Config::default();
+        cfg.base_url = "https://api.example.test/v1".into();
+        let err = save_config(
+            &cfg,
+            &config_path.to_string_lossy(),
+            Some("sk-provider-save-must-fail"),
+            &secret_path.to_string_lossy(),
+        )
+        .expect_err("密钥路径是目录时必须失败");
+        assert!(matches!(err, SaveConfigError::Secret(_)), "{err:?}");
+        assert!(!err.to_string().contains("sk-provider-save-must-fail"));
+        assert!(!config_path.exists(), "密钥失败时不能先落盘并虚报保存成功");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

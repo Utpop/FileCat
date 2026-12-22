@@ -57,7 +57,7 @@ fn save_value(key: &str, value: Value) {
         let _ = fs::create_dir_all(parent);
     }
     if let Ok(text) = serde_json::to_string_pretty(&Value::Object(map)) {
-        let _ = fs::write(path, text);
+        let _ = namecat_core::logs::atomic_write(&path.to_string_lossy(), text.as_bytes());
     }
 }
 

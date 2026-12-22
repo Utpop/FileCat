@@ -52,7 +52,7 @@ fn build(from: &str, to: &str) -> HashMap<char, char> {
     // 绝不 panic —— 一个映射表损坏不该让整批改名崩掉）
     let mut map = HashMap::with_capacity(from.chars().count());
     for (src, dst) in from.chars().zip(to.chars()) {
-        map.insert(src, dst);       // 后出现的覆盖先出现的，对齐 maketrans
+        map.insert(src, dst); // 后出现的覆盖先出现的，对齐 maketrans
     }
     map
 }

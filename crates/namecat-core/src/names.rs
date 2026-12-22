@@ -65,9 +65,9 @@ pub fn name_problem(name: Option<&str>, is_dir: bool) -> String {
     if rules::is_reserved_name(py_strip(stem)) {
         return "是 Windows 保留名".to_string();
     }
-    let chars = name.chars().count();
-    if chars as i64 > rules::MAX_NAME_LEN {
-        return format!("名字过长（{chars} > {}）", rules::MAX_NAME_LEN);
+    let units = text::utf16_len(name);
+    if units as i64 > rules::MAX_NAME_LEN {
+        return format!("名字过长（UTF-16 {units} > {}）", rules::MAX_NAME_LEN);
     }
     String::new()
 }
@@ -99,7 +99,13 @@ mod tests {
 
     #[test]
     fn accepts_normal_names() {
-        for name in ["报告.txt", "a", ".gitignore", "IMG_0001.JPG", "名字 带空格.txt"] {
+        for name in [
+            "报告.txt",
+            "a",
+            ".gitignore",
+            "IMG_0001.JPG",
+            "名字 带空格.txt",
+        ] {
             assert_eq!(name_problem(Some(name), false), "", "{name} 应当合法");
         }
     }
@@ -130,17 +136,28 @@ mod tests {
     }
 
     #[test]
-    fn length_limit_counts_chars() {
+    fn length_limit_counts_utf16_units() {
         let long = "字".repeat(256);
         assert!(name_problem(Some(&long), false).starts_with("名字过长"));
         let ok = "字".repeat(255);
         assert_eq!(name_problem(Some(&ok), false), "");
+        assert_eq!(name_problem(Some(&"😀".repeat(127)), false), "");
+        let too_long = "😀".repeat(128);
+        assert!(name_problem(Some(&too_long), false).starts_with("名字过长"));
+        let mixed = format!("{}😀", "😀".repeat(127));
+        assert!(name_problem(Some(&mixed), false).starts_with("名字过长"));
     }
 
     #[test]
     fn nameless_only_when_left_with_extension() {
-        assert_eq!(nameless_problem(".txt", "a.txt", false), "名字不能为空（只剩扩展名 .txt）");
-        assert_eq!(nameless_problem(".TXT", "a.txt", false), "名字不能为空（只剩扩展名 .txt）");
+        assert_eq!(
+            nameless_problem(".txt", "a.txt", false),
+            "名字不能为空（只剩扩展名 .txt）"
+        );
+        assert_eq!(
+            nameless_problem(".TXT", "a.txt", false),
+            "名字不能为空（只剩扩展名 .txt）"
+        );
         assert_eq!(nameless_problem(".txt", "a.txt", true), "");
         assert_eq!(nameless_problem("", "a.txt", false), "");
         assert_eq!(nameless_problem("b.txt", "a.txt", false), "");

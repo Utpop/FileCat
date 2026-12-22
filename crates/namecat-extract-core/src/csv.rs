@@ -18,8 +18,8 @@ const HEADERS: &[&str] = &[
 ];
 
 fn cell(value: &str) -> String {
-    let needs = value.contains(',') || value.contains('"')
-        || value.contains('\n') || value.contains('\r');
+    let needs =
+        value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r');
     if !needs {
         return value.to_string();
     }
@@ -36,7 +36,13 @@ fn cell(value: &str) -> String {
 /// 上万行时会额外产生两份完整字符串拷贝（内存峰值约 3 倍）。
 pub fn export(items: &[PlanItem]) -> String {
     let mut out = String::with_capacity(256 + items.len() * 200);
-    out.push_str(&HEADERS.iter().map(|h| cell(h)).collect::<Vec<_>>().join(","));
+    out.push_str(
+        &HEADERS
+            .iter()
+            .map(|h| cell(h))
+            .collect::<Vec<_>>()
+            .join(","),
+    );
     out.push_str("\r\n");
     for it in items {
         let row = [

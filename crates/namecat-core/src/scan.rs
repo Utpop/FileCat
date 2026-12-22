@@ -44,16 +44,15 @@ pub fn kind_text() -> Vec<(&'static str, &'static str)> {
 
 /// 覆盖常见位图 / 相机 RAW（沿用 BatchRenamer 的清单，补了几个新容器）。
 pub const IMAGE_EXTS: [&str; 31] = [
-    ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff",
-    ".heic", ".heif", ".avif", ".ico", ".svg", ".tga", ".dds", ".psd", ".jxl", ".raw",
-    ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf", ".pef", ".sr2",
-    ".srw",
+    ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic",
+    ".heif", ".avif", ".ico", ".svg", ".tga", ".dds", ".psd", ".jxl", ".raw", ".cr2", ".cr3",
+    ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf", ".pef", ".sr2", ".srw",
 ];
 
 pub const VIDEO_EXTS: [&str; 27] = [
-    ".mp4", ".m4v", ".mov", ".qt", ".avi", ".mkv", ".webm", ".wmv", ".asf", ".flv",
-    ".f4v", ".mpg", ".mpeg", ".mpe", ".m2v", ".ts", ".m2ts", ".mts", ".3gp", ".3g2",
-    ".vob", ".rm", ".rmvb", ".ogv", ".divx", ".mxf", ".dv",
+    ".mp4", ".m4v", ".mov", ".qt", ".avi", ".mkv", ".webm", ".wmv", ".asf", ".flv", ".f4v", ".mpg",
+    ".mpeg", ".mpe", ".m2v", ".ts", ".m2ts", ".mts", ".3gp", ".3g2", ".vob", ".rm", ".rmvb",
+    ".ogv", ".divx", ".mxf", ".dv",
 ];
 
 /// `SORT_MODES`：(键, 界面文案)。
@@ -267,7 +266,8 @@ struct FileStatBasicInfo {
 }
 
 #[cfg(windows)]
-type GetFileInfoByName = unsafe extern "system" fn(*const u16, i32, *mut core::ffi::c_void, u32) -> i32;
+type GetFileInfoByName =
+    unsafe extern "system" fn(*const u16, i32, *mut core::ffi::c_void, u32) -> i32;
 
 /// 运行时解析 `GetFileInformationByName`；系统不支持时返回 None。
 #[cfg(windows)]
@@ -323,7 +323,11 @@ fn win_by_name_stat(path: &str) -> Option<Meta> {
         },
         ino: 0,
         dev: 0,
-        nlink: if info.number_of_links == 0 { 1 } else { info.number_of_links as u64 },
+        nlink: if info.number_of_links == 0 {
+            1
+        } else {
+            info.number_of_links as u64
+        },
         uid: 0,
         gid: 0,
         size: info.end_of_file,
@@ -509,7 +513,10 @@ impl Ord for NKey {
 /// 无前导零的十进制串比较 = 整数比较。
 fn cmp_number(a: &str, b: &str) -> std::cmp::Ordering {
     let (a, b) = (a.trim_start_matches('0'), b.trim_start_matches('0'));
-    let (a, b) = (if a.is_empty() { "0" } else { a }, if b.is_empty() { "0" } else { b });
+    let (a, b) = (
+        if a.is_empty() { "0" } else { a },
+        if b.is_empty() { "0" } else { b },
+    );
     a.len().cmp(&b.len()).then_with(|| a.cmp(b))
 }
 
@@ -548,8 +555,7 @@ pub fn natural_key(text: &str) -> NKey {
 
 /// `path_key` 是否落在 `base_key` 之下（含自身）。两个键都应是 `nkey` 归一化过的。
 pub fn under(path_key: &str, base_key: &str) -> bool {
-    !base_key.is_empty()
-        && (path_key == base_key || path_key.starts_with(&format!("{base_key}\\")))
+    !base_key.is_empty() && (path_key == base_key || path_key.starts_with(&format!("{base_key}\\")))
 }
 
 /// `key` 的某个祖先目录是否在 `keys` 里（逐步上溯，每层一次哈希查找）。
@@ -598,7 +604,7 @@ fn selected_ancestors(keys: &HashSet<String>) -> HashSet<String> {
         let mut cur = pathops::dirname(k);
         while !cur.is_empty() {
             if !set.insert(cur.clone()) {
-                break;      // 上层已插入过，再往上必然也插过了
+                break; // 上层已插入过，再往上必然也插过了
             }
             let nxt = pathops::dirname(&cur);
             if nxt == cur {
@@ -777,7 +783,8 @@ impl ScanResult {
 /// - 选中的目录代表它**里面的整棵子树**（目录自身不算，只有其内容）；
 /// - 位于 root 之下但更深的选中项，会自动下探到它们所在目录——否则关掉
 ///   "包含子文件夹"时，从子目录里拖进来的条目会被静默丢掉；
-/// - 不在 root 之下的选中项（例如跨盘符拖入）会各自作为扫描起点，不会被忽略；
+/// - 不在 root 之下的选中项（例如跨盘符拖入）会各自作为扫描起点：目录展开
+///   其整棵子树，普通文件只收文件自身，绝不把父目录的兄弟一起带进来；
 /// - 一旦有选中项在 root 之外，"只要这些"会放宽成"root 里全部 + 这些"。
 pub fn scan(opts: &ScanOptions, progress: &mut dyn FnMut(&str)) -> ScanResult {
     let root = if opts.root.is_empty() {
@@ -786,17 +793,23 @@ pub fn scan(opts: &ScanOptions, progress: &mut dyn FnMut(&str)) -> ScanResult {
         pathops::abspath(&opts.root)
     };
     let mut res = ScanResult::default();
-    let root_key = if root.is_empty() { String::new() } else { nkey(&root) };
+    let root_key = if root.is_empty() {
+        String::new()
+    } else {
+        nkey(&root)
+    };
 
     let selected_keys: Option<HashSet<String>> = opts
         .selected
         .as_ref()
         .map(|sel| sel.iter().map(|p| nkey(p)).collect::<HashSet<String>>());
 
-    // 扫描起点 = root + 不在 root 之下的选中项（跨盘符拖入也能扫到）
-    let mut roots: Vec<String> = Vec::new();
+    // 扫描起点 = root 目录 + 不在 root 之下的选中项（跨盘符拖入也能扫到）。
+    // 保存 is_dir：文件起点只取自身；旧实现统一换成父目录并 deep=true，
+    // 导致跨盘严格选中一个普通文件时，其父目录的所有兄弟也被扫描并可能重命名。
+    let mut roots: Vec<(String, bool)> = Vec::new();
     if !root.is_empty() && Path::new(&root).is_dir() {
-        roots.push(root.clone());
+        roots.push((root.clone(), true));
     }
     if let Some(keys) = &selected_keys {
         let mut sorted: Vec<&String> = keys.iter().collect();
@@ -805,14 +818,17 @@ pub fn scan(opts: &ScanOptions, progress: &mut dyn FnMut(&str)) -> ScanResult {
             if !root_key.is_empty() && under(&nkey(path), &root_key) {
                 continue; // root 之内，交给下探逻辑处理
             }
-            let base = if Path::new(path).is_dir() {
+            let is_dir = Path::new(path).is_dir();
+            let start = if is_dir {
                 path.clone()
             } else {
-                pathops::dirname(path)
+                // 文件已被删除/替换成既非文件又非目录时跳过，绝不退化成父目录全集。
+                if !Path::new(path).is_file() {
+                    continue;
+                }
+                path.clone()
             };
-            if !base.is_empty() && Path::new(&base).is_dir() {
-                roots.push(base);
-            }
+            roots.push((start, is_dir));
         }
     }
     if roots.is_empty() {
@@ -944,8 +960,16 @@ pub fn scan(opts: &ScanOptions, progress: &mut dyn FnMut(&str)) -> ScanResult {
                     }
                     dirs_kept.push((path.clone(), name.clone(), key.clone()));
                 }
-                self.take_selected(path, key, name, is_dir, selected, deep,
-                                   mixed_scope, root_key);
+                self.take_selected(
+                    path,
+                    key,
+                    name,
+                    is_dir,
+                    selected,
+                    deep,
+                    mixed_scope,
+                    root_key,
+                );
             }
             dirs_kept.sort_by(|a, b| natural_key(&a.1).cmp(&natural_key(&b.1)));
             let recursive_ok = self.opts.recursive;
@@ -961,16 +985,26 @@ pub fn scan(opts: &ScanOptions, progress: &mut dyn FnMut(&str)) -> ScanResult {
                         // sel_tree：自己就是选中项，或自己落在某个选中目录之下
                         //（= 某个祖先在选中集合里，按路径深度查几次哈希即可）
                         let selected_self = keys.contains(&child_key);
-                        let under_selected_dir =
-                            ancestor_in(&child_key, keys);
-                        (selected_self || under_selected_dir, anc.contains(&child_key))
+                        let under_selected_dir = ancestor_in(&child_key, keys);
+                        (
+                            selected_self || under_selected_dir,
+                            anc.contains(&child_key),
+                        )
                     }
                     _ => (false, false),
                 };
                 let child_deep = deep || sel_tree;
                 if (recursive_ok && depth < max_depth) || child_deep || sel_below {
-                    self.walk_dir(&child_path, &child_key, depth + 1, child_deep,
-                                  selected, mixed_scope, root_key, ancestors);
+                    self.walk_dir(
+                        &child_path,
+                        &child_key,
+                        depth + 1,
+                        child_deep,
+                        selected,
+                        mixed_scope,
+                        root_key,
+                        ancestors,
+                    );
                 }
             }
         }
@@ -1024,20 +1058,46 @@ pub fn scan(opts: &ScanOptions, progress: &mut dyn FnMut(&str)) -> ScanResult {
         progress,
     };
 
-    let mut started: Vec<String> = Vec::new();
+    let mut started: Vec<(String, bool)> = Vec::new();
     // 祖先目录集只算一次；只在真有选中项时才需要
     let ancestors: Option<HashSet<String>> = selected_keys.as_ref().map(selected_ancestors);
-    for start in &roots {
+    for (start, start_is_dir) in &roots {
         let start_key = nkey(start);
-        if started.iter().any(|seen| under(&start_key, &nkey(seen))) {
+        if started
+            .iter()
+            .any(|(seen, seen_is_dir)| *seen_is_dir && under(&start_key, &nkey(seen)))
+        {
             continue; // 已经包含在更上层的起点里
         }
-        started.push(start.clone());
-        // 从 root 出发时递归与否听用户的；从"root 之外的选中目录"出发时，
-        // 那是用户明确拖进来的完整子树，一律扫全。
-        let deep = !(root_key.is_empty() || under(&start_key, &root_key));
-        walker.walk_dir(start, &start_key, 0, deep, &selected_keys, mixed_scope,
-                        &root_key, ancestors.as_ref());
+        started.push((start.clone(), *start_is_dir));
+        if *start_is_dir {
+            // 从 root 出发时递归与否听用户的；从"root 之外的选中目录"出发时，
+            // 那是用户明确拖进来的完整子树，一律扫全。
+            let deep = !(root_key.is_empty() || under(&start_key, &root_key));
+            walker.walk_dir(
+                start,
+                &start_key,
+                0,
+                deep,
+                &selected_keys,
+                mixed_scope,
+                &root_key,
+                ancestors.as_ref(),
+            );
+        } else {
+            // 明确拖入的普通文件：只评估这个文件，deep=false 仍必须命中 selected。
+            let name = pathops::basename(start);
+            walker.take_selected(
+                start.clone(),
+                start_key,
+                name,
+                false,
+                &selected_keys,
+                false,
+                mixed_scope,
+                &root_key,
+            );
+        }
     }
 
     res.skipped = skipped;
@@ -1091,7 +1151,9 @@ pub fn sort_indices(items: &[SortItem], mode: &str) -> Vec<usize> {
         "mtime" | "ctime" | "size" => {
             let vals: Vec<f64> = items.iter().map(|it| val(it, base)).collect();
             order.sort_by(|&a, &b| {
-                let ord = vals[a].partial_cmp(&vals[b]).unwrap_or(std::cmp::Ordering::Equal);
+                let ord = vals[a]
+                    .partial_cmp(&vals[b])
+                    .unwrap_or(std::cmp::Ordering::Equal);
                 if reverse { ord.reverse() } else { ord }
             });
         }
@@ -1116,7 +1178,11 @@ pub fn sort_indices(items: &[SortItem], mode: &str) -> Vec<usize> {
 pub fn sort_items(items: &mut [ScanItem], mode: &str) {
     let refs: Vec<SortItem> = items
         .iter()
-        .map(|it| SortItem { name: &it.name, path: &it.path, meta: it.meta.as_ref() })
+        .map(|it| SortItem {
+            name: &it.name,
+            path: &it.path,
+            meta: it.meta.as_ref(),
+        })
         .collect();
     let order = sort_indices(&refs, mode);
     let mut taken: Vec<Option<ScanItem>> = items.iter().cloned().map(Some).collect();
@@ -1159,5 +1225,70 @@ mod tests {
         assert_eq!(kind_of("a", true, None, None), KIND_DIR);
         // os.path.splitext 忽略开头的点：".jpg" 没有扩展名
         assert_eq!(kind_of(".jpg", false, None, None), KIND_FILE);
+    }
+
+    #[test]
+    fn strict_selection_outside_root_includes_only_the_selected_file_not_siblings() {
+        let base = std::env::temp_dir().join(format!(
+            "filecat_scan_strict_file_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let root = base.join("root");
+        let other = base.join("other");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(root.join("root.txt"), b"root").unwrap();
+        let picked = other.join("picked.txt");
+        fs::write(&picked, b"picked").unwrap();
+        fs::write(other.join("sibling.txt"), b"sibling").unwrap();
+        let opts = ScanOptions {
+            root: root.to_string_lossy().into_owned(),
+            recursive: false,
+            selected: Some(vec![picked.to_string_lossy().into_owned()]),
+            strict_selected: true,
+            ..ScanOptions::default()
+        };
+        let mut progress = |_: &str| {};
+        let found: Vec<String> = scan(&opts, &mut progress)
+            .items
+            .into_iter()
+            .map(|i| i.name)
+            .collect();
+        assert_eq!(found, vec!["picked.txt"], "不能带入同目录的 sibling.txt");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn selected_directory_outside_root_still_includes_its_whole_subtree() {
+        let base = std::env::temp_dir().join(format!(
+            "filecat_scan_strict_dir_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let root = base.join("root");
+        let picked_dir = base.join("picked");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(picked_dir.join("nested")).unwrap();
+        fs::write(root.join("root.txt"), b"root").unwrap();
+        fs::write(picked_dir.join("top.txt"), b"top").unwrap();
+        fs::write(picked_dir.join("nested").join("deep.txt"), b"deep").unwrap();
+        fs::write(base.join("outside.txt"), b"outside").unwrap();
+        let opts = ScanOptions {
+            root: root.to_string_lossy().into_owned(),
+            recursive: false,
+            selected: Some(vec![picked_dir.to_string_lossy().into_owned()]),
+            strict_selected: true,
+            ..ScanOptions::default()
+        };
+        let mut progress = |_: &str| {};
+        let mut found: Vec<String> = scan(&opts, &mut progress)
+            .items
+            .into_iter()
+            .map(|i| i.name)
+            .collect();
+        found.sort();
+        assert_eq!(found, vec!["deep.txt", "top.txt"]);
+        let _ = fs::remove_dir_all(&base);
     }
 }

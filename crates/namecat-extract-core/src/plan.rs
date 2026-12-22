@@ -10,7 +10,7 @@ use crate::model::{
     ConflictPolicy, Error, ExtractMode, ExtractOptions, ExtractPlan, FileStatus, PlanItem,
     ScannedFile,
 };
-use crate::scan::{scan, ScanOutput};
+use crate::scan::{ScanOutput, scan};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -36,26 +36,35 @@ pub fn build_plan(opts: &ExtractOptions) -> crate::model::Result<ExtractPlan> {
 /// - `plan.root` 必须与 `opts.root` 指向同一目录；`plan.conflict` 必须与 opts 一致。
 /// - 每个 source / target 都必须位于 root 之内，且 target != source。
 /// - `overwritten` 只允许在 Overwrite 策略下为 true；且同一目标最多一个覆盖项。
-pub fn validate_for_execute(
-    plan: &ExtractPlan,
-    opts: &ExtractOptions,
-) -> crate::model::Result<()> {
+pub fn validate_for_execute(plan: &ExtractPlan, opts: &ExtractOptions) -> crate::model::Result<()> {
     if plan.conflict != opts.conflict {
-        return Err(Error::Invalid("计划的冲突策略与当前选项不一致，请重新扫描预览"));
+        return Err(Error::Invalid(
+            "计划的冲突策略与当前选项不一致，请重新扫描预览",
+        ));
+    }
+    if plan.mode != opts.mode
+        || plan.max_depth != opts.max_depth
+        || plan.kind != opts.kind
+        || plan.exclude_dirs != opts.normalized_exclude_dirs()
+        || plan.exclude_exts != opts.normalized_exclude_exts()
+        || plan.clean_empty_dirs != opts.clean_empty_dirs
+    {
+        return Err(Error::Invalid(
+            "计划的搬运/筛选选项与当前选项不一致，请重新扫描预览",
+        ));
     }
     let root = crate::fs::canonical_plain(Path::new(&opts.root))
         .unwrap_or_else(|_| PathBuf::from(&opts.root));
     // plan.root 必须就是本次扫描的根，防止拿 A 目录的计划去 B 目录执行
-    let plan_root = crate::fs::canonical_plain(&plan.root)
-        .unwrap_or_else(|_| plan.root.clone());
+    let plan_root = crate::fs::canonical_plain(&plan.root).unwrap_or_else(|_| plan.root.clone());
     if norm(&plan_root) != norm(&root) {
-        return Err(Error::Invalid("计划对应的目标文件夹与当前选项不一致，请重新扫描预览"));
+        return Err(Error::Invalid(
+            "计划对应的目标文件夹与当前选项不一致，请重新扫描预览",
+        ));
     }
     // 用组件比较而非字符串前缀：C:\data 不能匹配 C:\data2\...；
     // fs::is_within 还会拒绝含 `..` 的越界路径（伪造计划校验）。
-    let within = |p: &Path| -> bool {
-        crate::fs::is_within(p, &root)
-    };
+    let within = |p: &Path| -> bool { crate::fs::is_within(p, &root) };
     let mut overwrite_targets: HashSet<String> = HashSet::new();
     for it in &plan.items {
         if matches!(
@@ -65,7 +74,9 @@ pub fn validate_for_execute(
             return Err(Error::Invalid("计划已执行过，请重新扫描预览后再执行"));
         }
         if !within(&it.source) || !within(&it.target) {
-            return Err(Error::Invalid("计划中存在超出目标文件夹范围的路径，请重新扫描预览"));
+            return Err(Error::Invalid(
+                "计划中存在超出目标文件夹范围的路径，请重新扫描预览",
+            ));
         }
         // Skip 项（已在目标位置）本来就是 target == source，属合法计划；
         // 只有真正要搬运的项才禁止自我搬运。
@@ -73,12 +84,16 @@ pub fn validate_for_execute(
             return Err(Error::Invalid("计划中存在源与目标相同的项，请重新扫描预览"));
         }
         if it.overwritten && opts.conflict != ConflictPolicy::Overwrite {
-            return Err(Error::Invalid("非覆盖策略的计划里出现了覆盖标记，请重新扫描预览"));
+            return Err(Error::Invalid(
+                "非覆盖策略的计划里出现了覆盖标记，请重新扫描预览",
+            ));
         }
         if it.overwritten {
             let key = norm(&it.target);
             if !overwrite_targets.insert(key) {
-                return Err(Error::Invalid("覆盖策略下多个文件指向同一目标，请重新扫描或改用自动改名"));
+                return Err(Error::Invalid(
+                    "覆盖策略下多个文件指向同一目标，请重新扫描或改用自动改名",
+                ));
             }
         }
     }
@@ -92,7 +107,12 @@ pub fn plan_looks_executed(plan: &ExtractPlan) -> bool {
     let actionable: Vec<&PlanItem> = plan
         .items
         .iter()
-        .filter(|it| !matches!(it.status, FileStatus::Skip | FileStatus::Error | FileStatus::Done))
+        .filter(|it| {
+            !matches!(
+                it.status,
+                FileStatus::Skip | FileStatus::Error | FileStatus::Done
+            )
+        })
         .collect();
     if actionable.is_empty() {
         return false;
@@ -100,9 +120,9 @@ pub fn plan_looks_executed(plan: &ExtractPlan) -> bool {
     // 只要存在「源已消失、目标已出现」的项就说明这批至少被部分执行过；
     // 用 all() 会让部分搬移（停止/失败后）蒙混过关，再执行会生成第二份日志，
     // 把第一批文件的撤销记录挤到 undo_latest 够不着的位置。
-    actionable.iter().any(|it| {
-        !crate::fs::file_exists(&it.source) && crate::fs::file_exists(&it.target)
-    })
+    actionable
+        .iter()
+        .any(|it| !crate::fs::file_exists(&it.source) && crate::fs::file_exists(&it.target))
 }
 
 /// 纯函数版：给定扫描快照算计划，便于单元测试注入数据。
@@ -189,10 +209,10 @@ pub fn plan_from_scanned(opts: &ExtractOptions, root: &Path, scanned: &ScanOutpu
                     let (stem, ext) = split_name(&f.name);
                     let key = (base_dir.clone(), stem, ext);
                     let start = name_counters.get(&key).copied().unwrap_or(2);
-                    let ((new_name, path), used) = unique_name_checked(
-                        &base_dir, &f.name, &occupied, start,
-                        &|p| crate::fs::file_exists(p),
-                    );
+                    let ((new_name, path), used) =
+                        unique_name_checked(&base_dir, &f.name, &occupied, start, &|p| {
+                            crate::fs::file_exists(p)
+                        });
                     name_counters.insert(key, used + 1);
                     target = path;
                     renamed = true;
@@ -243,6 +263,10 @@ pub fn plan_from_scanned(opts: &ExtractOptions, root: &Path, scanned: &ScanOutpu
         root: root.to_path_buf(),
         mode: opts.mode,
         conflict: opts.conflict,
+        kind: opts.kind,
+        exclude_dirs: opts.normalized_exclude_dirs(),
+        exclude_exts: opts.normalized_exclude_exts(),
+        clean_empty_dirs: opts.clean_empty_dirs,
         max_depth: opts.max_depth,
         items,
         empty_dir_candidates: scanned.dirs_deepest_first.clone(),

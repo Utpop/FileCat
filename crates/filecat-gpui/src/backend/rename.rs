@@ -397,7 +397,22 @@ fn compute_plan_core(
             is_dir: it.is_dir,
         })
         .collect();
-    let assigned = plan::assign_numbers(&number_inputs, &popts);
+    let assigned = match plan::assign_numbers(&number_inputs, &popts) {
+        Ok(assigned) => assigned,
+        Err(err) => {
+            // 极值编号是参数错误，不是可执行计划；逐项标成 invalid 并原样保留名字，
+            // 不能退回 index 发号或让算术回绕后生成负数文件名。
+            let note = err.to_string();
+            return items
+                .iter()
+                .map(|it| PlannedItem {
+                    new_name: it.name.clone(),
+                    status: "error".to_string(),
+                    note: note.clone(),
+                })
+                .collect();
+        }
+    };
     let total = items.len() as i64;
     let rows: Vec<ValidateRow> = items
         .iter()
@@ -517,7 +532,10 @@ pub fn build_llm_call(
             is_dir: it.is_dir,
         })
         .collect();
-    let assigned = plan::assign_numbers(&number_inputs, &popts);
+    let assigned = match plan::assign_numbers(&number_inputs, &popts) {
+        Ok(assigned) => assigned,
+        Err(_) => return None,
+    };
     let item_table = suggestions.map(|m| Arc::new(m.clone()));
     let total = items.len() as i64;
     let prefix = &chain[..rule_index];

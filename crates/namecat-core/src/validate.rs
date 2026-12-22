@@ -455,7 +455,10 @@ mod tests {
             FakeItem::new("C:\\a", "a.txt", false).renamed("b.txt"),
             FakeItem::new("C:\\a", "b.txt", false).renamed("c.txt"),
         ];
-        let fs = FakeFs::new(&["C:\\a\\a.txt", "C:\\a\\b.txt", "C:\\a\\c.txt"], &["C:\\a"]);
+        let fs = FakeFs::new(
+            &["C:\\a\\a.txt", "C:\\a\\b.txt", "C:\\a\\c.txt"],
+            &["C:\\a"],
+        );
         let rep = run(&items, None, &fs);
         assert_eq!(rep.conflict, 2);
     }
@@ -509,4 +512,3 @@ mod tests {
         assert_eq!(items[0].status(), ST_SKIP);
     }
 }
-

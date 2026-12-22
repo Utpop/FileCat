@@ -26,8 +26,7 @@ pub fn long_path(path: &Path) -> Result<Vec<u16>> {
         use std::os::windows::ffi::OsStrExt;
         let mut units: Vec<u16> = abs.as_os_str().encode_wide().collect();
         let is_verbatim = units.starts_with(&[92, 92, 63, 92]); // \\?\
-        let is_unc = !is_verbatim
-            && units.starts_with(&[92, 92]); // \\server\share
+        let is_unc = !is_verbatim && units.starts_with(&[92, 92]); // \\server\share
         let mut wide: Vec<u16> = if is_verbatim {
             Vec::new()
         } else if is_unc {
@@ -93,7 +92,7 @@ pub fn fs_metadata(path: &Path) -> Option<MetadataLite> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Storage::FileSystem::{
-            GetFileAttributesW, FILE_ATTRIBUTE_REPARSE_POINT, INVALID_FILE_ATTRIBUTES,
+            FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesW, INVALID_FILE_ATTRIBUTES,
         };
         let wide = win_path(path).ok()?;
         let attrs = unsafe { GetFileAttributesW(wide.as_ptr()) };
@@ -150,9 +149,7 @@ pub fn move_no_replace(source: &Path, target: &Path) -> Result<()> {
     }
     #[cfg(windows)]
     {
-        use windows_sys::Win32::Storage::FileSystem::{
-            MoveFileExW, MOVEFILE_COPY_ALLOWED,
-        };
+        use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_COPY_ALLOWED, MoveFileExW};
         let src = win_path(source)?;
         let dst = win_path(target)?;
         let flags = MOVEFILE_COPY_ALLOWED;

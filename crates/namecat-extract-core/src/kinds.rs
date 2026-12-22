@@ -15,17 +15,16 @@ use crate::model::ExtractKind;
 
 /// 视频类扩展名（含全部小写、带点，供 ends_with 匹配）。
 pub const VIDEO_EXTS: &[&str] = &[
-    ".mp4", ".m4v", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".f4v", ".webm",
-    ".mpg", ".mpeg", ".m2v", ".ts", ".m2ts", ".mts", ".vob", ".ogv", ".ogm",
-    ".rm", ".rmvb", ".3gp", ".3g2", ".asf", ".divx", ".mxf", ".dv", ".mod",
+    ".mp4", ".m4v", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".f4v", ".webm", ".mpg", ".mpeg",
+    ".m2v", ".ts", ".m2ts", ".mts", ".vob", ".ogv", ".ogm", ".rm", ".rmvb", ".3gp", ".3g2", ".asf",
+    ".divx", ".mxf", ".dv", ".mod",
 ];
 
 /// 图片类扩展名（含全部小写、带点，供 ends_with 匹配）。
 pub const IMAGE_EXTS: &[&str] = &[
-    ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".bmp", ".dib", ".webp",
-    ".tif", ".tiff", ".heic", ".heif", ".avif", ".svg", ".ico", ".cur",
-    ".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf",
-    ".srw", ".pef", ".psd", ".ai", ".eps",
+    ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".bmp", ".dib", ".webp", ".tif", ".tiff",
+    ".heic", ".heif", ".avif", ".svg", ".ico", ".cur", ".raw", ".cr2", ".cr3", ".nef", ".arw",
+    ".dng", ".orf", ".rw2", ".raf", ".srw", ".pef", ".psd", ".ai", ".eps",
 ];
 
 /// 某个类型对应的扩展名表；「全部」没有表（不筛）。

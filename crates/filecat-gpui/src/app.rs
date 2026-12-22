@@ -15,7 +15,7 @@ use crate::backend::prefs;
 use crate::pages::extract::ExtractPage;
 use crate::pages::history::HistoryPage;
 use crate::pages::llm::LlmPage;
-use crate::pages::workspace::WorkspacePage;
+use crate::pages::workspace::{ApplySnapshot, WorkspacePage};
 use crate::theme::*;
 use crate::widgets::*;
 
@@ -141,6 +141,7 @@ pub struct PendingUndo {
 pub struct PendingApply {
     pub count: usize,
     pub skipped: usize,
+    pub snapshot: ApplySnapshot,
 }
 
 pub struct FileCatApp {
@@ -155,6 +156,8 @@ pub struct FileCatApp {
     pub pending_apply: Option<PendingApply>,
     pub pending_extract_apply: bool,
     pub pending_extract_undo: bool,
+    pub undo_running: bool,
+    pub history_generation: u64,
     pub help_open: bool,
     pub focus_handle: FocusHandle,
     pub initial_focus_done: bool,
@@ -196,6 +199,8 @@ impl FileCatApp {
             pending_apply: None,
             pending_extract_apply: false,
             pending_extract_undo: false,
+            undo_running: false,
+            history_generation: 0,
             help_open: false,
             focus_handle: cx.focus_handle(),
             initial_focus_done: false,
@@ -219,8 +224,7 @@ impl FileCatApp {
         {
             app.workspace.root = app.workspace.path_input.read(cx).text().trim().to_string();
             app.status_path = app.workspace.root.clone().into();
-            app.workspace.scan();
-            app.status = format!("已扫描 {} 项", app.workspace.scanned).into();
+            app.workspace.scan(cx);
         }
         if active == Page::Workspace
             && std::env::var("FILECAT_GPUI_DEMO_RULE").is_ok_and(|v| v == "1")
@@ -281,24 +285,7 @@ impl FileCatApp {
                     this.llm.suppress_dirty_notifications -= 1;
                     return;
                 }
-                this.llm.dirty = true;
-                this.llm.last_test = None;
-                if this.llm.probing || this.llm.fetching {
-                    if this.llm.probing {
-                        this.llm
-                            .probe_cancel
-                            .store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                    if this.llm.fetching {
-                        this.llm
-                            .fetch_cancel
-                            .store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                    this.llm.probe_generation = this.llm.probe_generation.wrapping_add(1);
-                    this.llm.fetch_generation = this.llm.fetch_generation.wrapping_add(1);
-                    this.llm.probing = false;
-                    this.llm.fetching = false;
-                }
+                this.llm.mark_config_changed();
                 cx.notify();
             })
             .detach();
@@ -321,7 +308,7 @@ impl FileCatApp {
     /// 工作台存在启用的 LLM 规则时，后台批量请求建议并回填原生算名。
     /// 使用与供应商配置页相同的本机配置/DPAPI 密钥，不经过 Python。
     pub fn start_workspace_llm(&mut self, cx: &mut Context<Self>) {
-        if self.workspace.llm_running {
+        if self.workspace.llm_running || self.workspace.executing || self.workspace.scanning {
             return;
         }
         let Some(scan) = self.workspace.scan_result.as_ref() else {
@@ -475,10 +462,7 @@ impl FileCatApp {
         self.active = page;
         match page {
             Page::History => {
-                self.history.reload();
-                if self.history.loaded {
-                    self.status = self.history.message.clone().into();
-                }
+                self.reload_history(cx);
             }
             Page::Llm => {
                 let cancelled = self.llm.reload(cx);
@@ -491,6 +475,30 @@ impl FileCatApp {
             _ => {}
         }
         cx.notify();
+    }
+
+    /// 后台读取两类撤销日志，避免切到执行记录页或撤销后刷新时卡住 UI。
+    pub fn reload_history(&mut self, cx: &mut Context<Self>) {
+        self.history_generation = self.history_generation.wrapping_add(1);
+        let generation = self.history_generation;
+        let root = self.history.root.clone();
+        cx.spawn(async move |this, cx| {
+            let rows = cx
+                .background_executor()
+                .spawn(async move { crate::backend::history::load_rows(&root) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.history_generation != generation {
+                    return;
+                }
+                this.history.apply_rows(rows);
+                if this.history.loaded {
+                    this.status = this.history.message.clone().into();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn request_undo(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -542,61 +550,216 @@ impl FileCatApp {
         let Some(pending) = self.pending_undo.take() else {
             return;
         };
+        if self.undo_running {
+            self.status = "已有撤销任务正在后台执行".into();
+            cx.notify();
+            return;
+        }
         let Some(row) = self.history.rows.get(pending.index).cloned() else {
             return;
         };
-        let text = if pending.is_extract {
-            match extract_logs::undo_path(std::path::Path::new(&row.path), &NoProgress) {
-                Ok(r) => {
-                    let mut text = format!(
-                        "文件提取撤销完成：成功 {} · 跳过 {} · 失败 {} · 恢复目录 {}",
-                        r.succeeded, r.skipped, r.failed, r.restored_dirs
-                    );
-                    if !r.complete {
-                        text.push_str("（日志与备份已保留，可再次撤销）");
-                    }
-                    text
-                }
-                Err(err) => format!("撤销失败：{err}"),
-            }
-        } else {
-            let mut progress = |_: usize, _: usize, _: &str| {};
-            match rename_logs::undo(&row.path, &mut progress) {
-                Ok((true, _)) => "重命名撤销完成".into(),
-                Ok((false, errors)) => format!("重命名撤销有 {} 处未完成", errors.len()),
-                Err(err) => format!("撤销失败：{err}"),
-            }
-        };
-        self.status = text.into();
-        self.history.reload();
+        self.undo_running = true;
+        self.status = "正在后台撤销…".into();
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            let is_extract = pending.is_extract;
+            let text = cx
+                .background_executor()
+                .spawn(async move {
+                    if is_extract {
+                        match extract_logs::undo_path(std::path::Path::new(&row.path), &NoProgress)
+                        {
+                            Ok(r) => {
+                                let mut text = format!(
+                                    "文件提取撤销完成：成功 {} · 跳过 {} · 失败 {} · 恢复目录 {}",
+                                    r.succeeded, r.skipped, r.failed, r.restored_dirs
+                                );
+                                if !r.complete {
+                                    text.push_str("（日志与备份已保留，可再次撤销）");
+                                }
+                                text
+                            }
+                            Err(err) => format!("撤销失败：{err}"),
+                        }
+                    } else {
+                        let mut progress = |_: usize, _: usize, _: &str| {};
+                        match rename_logs::undo(&row.path, &mut progress) {
+                            Ok((true, _)) => "重命名撤销完成".into(),
+                            Ok((false, errors)) if errors.is_empty() => {
+                                "重命名撤销有未完成项".into()
+                            }
+                            Ok((false, errors)) => format!(
+                                "重命名撤销有 {} 处未完成：{}",
+                                errors.len(),
+                                errors.join("；")
+                            ),
+                            Err(err) => format!("撤销失败：{err}"),
+                        }
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.undo_running = false;
+                this.status = text.into();
+                this.reload_history(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
-    fn confirm_apply(&mut self, cx: &mut Context<Self>) {
-        self.pending_apply = None;
-        let Some(result) = self.workspace.execute_plan(cx) else {
-            self.status = "没有可执行的计划".into();
+    /// 提取页“撤销上次”：后台执行 core undo_latest，不占 UI 线程。
+    fn confirm_extract_undo(&mut self, cx: &mut Context<Self>) {
+        if self.undo_running {
+            self.status = "已有撤销任务正在后台执行".into();
+            cx.notify();
+            return;
+        }
+        self.undo_running = true;
+        self.status = "正在后台撤销上次提取…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    extract_logs::undo_latest(&crate::backend::data_root_string(), &NoProgress)
+                        .map_err(|e| e.to_string())
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.undo_running = false;
+                let text = match result {
+                    Ok(r) => {
+                        let mut msg = format!(
+                            "文件提取撤销完成：成功 {} · 跳过 {} · 失败 {} · 恢复目录 {}",
+                            r.succeeded, r.skipped, r.failed, r.restored_dirs
+                        );
+                        if !r.complete {
+                            msg.push_str("（日志与备份已保留，可再次撤销）");
+                        }
+                        this.extract.invalidate_plan(&msg);
+                        msg
+                    }
+                    Err(err) => format!("撤销失败：{err}"),
+                };
+                this.status = text.into();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 冻结当前计划并打开确认框；忙碌或没有 ok 项时不打开。
+    pub fn request_workspace_apply(&mut self, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.workspace.apply_snapshot() else {
+            self.status = if self.workspace.scanning || self.workspace.planning {
+                "预览仍在计算，请等待完成后再执行".into()
+            } else if self.workspace.executing {
+                "已有重命名任务正在执行".into()
+            } else {
+                "没有可执行的计划".into()
+            };
             cx.notify();
             return;
         };
-        let mut text = if result.failed > 0 {
-            format!(
-                "重命名部分完成：成功 {} · 失败 {}",
-                result.done, result.failed
-            )
-        } else if result.done > 0 {
-            format!("重命名完成：成功 {} 项，已写入撤销日志", result.done)
-        } else {
-            "没有文件被重命名".to_string()
-        };
-        if !result.errors.is_empty() {
-            text.push_str(&format!(" · {}", result.errors.join("；")));
-        }
-        if !result.warning.is_empty() {
-            text.push_str(&format!("（{}）", result.warning));
-        }
-        self.status = text.into();
+        let ok = snapshot.planned.iter().filter(|p| p.status == "ok").count();
+        let skipped = snapshot.planned.len().saturating_sub(ok);
+        self.pending_apply = Some(PendingApply {
+            count: ok,
+            skipped,
+            snapshot,
+        });
         cx.notify();
+    }
+
+    /// 任一模态层打开时屏蔽全局快捷键，避免背景页面在确认过程中被 F5/切页改写。
+    fn modal_open(&self) -> bool {
+        self.pending_undo.is_some()
+            || self.pending_apply.is_some()
+            || self.pending_extract_apply
+            || self.pending_extract_undo
+            || self.help_open
+            || self.workspace.rule_picker.is_some()
+            || self.workspace.save_preset_open
+            || self.workspace.rename_preset_path.is_some()
+            || self.workspace.pending_preset_delete.is_some()
+            || self.workspace.advanced_open
+            || self.workspace.presets_open
+    }
+
+    fn confirm_apply(&mut self, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending_apply.take() else {
+            return;
+        };
+        if pending.snapshot.revision != self.workspace.plan_revision
+            || self.workspace.scanning
+            || self.workspace.planning
+            || self.workspace.executing
+        {
+            self.status = "计划或扫描结果已变化，本次确认已失效；请重新预览后再执行".into();
+            cx.notify();
+            return;
+        }
+        // 开始执行即冻结当前计划版本；在途 LLM/旧计划任务都被作废，完成后由
+        // 后台线程使用快照落盘，不再读取任何可变的界面状态。
+        self.workspace.executing = true;
+        self.workspace.plan_generation = self.workspace.plan_generation.wrapping_add(1);
+        self.workspace.planning = false;
+        self.workspace.plan_revision = self.workspace.plan_revision.wrapping_add(1);
+        if self.workspace.llm_running {
+            self.workspace
+                .llm_cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.workspace.llm_generation = self.workspace.llm_generation.wrapping_add(1);
+            self.workspace.llm_running = false;
+        }
+        let snapshot = pending.snapshot;
+        self.status = "正在后台执行重命名…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::backend::rename::apply_plan(
+                        &snapshot.root,
+                        &snapshot.items,
+                        &snapshot.planned,
+                        &snapshot.rules,
+                        &crate::backend::rename_log_dir().to_string_lossy(),
+                    )
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.workspace.executing = false;
+                let mut text = if result.failed > 0 {
+                    format!(
+                        "重命名部分完成：成功 {} · 失败 {}",
+                        result.done, result.failed
+                    )
+                } else if result.done > 0 {
+                    format!("重命名完成：成功 {} 项，已写入撤销日志", result.done)
+                } else {
+                    "没有文件被重命名".to_string()
+                };
+                if !result.errors.is_empty() {
+                    text.push_str(&format!(" · {}", result.errors.join("；")));
+                }
+                if !result.warning.is_empty() {
+                    text.push_str(&format!("（{}）", result.warning));
+                }
+                let done = result.done;
+                let failed = result.failed;
+                if done > 0 {
+                    this.workspace.scan(cx);
+                } else if failed > 0 {
+                    // 全失败时磁盘未变，保留原计划；用户可修正占用后重试预览。
+                    this.workspace.plan_revision = this.workspace.plan_revision.wrapping_add(1);
+                }
+                this.status = text.into();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn header(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -962,10 +1125,7 @@ impl FileCatApp {
                                 .child(button("extract-undo-confirm", "撤销上次", ButtonKind::Primary, None, false).on_click(
                                     cx.listener(|this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
                                         this.pending_extract_undo = false;
-                                        match this.extract.undo_latest_native(cx) {
-                                            Ok(msg) | Err(msg) => this.status = msg.into(),
-                                        }
-                                        cx.notify();
+                                        this.confirm_extract_undo(cx);
                                     }),
                                 )),
                         ),
@@ -1218,7 +1378,7 @@ impl FileCatApp {
                 if let Ok(i) = value.parse::<usize>() {
                     self.workspace.sort_idx = i;
                     if self.workspace.scan_result.is_some() {
-                        self.workspace.scan();
+                        self.workspace.scan(cx);
                     }
                 }
             }
@@ -1248,8 +1408,7 @@ impl FileCatApp {
             }
             "llm-protocol" => {
                 self.llm.cfg.protocol = value.to_string();
-                self.llm.dirty = true;
-                self.llm.last_test = None;
+                self.llm.mark_config_changed();
             }
             "llm-preset" => {
                 let Some(preset) = namecat_core::provider::PROVIDER_PRESETS
@@ -1278,14 +1437,12 @@ impl FileCatApp {
                 self.llm
                     .models_url_input
                     .update(cx, |input, cx| input.set_text(models_url, cx));
-                self.llm.dirty = true;
-                self.llm.last_test = None;
+                self.llm.mark_config_changed();
             }
             "llm-model" => {
                 if self.llm.cfg.models.iter().any(|model| model == value) {
                     self.llm.cfg.model = value.to_string();
-                    self.llm.dirty = true;
-                    self.llm.last_test = None;
+                    self.llm.mark_config_changed();
                 }
             }
             _ => {}
@@ -1393,6 +1550,9 @@ impl Render for FileCatApp {
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(
                 |this: &mut FileCatApp, event: &gpui::KeyDownEvent, _window: &mut Window, cx| {
+                    if this.modal_open() {
+                        return;
+                    }
                     let key = event.keystroke.key.as_str();
                     match root_shortcut(key, event.keystroke.modifiers.control, this.active) {
                         Some(RootShortcut::Goto(page)) => {
@@ -1402,32 +1562,10 @@ impl Render for FileCatApp {
                             this.workspace.root =
                                 this.workspace.path_input.read(cx).text().trim().to_string();
                             this.status_path = this.workspace.root.clone().into();
-                            this.workspace.scan();
-                            if !this.workspace.rules.is_empty() {
-                                this.workspace.recompute(cx);
-                            }
-                            this.status = if this.workspace.root.is_empty() {
-                                "请先选择要处理的文件夹".into()
-                            } else {
-                                format!("已扫描 {} 项", this.workspace.scanned).into()
-                            };
-                            cx.notify();
+                            this.workspace.scan(cx);
                         }
                         Some(RootShortcut::ConfirmWorkspaceApply) => {
-                            if let Some(plan) = this.workspace.plan.as_ref() {
-                                let ok = plan
-                                    .iter()
-                                    .enumerate()
-                                    .filter(|(i, p)| {
-                                        p.status == "ok" && !this.workspace.unchecked.contains(i)
-                                    })
-                                    .count();
-                                let skipped = plan.len().saturating_sub(ok);
-                                if ok > 0 {
-                                    this.pending_apply = Some(PendingApply { count: ok, skipped });
-                                    cx.notify();
-                                }
-                            }
+                            this.request_workspace_apply(cx);
                         }
                         None => {}
                     }

@@ -24,13 +24,15 @@ struct Fails(Vec<String>);
 impl Fails {
     fn check(&mut self, label: String, got: String, want: String) {
         if got != want {
-            self.0.push(format!("{label}\n    期望 {want:?}\n    实得 {got:?}"));
+            self.0
+                .push(format!("{label}\n    期望 {want:?}\n    实得 {got:?}"));
         }
     }
 
     fn check_opt(&mut self, label: String, got: Option<String>, want: Option<String>) {
         if got != want {
-            self.0.push(format!("{label}\n    期望 {want:?}\n    实得 {got:?}"));
+            self.0
+                .push(format!("{label}\n    期望 {want:?}\n    实得 {got:?}"));
         }
     }
 
@@ -99,13 +101,21 @@ fn matches_ntpath() {
     for case in d["normpath"].as_array().unwrap() {
         let arr = case.as_array().unwrap();
         let p = s(&arr[0]);
-        f.check(format!("normpath({p:?})"), pathops::normpath(&p), s(&arr[1]));
+        f.check(
+            format!("normpath({p:?})"),
+            pathops::normpath(&p),
+            s(&arr[1]),
+        );
         total += 1;
     }
     for case in d["normcase"].as_array().unwrap() {
         let arr = case.as_array().unwrap();
         let p = s(&arr[0]);
-        f.check(format!("normcase({p:?})"), pathops::normcase(&p), s(&arr[1]));
+        f.check(
+            format!("normcase({p:?})"),
+            pathops::normcase(&p),
+            s(&arr[1]),
+        );
         total += 1;
     }
     for case in d["abspath"].as_array().unwrap() {

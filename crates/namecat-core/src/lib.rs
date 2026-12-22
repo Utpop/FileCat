@@ -7,8 +7,8 @@
 
 pub mod consts;
 pub mod context;
-pub mod error;
 pub mod ctx;
+pub mod error;
 pub mod filetype;
 pub mod http;
 pub mod llm;
@@ -56,7 +56,11 @@ pub fn build_info() -> BuildInfo {
     BuildInfo {
         app_name: consts::APP_NAME,
         app_ver: APP_VER,
-        profile: if cfg!(debug_assertions) { "debug" } else { "release" },
+        profile: if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        },
         modules: RUST_MODULES,
     }
 }

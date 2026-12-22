@@ -132,7 +132,11 @@ pub fn describe_io_error(exc: &std::io::Error) -> String {
 /// 所以路径里的反斜杠会变成两个（`C:////a////b`）。要跟它逐字一致只能用同一套转义。
 fn py_repr(text: &str) -> String {
     // CPython 的 repr 优先用单引号；仅当字符串含 ' 且不含 " 时改用双引号。
-    let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
+    let quote = if text.contains('\'') && !text.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
     let mut out = String::with_capacity(text.len() + 2);
     out.push(quote);
     for c in text.chars() {
@@ -141,7 +145,10 @@ fn py_repr(text: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if c == quote => { out.push('\\'); out.push(c); }
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
             _ => out.push(c),
         }
     }
@@ -161,8 +168,16 @@ pub fn describe_rename_error(exc: &std::io::Error, src: &str, dst: &str) -> Stri
 }
 
 fn temp_name(dirname: &str) -> String {
-    let tag = uuid::Uuid::new_v4().simple().to_string();
-    pathops::join(&[dirname, &format!("{TEMP_PREFIX}{}", &tag[..8])])
+    // 使用完整随机段而不是只截前 8 位：同目录上万个条目时 32 位生日碰撞
+    // 会变成可观的失败概率，并触发整批回滚。这里再检查一次现存路径，
+    // 即使注入的随机源重复也不会覆盖已有文件。
+    loop {
+        let tag = uuid::Uuid::new_v4().simple().to_string();
+        let candidate = pathops::join(&[dirname, &format!("{TEMP_PREFIX}{tag}")]);
+        if !Path::new(&candidate).exists() {
+            return candidate;
+        }
+    }
 }
 
 /// 把校验通过的条目改名到位。
@@ -211,6 +226,8 @@ pub fn execute(items: &[ExecItem], progress: &mut dyn FnMut(usize, usize, &str))
                                 steps[j].error = "已回滚".to_string();
                             }
                             Err(_) => {
+                                // 文件仍停在 b_new，不能继续标成已落位并写进撤销日志。
+                                steps[j].ok = false;
                                 steps[j].error = format!("回滚失败：{b_new}");
                             }
                         }
@@ -264,32 +281,33 @@ pub fn execute(items: &[ExecItem], progress: &mut dyn FnMut(usize, usize, &str))
         }
     }
 
+    // 按时间顺序记录整个批次所有成功的真实改名动作：(步骤, from, to)。
+    // 任意后续步骤失败时只按这个全局操作栈逆序重放即可：先撤销父目录的
+    // 落位/临时改名，再撤销子文件，路径在每一步都重新成立。旧实现把回滚
+    // 清单放在 groups 循环内部，只能撤回当前目录组，之前落位的深层条目
+    // 会留在新名字上，违反“整批回滚”承诺。
+    let mut committed_ops: Vec<(usize, String, String)> = Vec::new();
+
     for (_key, group) in groups {
-        // (步骤下标, 中转前的真实路径, 临时名)
-        let mut moved: Vec<(usize, String, String)> = Vec::new();
+        let group_temp_start = committed_ops.len();
         for &idx in &group {
             let src = resolve(&dir_map, &steps[idx].old);
             let tmp = temp_name(&pathops::dirname(&src));
             cur += 1;
-            progress(
-                cur,
-                total,
-                &format!("临时移动 {}", pathops::basename(&src)),
-            );
+            progress(cur, total, &format!("临时移动 {}", pathops::basename(&src)));
             match rename_with_retry(&src, &tmp, 3) {
-                Ok(()) => moved.push((idx, src, tmp)),
+                Ok(()) => committed_ops.push((idx, src, tmp)),
                 Err(exc) => {
                     steps[idx].error = describe_rename_error(&exc, &src, &tmp);
-                    rollback_temps(&mut steps, &moved);
+                    rollback_committed(&mut steps, &committed_ops);
                     return steps;
                 }
             }
         }
 
-        // (步骤下标, 临时名, 目标名)
-        let mut final_steps: Vec<(usize, String, String)> = Vec::new();
-        for (idx, src, tmp) in moved.iter() {
-            let (idx, src, tmp) = (*idx, src.clone(), tmp.clone());
+        // 本组刚才成功挪到临时名的项依次落位。
+        let pending_temps: Vec<_> = committed_ops[group_temp_start..].iter().cloned().collect();
+        for (idx, src, tmp) in pending_temps {
             let dst = resolve(&dir_map, &steps[idx].new);
             cur += 1;
             progress(cur, total, &format!("落位 {}", pathops::basename(&dst)));
@@ -297,22 +315,7 @@ pub fn execute(items: &[ExecItem], progress: &mut dyn FnMut(usize, usize, &str))
                 Ok(()) => {}
                 Err(exc) => {
                     steps[idx].error = describe_rename_error(&exc, &tmp, &dst);
-                    // 已落位的先退回临时名，再让 rollback_temps 把它们连同还没
-                    // 落位的一起挪回**原名**。旧实现把已落位的从回滚列表里过滤
-                    // 掉了，于是这些文件永远停在 __nk_tmp_xxxx 上（内容在、名字
-                    // 没了），却报告"已回滚"。
-                    for (s2, t2, d2) in final_steps.iter().rev() {
-                        if Path::new(d2).exists() && rename_with_retry(d2, t2, 3).is_err() {
-                            steps[*s2].error = format!("回滚失败：{d2}");
-                        }
-                    }
-                    rollback_temps(&mut steps, &moved);
-                    for (s2, _t2, _d2) in final_steps.iter() {
-                        steps[*s2].ok = false;
-                        if steps[*s2].error.is_empty() {
-                            steps[*s2].error = "已回滚".to_string();
-                        }
-                    }
+                    rollback_committed(&mut steps, &committed_ops);
                     return steps;
                 }
             }
@@ -320,7 +323,7 @@ pub fn execute(items: &[ExecItem], progress: &mut dyn FnMut(usize, usize, &str))
             // 记进 step 才能让日志/撤销用对路径
             steps[idx].old = src;
             steps[idx].new = dst.clone();
-            final_steps.push((idx, tmp.clone(), dst.clone()));
+            committed_ops.push((idx, tmp.clone(), dst.clone()));
             if items[idx].is_dir {
                 dir_map.push((tmp, dst));
                 dir_map.sort_by(|a, b| b.0.chars().count().cmp(&a.0.chars().count()));
@@ -338,23 +341,30 @@ fn depth(path: &str) -> usize {
     path.matches('\\').count()
 }
 
-/// 把临时名挪回原名。
+/// 逆序撤销中转方案中**整个批次**已经完成的真实改名动作。
 ///
-/// 失败项的 error 里已经有真正的原因（哪个文件被占用/没权限），别用
-/// "已回滚"盖掉它 —— 那会让用户彻底查不到为什么失败。
-fn rollback_temps(steps: &mut [ExecStep], moved: &[(usize, String, String)]) {
-    for (idx, src, tmp) in moved.iter().rev() {
-        if Path::new(tmp).exists() {
-            match rename_with_retry(tmp, src, 3) {
-                Ok(()) => {
-                    steps[*idx].ok = false;
-                    if steps[*idx].error.is_empty() {
-                        steps[*idx].error = "已回滚".to_string();
-                    }
-                }
-                Err(_) => {
-                    steps[*idx].error = format!("回滚失败：{tmp}");
-                }
+/// 回滚成功的项统一标为未落位；回滚失败的项也必须标为未落位，并在错误里
+/// 同时写出它还停在哪、原本应回到哪，不能让日志把它当成成功项记录。
+fn rollback_committed(steps: &mut [ExecStep], committed: &[(usize, String, String)]) {
+    let mut touched = vec![false; steps.len()];
+    for (idx, from, to) in committed.iter().rev() {
+        touched[*idx] = true;
+        if rename_with_retry(to, from, 3).is_err() {
+            steps[*idx].ok = false;
+            let failure = format!("回滚失败：{to} 未能还原为 {from}");
+            if steps[*idx].error.is_empty() {
+                steps[*idx].error = failure;
+            } else {
+                steps[*idx].error.push('；');
+                steps[*idx].error.push_str(&failure);
+            }
+        }
+    }
+    for (i, step) in steps.iter_mut().enumerate() {
+        if touched[i] {
+            step.ok = false;
+            if step.error.is_empty() {
+                step.error = "已回滚".to_string();
             }
         }
     }
@@ -423,5 +433,73 @@ mod tests {
     fn depth_counts_backslashes() {
         assert_eq!(depth("C:\\a\\b\\c.txt"), 3);
         assert_eq!(depth("C:\\a.txt"), 1);
+    }
+
+    #[test]
+    fn temp_chain_failure_rolls_back_all_previously_committed_directory_groups() {
+        let base = std::env::temp_dir().join(format!(
+            "filecat_rename_tx_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let root_path = base.join("root");
+        let a_path = root_path.join("a_sub");
+        let b_path = root_path.join("b_block");
+        let child_path = a_path.join("child.txt");
+        let taken = root_path.join("taken");
+        std::fs::create_dir_all(&a_path).unwrap();
+        std::fs::create_dir_all(&b_path).unwrap();
+        std::fs::create_dir_all(&taken).unwrap();
+        std::fs::write(&child_path, b"payload").unwrap();
+        std::fs::write(taken.join("existing.txt"), b"keep").unwrap();
+
+        let root = root_path.to_string_lossy().into_owned();
+        let a = a_path.to_string_lossy().into_owned();
+        let b = b_path.to_string_lossy().into_owned();
+        let child = child_path.to_string_lossy().into_owned();
+        let items = [
+            ExecItem {
+                index: 0,
+                path: &a,
+                dirname: &root,
+                new_name: "z_new",
+                is_dir: true,
+            },
+            ExecItem {
+                index: 1,
+                path: &child,
+                dirname: &a,
+                new_name: "renamed.txt",
+                is_dir: false,
+            },
+            ExecItem {
+                index: 2,
+                path: &b,
+                dirname: &root,
+                new_name: "taken",
+                is_dir: true,
+            },
+        ];
+        let mut progress = |_: usize, _: usize, _: &str| {};
+        let steps = execute(&items, &mut progress);
+
+        assert!(steps.iter().all(|s| !s.ok), "{steps:?}");
+        assert!(child_path.exists(), "深层组已落位的子文件必须回滚原名");
+        assert_eq!(std::fs::read(&child_path).unwrap(), b"payload");
+        assert!(!a_path.join("renamed.txt").exists());
+        assert!(a_path.exists());
+        assert!(!root_path.join("z_new").exists());
+        assert!(b_path.exists());
+        assert_eq!(std::fs::read(taken.join("existing.txt")).unwrap(), b"keep");
+        assert!(steps[2].error.contains("WinError 183"), "{steps:?}");
+        assert_eq!(steps[0].error, "已回滚");
+        assert_eq!(steps[1].error, "已回滚");
+        let leftovers: Vec<_> = std::fs::read_dir(&root_path)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(TEMP_PREFIX))
+            .collect();
+        assert!(leftovers.is_empty(), "回滚后不能残留中转名");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -33,10 +33,7 @@ fn to_string(v: &[char]) -> String {
 pub fn splitroot(p: &str) -> (String, String, String) {
     let p = chars(p);
     // normp 只用于"哪里是分隔符"的判断，长度与 p 一致（替换 1:1）
-    let normp: Vec<char> = p
-        .iter()
-        .map(|&c| if c == '/' { '\\' } else { c })
-        .collect();
+    let normp: Vec<char> = p.iter().map(|&c| if c == '/' { '\\' } else { c }).collect();
     let at = |i: usize| normp.get(i).copied();
 
     if at(0) == Some('\\') {
@@ -75,7 +72,10 @@ fn find_from(v: &[char], target: char, from: usize) -> Option<usize> {
     if from > v.len() {
         return None;
     }
-    v[from..].iter().position(|&c| c == target).map(|i| i + from)
+    v[from..]
+        .iter()
+        .position(|&c| c == target)
+        .map(|i| i + from)
 }
 
 /// `os.path.split` → (head, tail)。head 末尾的分隔符会被去掉（根除外）。
@@ -345,8 +345,7 @@ pub fn commonpath(paths: &[&str]) -> Option<String> {
         .iter()
         .map(|p| p.replace('/', "\\").to_lowercase())
         .collect();
-    let split_roots: Vec<(String, String, String)> =
-        lowered.iter().map(|p| splitroot(p)).collect();
+    let split_roots: Vec<(String, String, String)> = lowered.iter().map(|p| splitroot(p)).collect();
     let drives: std::collections::BTreeSet<&String> =
         split_roots.iter().map(|(d, _, _)| d).collect();
     if drives.len() != 1 {
@@ -396,10 +395,7 @@ mod tests {
             ("C:".into(), "\\".into(), "foo".into())
         );
         assert_eq!(splitroot("C:foo"), ("C:".into(), "".into(), "foo".into()));
-        assert_eq!(
-            splitroot("\\foo"),
-            ("".into(), "\\".into(), "foo".into())
-        );
+        assert_eq!(splitroot("\\foo"), ("".into(), "\\".into(), "foo".into()));
         assert_eq!(
             splitroot("\\\\host\\share\\x"),
             ("\\\\host\\share".into(), "\\".into(), "x".into())

@@ -1,6 +1,6 @@
 # AGENT.MD — FileCat 维护指南
 
-> 分支 `R_GPUI` 是 GitHub 默认分支；当前版本 **4.0.0**。本文件只记录维护所需的当前事实。
+> 分支 `R_GPUI` 是 GitHub 默认分支；当前版本 **4.1.0**。本文件只记录维护所需的当前事实。
 
 ## 1. 项目与工具链
 
@@ -45,15 +45,15 @@ tools/gpui_background.ps1     离屏无激活回归辅助
 
 ```powershell
 cargo +stable fmt --package filecat-gpui   # nightly 未装 rustfmt
-cargo +nightly test --workspace            # app 35 + core/doc 合计196，无 warning
+cargo +nightly test --workspace            # 226 个测试：app 35、core 139+9+1、extract 12+30，无 warning
 cargo +nightly build -p filecat-gpui
 cargo +nightly build --release -p filecat-gpui
 powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 ```
 
-- 最新优化产物：`dist/FileCat.exe` / `dist/gpui/FileCat-4.0.0-win64-gpui.exe`，20,156,416B，SHA-256 `2D8E6A9CB1DF10BC332890155CD6724FDA46C5B2CA237D97484E7154A291DFEA`，PE Subsystem=2。
-- 最新 zip：`dist/gpui/FileCat-4.0.0-gpui-win64.zip`，8,441,704B，SHA-256 `801ECF5004CB708D786884C7D7E62F8C78BB1AAF0432E37CF11DFE0952BB0EC0`，只含 exe 与 1681B README。
-- GitHub 默认分支 `R_GPUI`；Release `v4.0.0` 已发布并设为 Latest，标签 commit `84869b6`，zip/exe digest 与上表一致；后续 README 元数据提交在分支 HEAD，不在 tag 内。
+- 4.1.0 release 产物：`target/release/FileCat.exe` 20,392,960B，SHA-256 `909399D28EF10FEF13FEE39AC2398A6DAE2972CBEF20B8BCB20A767FD498F728`，FileVersion 4.1.0.0。
+- 4.1.0 zip：`dist/gpui/FileCat-4.1.0-gpui-win64.zip`，8,212,682B，SHA-256 `372C861A86A79D69A734F36D0590496EC1471D9A97BDA3CFF7B22EEFC37D0AFC`，只含 exe 与 README.md。
+- GitHub Release `v4.1.0` 上传 zip 与独立 exe；标签指向 4.1.0 代码提交。发布后以 GitHub Release 页面 digest 与资产大小为准。
 - 只提交源码/文档；`target/`、`dist/`、临时截图不入库。中文提交，推送 `origin R_GPUI`，不强制推送、不改写历史。
 
 ## 4. 当前功能与关键设计
@@ -93,7 +93,7 @@ powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 ## 5. 已知边界
 
 1. 整理要求/自定义请求头为逐行 TextInput，不是连续自动折行文本域。
-2. 长列表未做虚拟滚动/像素级字体对拍；滚动条仅指示滚动位置，不可拖动。
+2. 长列表本轮已将工作台扫描/校验/执行、提取扫描/模拟、撤销与历史读取移到后台，并优化传输连接复用；列表本身仍是普通行元素，尚未升级为 GPUI 虚拟滚动，极大目录（数万行）的重绘/筛选开销需后续 profile 后继续优化。滚动条仍仅指示位置，不可拖动。
 3. 真实 IME 组字、系统多文件拖放、Explorer 外链按钮未完整人工验收。
 4. 单个在途 ureq 请求不可真实中断；外部 LLM 只实测 DeepSeek Chat 的测连与单次精简。
 

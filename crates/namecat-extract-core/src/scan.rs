@@ -5,7 +5,7 @@
 
 use crate::fs::{canonical_plain, fs_metadata, is_within};
 use crate::model::{
-    Error, ExtractKind, ExtractOptions, ScannedFile, INTERNAL_DIR_NAME, ROLLBACK_DIR_NAME,
+    Error, ExtractKind, ExtractOptions, INTERNAL_DIR_NAME, ROLLBACK_DIR_NAME, ScannedFile,
 };
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -56,13 +56,19 @@ fn in_internal(path: &Path, internal: &Path) -> bool {
 
 /// 递归扫描。`max_depth = 0` 表示不限；否则根目录直接子目录深度为 1，
 /// 其下文件深度为 2 —— 深度基准是「目录相对根」，文件深度 = 所在目录深度 + 1。
-pub fn scan(opts: &ExtractOptions, root_override: Option<&Path>) -> crate::model::Result<ScanOutput> {
+pub fn scan(
+    opts: &ExtractOptions,
+    root_override: Option<&Path>,
+) -> crate::model::Result<ScanOutput> {
     let root = match root_override {
         Some(p) => p.to_path_buf(),
         None => PathBuf::from(&opts.root),
     };
     if !root.is_dir() {
-        return Err(Error::Path(format!("目标文件夹不存在或不是目录：{}", root.display())));
+        return Err(Error::Path(format!(
+            "目标文件夹不存在或不是目录：{}",
+            root.display()
+        )));
     }
     let root = canonical_plain(&root).unwrap_or(root);
 
@@ -154,7 +160,8 @@ fn walk(
         };
         // 所有现存文件（含被排除/已就位）都记进模拟占用表
         if meta.is_file && !meta.reparse_point {
-            out.existing_files.push(path.to_string_lossy().to_ascii_lowercase());
+            out.existing_files
+                .push(path.to_string_lossy().to_ascii_lowercase());
         }
         if meta.reparse_point {
             out.error_count += 1;

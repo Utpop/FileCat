@@ -8,8 +8,18 @@
 use chrono::{DateTime, Datelike, Local, NaiveDateTime, Timelike, Utc};
 
 const MONTH_LONG: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August",
-    "September", "October", "November", "December",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
 const MONTH_SHORT: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -64,7 +74,11 @@ fn piece(dt: &NaiveDateTime, fmt: &str) -> String {
 pub fn fmt_date(ts: f64, style: &str) -> String {
     let dt = local_dt(ts).unwrap_or_else(now_dt);
     // 注意是 `(style or 默认值).strip()`：空串走默认，纯空白则是"空风格"（返回空串）
-    let style = if style.is_empty() { "yyyy-mm-dd" } else { style };
+    let style = if style.is_empty() {
+        "yyyy-mm-dd"
+    } else {
+        style
+    };
     let mut out = style.trim().to_string();
     // 顺序敏感：务必保持这个次序（yyyy 先于 yy、mmmm 先于 mmm 先于 mm）
     const TABLE: [(&str, &str); 9] = [
@@ -134,7 +148,10 @@ mod tests {
         // 1970-01-01 00:00 UTC 在 UTC+8 是 08:00（本地时区由系统决定，
         // 这里只钉"年份/日期"这类与时区无关的部分）
         let got = fmt_date(0.0, "yyyy-mm-dd hh:nn:ss");
-        assert!(got.starts_with("1970-01-01") || got.starts_with("1969-12-31"), "{got}");
+        assert!(
+            got.starts_with("1970-01-01") || got.starts_with("1969-12-31"),
+            "{got}"
+        );
         assert_eq!(fmt_date(0.0, "yyyy").len(), 4);
     }
 

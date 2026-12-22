@@ -68,7 +68,11 @@ fn detects_common_formats() {
         ("a.jpg", b"RIFF\x00\x00\x00\x00WEBPVP8 ", "webp"),
         ("a.mp3", b"RIFF\x00\x00\x00\x00WAVEfmt ", "wav"),
         ("a.mp4", b"RIFF\x00\x00\x00\x00AVI LIST", "avi"),
-        ("a.png", b"BM\x00\x00\x00\x00\x00\x00\x00\x00\x36\x00\x00\x00", "bmp"),
+        (
+            "a.png",
+            b"BM\x00\x00\x00\x00\x00\x00\x00\x00\x36\x00\x00\x00",
+            "bmp",
+        ),
         ("a.jpg", b"II*\x00", "tif"),
         ("a.png", b"8BPS", "psd"),
         ("a.mp3", b"fLaC", "flac"),
@@ -110,7 +114,12 @@ fn detects_common_formats() {
             fails.push(format!("{name}: 期望 {want}，实得 {got}"));
         }
     }
-    assert!(fails.is_empty(), "{} 例不符：\n{}", fails.len(), fails.join("\n"));
+    assert!(
+        fails.is_empty(),
+        "{} 例不符：\n{}",
+        fails.len(),
+        fails.join("\n")
+    );
 }
 
 #[test]
@@ -148,7 +157,12 @@ fn ftyp_brands_are_split() {
             fails.push(format!("{name}: 期望 {want}，实得 {got}"));
         }
     }
-    assert!(fails.is_empty(), "{} 例不符：\n{}", fails.len(), fails.join("\n"));
+    assert!(
+        fails.is_empty(),
+        "{} 例不符：\n{}",
+        fails.len(),
+        fails.join("\n")
+    );
 }
 
 #[test]
@@ -173,18 +187,22 @@ fn ole2_streams_are_split() {
     // 认不出的复合文档（如 Visio）必须原样放过，不能瞎猜
     let path = put(&d, "f.txt", &ole2_with_stream("VisioDocument"));
     assert_eq!(detect(&path), None, "认不出的 OLE2 应当返回 None");
-    assert!(fails.is_empty(), "{} 例不符：\n{}", fails.len(), fails.join("\n"));
+    assert!(
+        fails.is_empty(),
+        "{} 例不符：\n{}",
+        fails.len(),
+        fails.join("\n")
+    );
 }
 
 #[test]
 fn zip_family_whitelist_is_wide() {
     // 这些扩展名本来就是 zip 容器，绝不能被改成 .zip
     const LEGIT: &[&str] = &[
-        "zip", "docx", "docm", "dotx", "xlsx", "xlsm", "xltx", "pptx", "potx", "ppsx",
-        "vsdx", "xps", "odt", "ods", "odp", "odg", "jar", "apk", "aar", "aab", "whl",
-        "egg", "xpi", "crx", "vsix", "nupkg", "ipa", "kmz", "epub", "cbz", "3mf",
-        "usdz", "sketch", "fig", "kra", "ora", "sb3", "love", "watch", "pages",
-        "numbers", "key",
+        "zip", "docx", "docm", "dotx", "xlsx", "xlsm", "xltx", "pptx", "potx", "ppsx", "vsdx",
+        "xps", "odt", "ods", "odp", "odg", "jar", "apk", "aar", "aab", "whl", "egg", "xpi", "crx",
+        "vsix", "nupkg", "ipa", "kmz", "epub", "cbz", "3mf", "usdz", "sketch", "fig", "kra", "ora",
+        "sb3", "love", "watch", "pages", "numbers", "key",
     ];
     let mut fails = Vec::new();
     for ext in LEGIT {
@@ -202,19 +220,34 @@ fn zip_family_whitelist_is_wide() {
 fn iso_family_does_not_cross_react() {
     // 同一个 ftyp 家族的兄弟扩展名不能互相判错
     let ok: &[(&str, &str)] = &[
-        ("m4a", "m4a"), ("m4a", "m4b"), ("m4a", "mp4"),
-        ("mp4", "m4v"), ("mp4", "m4a"), ("mp4", "mov"),
-        ("mov", "mov"), ("3gp", "3g2"),
-        ("heic", "heif"), ("mkv", "webm"), ("zip", "3mf"),
-        ("doc", "dot"), ("xls", "xlt"), ("ppt", "pps"), ("ttf", "ttf"),
+        ("m4a", "m4a"),
+        ("m4a", "m4b"),
+        ("m4a", "mp4"),
+        ("mp4", "m4v"),
+        ("mp4", "m4a"),
+        ("mp4", "mov"),
+        ("mov", "mov"),
+        ("3gp", "3g2"),
+        ("heic", "heif"),
+        ("mkv", "webm"),
+        ("zip", "3mf"),
+        ("doc", "dot"),
+        ("xls", "xlt"),
+        ("ppt", "pps"),
+        ("ttf", "ttf"),
     ];
     for (kind, ext) in ok {
         assert!(accepts(kind, ext), "{kind} 应当接受 .{ext}");
     }
     // 明确不该接受的
     let bad: &[(&str, &str)] = &[
-        ("zip", "jpg"), ("png", "jpg"), ("pdf", "txt"), ("mp3", "flac"),
-        ("doc", "xls"), ("heic", "mp4"), ("ttf", "otf"),
+        ("zip", "jpg"),
+        ("png", "jpg"),
+        ("pdf", "txt"),
+        ("mp3", "flac"),
+        ("doc", "xls"),
+        ("heic", "mp4"),
+        ("ttf", "otf"),
     ];
     for (kind, ext) in bad {
         assert!(!accepts(kind, ext), "{kind} 不该接受 .{ext}");
@@ -228,7 +261,11 @@ fn mobi_and_mpeg_ts_need_longer_reads() {
     let mut mobi = vec![0u8; 80];
     mobi[60..68].copy_from_slice(b"BOOKMOBI");
     let path = put(&d, "书.txt", &mobi);
-    assert_eq!(detect(&path), Some("mobi"), "偏移 60 的 BOOKMOBI 应当认出来");
+    assert_eq!(
+        detect(&path),
+        Some("mobi"),
+        "偏移 60 的 BOOKMOBI 应当认出来"
+    );
 
     // MPEG-TS：188 字节一包的同步字节 0x47，必须多点确认
     let mut ts = vec![0u8; 600];
@@ -239,7 +276,11 @@ fn mobi_and_mpeg_ts_need_longer_reads() {
     assert_eq!(detect(&path), Some("ts"));
 
     // 只是以 'G' 开头的普通文本不能判成 TS
-    let path = put(&d, "G开头.txt", b"Great news, this is plain text, not video.");
+    let path = put(
+        &d,
+        "G开头.txt",
+        b"Great news, this is plain text, not video.",
+    );
     assert_eq!(detect(&path), None, "以 G 开头的文本不能被判成 MPEG-TS");
 }
 
@@ -323,15 +364,25 @@ fn make_zip(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
 fn zip_container_is_narrowed_by_central_directory() {
     let d = tmpdir("zipkind");
     let ct = |kind: &str| -> Vec<u8> {
-        format!(
-            "<?xml version=\"1.0\"?><Types><Override PartName=\"/{kind}\"/></Types>"
-        )
-        .into_bytes()
+        format!("<?xml version=\"1.0\"?><Types><Override PartName=\"/{kind}\"/></Types>")
+            .into_bytes()
     };
     let cases: Vec<(&str, Vec<u8>, &str)> = vec![
-        ("a.jpg", make_zip(&[("mimetype", b"application/epub+zip", true)]), "epub"),
-        ("a.jpg", make_zip(&[("mimetype", b"application/x-krita", true)]), "kra"),
-        ("a.jpg", make_zip(&[("mimetype", b"image/openraster", true)]), "ora"),
+        (
+            "a.jpg",
+            make_zip(&[("mimetype", b"application/epub+zip", true)]),
+            "epub",
+        ),
+        (
+            "a.jpg",
+            make_zip(&[("mimetype", b"application/x-krita", true)]),
+            "kra",
+        ),
+        (
+            "a.jpg",
+            make_zip(&[("mimetype", b"image/openraster", true)]),
+            "ora",
+        ),
         (
             "a.jpg",
             make_zip(&[("mimetype", b"application/vnd.oasis.opendocument.text", true)]),
@@ -346,12 +397,44 @@ fn zip_container_is_narrowed_by_central_directory() {
             )]),
             "ods",
         ),
-        ("a.jpg", make_zip(&[("[Content_Types].xml", &ct("wordprocessingml.document"), false)]), "docx"),
-        ("a.jpg", make_zip(&[("[Content_Types].xml", &ct("spreadsheetml.sheet"), false)]), "xlsx"),
-        ("a.jpg", make_zip(&[("[Content_Types].xml", &ct("presentationml.presentation"), false)]), "pptx"),
-        ("a.jpg", make_zip(&[("AndroidManifest.xml", b"x", false)]), "apk"),
-        ("a.jpg", make_zip(&[("META-INF/MANIFEST.MF", b"x", false)]), "jar"),
-        ("a.jpg", make_zip(&[("3D/3dmodel.model", b"x", false)]), "3mf"),
+        (
+            "a.jpg",
+            make_zip(&[(
+                "[Content_Types].xml",
+                &ct("wordprocessingml.document"),
+                false,
+            )]),
+            "docx",
+        ),
+        (
+            "a.jpg",
+            make_zip(&[("[Content_Types].xml", &ct("spreadsheetml.sheet"), false)]),
+            "xlsx",
+        ),
+        (
+            "a.jpg",
+            make_zip(&[(
+                "[Content_Types].xml",
+                &ct("presentationml.presentation"),
+                false,
+            )]),
+            "pptx",
+        ),
+        (
+            "a.jpg",
+            make_zip(&[("AndroidManifest.xml", b"x", false)]),
+            "apk",
+        ),
+        (
+            "a.jpg",
+            make_zip(&[("META-INF/MANIFEST.MF", b"x", false)]),
+            "jar",
+        ),
+        (
+            "a.jpg",
+            make_zip(&[("3D/3dmodel.model", b"x", false)]),
+            "3mf",
+        ),
         // 认不出的 zip：老老实实回到 zip
         ("a.jpg", make_zip(&[("random.txt", b"hello", false)]), "zip"),
     ];
@@ -363,7 +446,12 @@ fn zip_container_is_narrowed_by_central_directory() {
             fails.push(format!("{name}: 期望 {want}，实得 {got}"));
         }
     }
-    assert!(fails.is_empty(), "{} 例不符：\n{}", fails.len(), fails.join("\n"));
+    assert!(
+        fails.is_empty(),
+        "{} 例不符：\n{}",
+        fails.len(),
+        fails.join("\n")
+    );
 }
 
 #[test]

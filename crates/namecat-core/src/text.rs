@@ -21,6 +21,29 @@ pub fn split_ext(name: &str) -> (String, String) {
     }
 }
 
+/// Windows 文件名校验与截断使用的长度单位：UTF-16 码元。
+///
+/// `.chars().count()` 数的是 Unicode 标量，一个 emoji/非 BMP 汉字在 Windows
+/// 上占两个码元；用它判 255 会把实际非法的名字当成合法。
+pub fn utf16_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// 按 UTF-16 码元预算截取前缀，绝不拆开代理对。
+pub fn truncate_utf16(text: &str, max_units: usize) -> String {
+    let mut used = 0usize;
+    let mut out = String::new();
+    for ch in text.chars() {
+        let width = ch.len_utf16();
+        if used.saturating_add(width) > max_units {
+            break;
+        }
+        used += width;
+        out.push(ch);
+    }
+    out
+}
+
 /// Python `str.title()` 的等价实现。
 ///
 /// 规则：字符若"前一个字符是 cased"则转小写，否则转大写。撇号、数字、空格
@@ -96,6 +119,17 @@ mod tests {
         assert_eq!(split_ext(""), ("".into(), "".into()));
         assert_eq!(split_ext("归档.2024"), ("归档".into(), ".2024".into()));
         assert_eq!(split_ext("a."), ("a".into(), ".".into()));
+    }
+
+    #[test]
+    fn utf16_length_and_truncation_preserve_surrogate_pairs() {
+        assert_eq!(utf16_len("中文ab"), 4);
+        assert_eq!(utf16_len(&"😀".repeat(128)), 256);
+        let text = format!("{}😀x", "😀".repeat(127));
+        let truncated = truncate_utf16(&text, 255);
+        assert_eq!(utf16_len(&truncated), 254, "不能拆开第 128 个代理对");
+        assert_eq!(truncated, "😀".repeat(127));
+        assert_eq!(truncate_utf16("abc", 0), "");
     }
 
     /// 这些怪癖都是 Python 的真实输出，逐条钉死。
