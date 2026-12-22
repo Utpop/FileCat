@@ -1247,6 +1247,53 @@ impl ExtractPage {
         } else {
             0.0
         };
+        // 执行期间列表行要等后台线程完成后才有最终状态；顶部横幅、实时计数、
+        // 进度条与按钮文案必须立即反映「已开始、处理到哪、如何停止」，不能让
+        // 用户面对仍显示旧“待处理/可执行”的静止清单误以为没有反应。
+        let (processed, shown_pending) = live_footer_counts(
+            running,
+            self.stats_total,
+            self.progress_current,
+            self.stats_done,
+            self.stats_pending,
+        );
+        let shown_done_label = if running { "已处理" } else { "完成" };
+        let apply_label = if running {
+            format!("正在提取… {}%", (pct * 100.0).round() as u32)
+        } else {
+            "开始提取".to_string()
+        };
+        let apply_icon = if running { "refresh" } else { "check" };
+        let running_banner = if running {
+            div()
+                .h(px(44.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .px(px(14.0))
+                .rounded(px(R_CARD))
+                .bg(rgb(BRAND_SOFT))
+                .border(px(1.0))
+                .border_color(rgb(BRAND))
+                .child(icon("refresh", BRAND, 18.0))
+                .child(text(
+                    format!("正在提取：{}", self.progress_label),
+                    16.0,
+                    T1,
+                    true,
+                ))
+                .child(div().flex_1())
+                .child(text(
+                    "后台执行中，可点击「停止」；当前文件完成后停下",
+                    12.0,
+                    T2,
+                    false,
+                ))
+                .into_any_element()
+        } else {
+            div().into_any_element()
+        };
         let progress_row = div()
             .flex()
             .items_center()
@@ -1273,8 +1320,8 @@ impl ExtractPage {
             .items_center()
             .gap(px(8.0))
             .child(chip("共", self.stats_total, Tone::Info))
-            .child(chip("待处理", self.stats_pending, Tone::Info))
-            .child(chip("完成", self.stats_done, Tone::Ok))
+            .child(chip("待处理", shown_pending, Tone::Info))
+            .child(chip(shown_done_label, processed, Tone::Ok))
             .child(chip("跳过", self.stats_skipped, Tone::Muted))
             .child(chip("冲突", self.stats_conflict, Tone::Warn))
             .child(chip("失败", self.stats_error, Tone::Err))
@@ -1314,9 +1361,9 @@ impl ExtractPage {
             .child(
                 button(
                     "ex-apply",
-                    "开始提取",
+                    apply_label,
                     ButtonKind::Cta,
-                    Some("check"),
+                    Some(apply_icon),
                     !has_plan || running,
                 )
                 .on_click(cx.listener(
@@ -1396,9 +1443,27 @@ impl ExtractPage {
             .child(head)
             .child(toolbar)
             .child(options)
+            .child(running_banner)
             .child(self.list_card(cx))
             .child(footer)
             .into_any_element()
+    }
+}
+
+/// 提取执行期间用轮询到的已处理数实时驱动底部计数；完成后保留引擎给出的
+/// 精确成功/跳过分类，避免运行中仍显示旧的“待处理 N、完成 0”。
+fn live_footer_counts(
+    running: bool,
+    total: usize,
+    current: usize,
+    done: usize,
+    pending: usize,
+) -> (usize, usize) {
+    if running {
+        let processed = current.min(total);
+        (processed, total.saturating_sub(processed))
+    } else {
+        (done, pending)
     }
 }
 
@@ -1548,5 +1613,15 @@ mod tests {
         assert!(root.join("sub2").join("b.jpg").is_file());
         assert!(!root.join("a.jpg").exists() && !root.join("b.jpg").exists());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn running_footer_counts_follow_live_progress_and_clamp_at_total() {
+        assert_eq!(live_footer_counts(true, 900, 0, 0, 900), (0, 900));
+        assert_eq!(live_footer_counts(true, 900, 51, 0, 900), (51, 849));
+        assert_eq!(live_footer_counts(true, 900, 1200, 0, 900), (900, 0));
+        // 完成后切回引擎精确分类，不把运行中的“已处理”误当成仅成功数。
+        assert_eq!(live_footer_counts(false, 900, 899, 897, 1), (897, 1));
+        assert_eq!(live_footer_counts(false, 0, 0, 0, 0), (0, 0));
     }
 }

@@ -46,14 +46,14 @@ tools/gpui_background.ps1     离屏无激活回归辅助
 ```powershell
 cargo +nightly fmt --all                    # nightly rustfmt 已安装
 cargo +nightly clippy --workspace --all-targets --locked   # nightly clippy 已安装；已有风格警告待逐项清理
-cargo +nightly test --workspace            # 226 个测试：app 35、core 139+9+1、extract 12+30，无 warning
+cargo +nightly test --workspace            # 227 个测试：app 36、core 139+9+1、extract 12+30，无 warning
 cargo +nightly build -p filecat-gpui
 cargo +nightly build --release -p filecat-gpui
 powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 ```
 
-- 4.1.0 重新发布产物（含三页 GPUI 虚拟滚动）：`target/release/FileCat.exe` 20,559,872B，SHA-256 `EA7F71169405D6D0209F62348677998FE6A2CA255266E889BFA768A93B50E438`，FileVersion 4.1.0.0。
-- 4.1.0 重新发布 zip：`dist/gpui/FileCat-4.1.0-gpui-win64.zip`，8,276,165B，SHA-256 `FEF7CCDDD927694F9C94B75A1834EA458A0C69354D10EE1B4496DEC208CE0B03`，只含 exe 与 README.md。
+- 4.1.0 重新发布产物（三页 GPUI 虚拟滚动 + 提取中即时反馈）：`target/release/FileCat.exe` 20,589,568B，SHA-256 `32A244D95EACEC922A2A0137A8FAFDFF917462821AE482770961265C8A2C32F9`，FileVersion 4.1.0.0。
+- 4.1.0 重新发布 zip：`dist/gpui/FileCat-4.1.0-gpui-win64.zip`，8,282,172B，SHA-256 `DAF9BD2F1F4FE5CFE81E0D9372C3BD4531F25016A175814C919CE214B6F08FA3`，只含 exe 与 README.md。
 - GitHub Release `v4.1.0` 上传 zip 与独立 exe；标签指向 4.1.0 代码提交。发布后以 GitHub Release 页面 digest 与资产大小为准。
 - 只提交源码/文档；`target/`、`dist/`、临时截图不入库。中文提交，推送 `origin R_GPUI`，不强制推送、不改写历史。
 
@@ -74,7 +74,7 @@ powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 
 ### 文件提取 / 执行记录
 
-- 分组折叠/全部展开折叠、筛选、模拟/后台真实执行、进度/耗时/速率、StopFlag 停止；覆盖危险确认、旧目标备份、撤销恢复；CSV。
+- 分组折叠/全部展开折叠、筛选、模拟/后台真实执行、进度/耗时/速率、StopFlag 停止；覆盖危险确认、旧目标备份、撤销恢复；CSV。真实提取启动即显示醒目的“正在提取”横幅、实时已处理/待处理计数、进度条和“正在提取… N%”按钮文案；列表行最终状态在后台任务结束时刷新。
 - 重命名与提取日志归并、目录筛选、行展开明细、逐条撤销；区分已撤销/损坏/缺失。
 
 ### LLM / 密钥
