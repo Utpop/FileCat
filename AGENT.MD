@@ -1,6 +1,6 @@
 # AGENT.MD — FileCat 维护指南
 
-> 分支 `R_GPUI` 是 GitHub 默认分支；当前版本 **4.1.0**。本文件只记录维护所需的当前事实。
+> 分支 `R_GPUI` 是 GitHub 默认分支；当前版本 **4.2.0**。本文件只记录维护所需的当前事实。
 
 ## 1. 项目与工具链
 
@@ -46,15 +46,15 @@ tools/gpui_background.ps1     离屏无激活回归辅助
 ```powershell
 cargo +nightly fmt --all                    # nightly rustfmt 已安装
 cargo +nightly clippy --workspace --all-targets --locked   # nightly clippy/rustfmt 已安装；可完整运行但尚有既有风格警告，未达到 -D warnings
-cargo +nightly test --workspace            # 227 个测试：app 36、core 139+9+1、extract 12+30，无 warning
+cargo +nightly test --workspace            # 229 个测试：app 38、core 139+9+1、extract 12+30，无 warning
 cargo +nightly build -p filecat-gpui
 cargo +nightly build --release -p filecat-gpui
 powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 ```
 
-- 4.1.0 重新发布产物（三页 GPUI 虚拟滚动 + 提取中即时反馈）：`target/release/FileCat.exe` 20,589,568B，SHA-256 `32A244D95EACEC922A2A0137A8FAFDFF917462821AE482770961265C8A2C32F9`，FileVersion 4.1.0.0。
-- 4.1.0 重新发布 zip：`dist/gpui/FileCat-4.1.0-gpui-win64.zip`，8,282,172B，SHA-256 `DAF9BD2F1F4FE5CFE81E0D9372C3BD4531F25016A175814C919CE214B6F08FA3`，只含 exe 与 README.md。
-- GitHub Release `v4.1.0` 上传 zip 与独立 exe；标签指向 4.1.0 代码提交。发布后以 GitHub Release 页面 digest 与资产大小为准。
+- 4.2.0 产物（工作台放大预览按钮 + 提取完整分组/折叠状态修正）：`target/release/FileCat.exe` 20,593,664B，SHA-256 `C6E85070A39D66FE1B0A73657074020444C4E965DA978FFAF2B07AD5DFAD2F3E`，FileVersion 4.2.0.0。
+- 4.2.0 zip：`dist/gpui/FileCat-4.2.0-gpui-win64.zip`，8,283,388B，SHA-256 `AC3610F8770A76E0FFE391F7622C72D388D0DBA1E90FC0CF480CC2C7EC8545E8`，只含 exe 与 README.md。
+- GitHub Release `v4.2.0` 上传 zip 与独立 exe（`FileCat-4.2.0-win64-gpui.exe`）；标签指向 4.2.0 发布提交。发布后以 GitHub Release 页面 digest 与资产大小为准。
 - 只提交源码/文档；`target/`、`dist/`、临时截图不入库。中文提交，推送 `origin R_GPUI`，不强制推送、不改写历史。
 
 ## 4. 当前功能与关键设计
@@ -71,10 +71,12 @@ powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 - 规则链白色背景；未启用规则容器中性灰 `#ECEEF2`（hover `#E4E7EC`）、淡字+空复选框+「未启用」徽标，选中也不误呈蓝色；启用未选中 `#F7F7F7`，启用选中浅蓝 `BRAND_SOFT`；规则行右内边距16px，操作按钮组保持在右侧。
 - 预览/校验状态：ok/same/conflict/invalid/skipped；勾选排除真实执行；确认落盘、写撤销日志、原生撤销。
 - 预设：内置/自定义加载、保存、编辑、内置另存、删除/隐藏恢复、导入/导出、目录；另有工作台/提取 CSV 导出。
+- **放大预览**：预览卡右上角 `ws-expand` 按钮切换 `WorkspacePage.preview_focus`：隐藏页头、工具栏与规则区，让预览卡占满整页并保留底部汇总栏；图标 `expand`↔`shrink`，状态栏提示“已放大预览；点右上角箭头或按 Esc 还原”；再点一次或在工作台按 `Esc` 还原（`root_shortcut` 的 `RestoreWorkspacePreview`，仅工作台且处于放大状态时生效）。进入放大时关闭 `advanced_open`/`open_choice`/`presets_open` 与全局下拉，避免浮层失去锚点。
 
 ### 文件提取 / 执行记录
 
-- 分组折叠/全部展开折叠、筛选、模拟/后台真实执行、进度/耗时/速率、StopFlag 停止；覆盖危险确认、旧目标备份、撤销恢复；CSV。真实提取启动即显示醒目的“正在提取”横幅、实时已处理/待处理计数、进度条和“正在提取… N%”按钮文案；列表行最终状态在后台任务结束时刷新。
+- **按目标文件夹完整分组**：使用 `PlanItem.target_dir` 作为组键（组间按首次出现顺序、组内保持原顺序），同一目标目录不会因条目中间夹着其它目录而被拆成多个重复组标题；筛选只显示有命中条目的组，组标题计数为当前可见命中数。单组折叠、全部折叠/全部展开只作用于当前筛选视图可见的组；没有可折叠/可展开的组时按钮置灰且点击处理器直接返回。新计划/执行结果会 `prune_collapsed_groups` 清掉已不存在的折叠组，`invalidate_plan`/换目录/撤销清空折叠状态。
+- 筛选、模拟/后台真实执行、进度/耗时/速率、StopFlag 停止；覆盖危险确认、旧目标备份、撤销恢复；CSV。真实提取启动即显示醒目的“正在提取”横幅、实时已处理/待处理计数、进度条和“正在提取… N%”按钮文案；列表行最终状态在后台任务结束时刷新。
 - 重命名与提取日志归并、目录筛选、行展开明细、逐条撤销；区分已撤销/损坏/缺失。
 
 ### LLM / 密钥
@@ -155,6 +157,7 @@ powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 - **提取后台执行**：真实执行在 `std::thread::spawn`（`catch_unwind`），80ms 轮询进度；`start_real` 接受 running/scanning/dry_running 守卫；运行中 `task_generation` 作废旧异步结果，配置选项变更不打断当前任务。扫描/模拟/历史读取/撤销也在后台；`reload_history` generation 防乱序。提取运行反馈：顶部蓝色横幅、实时待处理/已处理计数、底部进度条、“正在提取… N%”按钮，列表行最终状态在结束时刷新；`live_footer_counts` 单测锁住钳制。
 - **历史并发展开**：`HistoryPage::apply_rows` 只保留仍存在展开行的明细并从最新日志重读；渲染快照行/展开集合/明细与只读 `ListState`，点击通过 `Entity<FileCatApp>::update` 改状态。`HistoryPage::reload` 同步入口主要保留给构造/测试，交互走 `FileCatApp::reload_history` 后台任务。
 - **虚拟滚动**：三页均用 `gpui::list` + `ListState`，不是 `uniform_list`（提取有 28/30px 混排，历史展开明细高度可变）。工作台固定 34px、历史基础 52px 用 `reset_with_uniform_height` 先给滚动条尺寸提示；提取用结构键（查询+每项 Group/Row 类型序列）变化才 reset，普通进度重绘不能重置位置。`ListState::reset*` 只在行数/结构/影响高度的输入变化时调用；每帧仍准备全部轻量模型，虚拟化只解决元素创建/布局，不等于 O(1) 筛选。
+- **工作台放大预览与提取分组不变量**：`preview_focus` 为真时工作台 `render` 不挂载 `head`/`toolbar`/`rules`，只保留 `preview` 与 `summary`（空预览也适用）；`WorkspacePage::toggle_preview_focus` 返回切换后状态。提取表格先 `grouped_visible_items(items, query)` 归组再 `build_extract_entries(groups, collapsed_groups)`；`can_collapse_all`/`can_expand_all` 只看当前可见组；列表结构键 hash(query + 每项 Group/Row 类型) 改变才 reset `ListState`，收起/展开任一非空组都会改变类型序列。
 
 ### 密钥、配置与 LLM
 
@@ -165,7 +168,8 @@ powershell -File tools/build_gpui_release.ps1 [-SkipTests]
 
 ## 8. 验证资产、覆盖盲区与工程债
 
-- **当前自动化**：`cargo test --workspace --all-targets --locked` 227 项全过（36+139+9+1+12+30）；`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --locked` 可运行但非零警告（既有库/测试/二进制风格问题如多余 return、field_reassign_with_default、too_many_arguments、items_after_test_module、manual checked ops、identical blocks 等，不能声称 `-D warnings` 干净）。
+- **当前自动化**：`cargo test --workspace --all-targets --locked` 229 项全过（38+139+9+1+12+30）；`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --locked` 可运行但非零警告（既有库/测试/二进制风格问题如多余 return、field_reassign_with_default、too_many_arguments、items_after_test_module、manual checked ops、identical blocks 等，不能声称 `-D warnings` 干净）。
+- **真实GUI回归（4.2.0 放大预览与提取折叠）**：`ws-expand` 原先只画图标未挂 `on_click`；修复后离线调试实例（Windows 125%）实测：空预览与有 8 项预览下点放大按钮均隐藏页头/工具栏/规则区并占满整页、图标变 `shrink`、状态栏提示；再点 shrink 按钮与 PostMessage 发送 `Esc` 均恢复布局并显示“已还原预览布局”。提取「全部折叠/全部展开」在有数据时原本可用（单组与多组均验证）；本次同时修复按连续条目分组导致同一目标目录出现重复组标题的问题，实测 `逐级上移` 两组折叠后仅剩 root 5 项与 sub2 1 项两个标题、全部展开后截图哈希与初始完全一致（`DA9C01AC…`）；单元测试锁定无命中筛选时两按钮禁用、只操作可见组与组内计数。
 - **从 4.0 审查探针转成回归的核心场景**：目录中转后续失败整批回滚且无临时残留；零搬移/无关既有空目录不删、只删搬空祖先且可恢复目录；root 外严格选文件不带兄弟、选目录含子树；计划形状选项改变拒绝；i64 极值编号报错、模板/移动极值不溢出；UTF-16 emoji 超长拒绝/截断不拆代理对；部分撤销日志轮转保留且重写可读；密钥写入失败/配置失败不虚报及 Debug 脱敏；提取运行计数实时/钳制。外部临时探针夹具已清理，不再保留审查报告作为测试清单。
 - **仍需运行验证/未自动化**：真实大规模目录性能 profile、GPU/D3D11 帧耗时、内存泄漏；系统多文件拖放、真实 IME、Explorer 外链按钮；真实 GUI 滚轮/拖动滑块交互（虚拟列表结构已截图 smoke，滚动条仍仅指示）；重命名/撤销在共享冲突、只读、磁盘满、回滚失败再失败等系统故障注入；真实多供应商 Responses/Anthropic/LLM 兼容矩阵；cargo-audit/deny、fuzz、Miri。不要把静态确认或 debug smoke 写成已完成这些验证。
 - **测试隔离残留**：`namecat-core::secrets` 已改到系统临时目录；`presets` 部分单测仍写仓库下 `_verify_tmp/core_tmp`（通常被忽略）。测试后检查并清理 `_verify_tmp`/临时 profile；不要碰真实 `%APPDATA%\FileCat`、用户文件或密钥。隔离 CLI 可用 `NAMECAT_LOG_DIR=<临时目录>`、`FILECAT_GPUI_START_ROOT=<夹具>`、`FILECAT_GPUI_START_PAGE=workspace|extract|history|llm`。`tools/gpui_background.ps1` 可隐藏移屏、`PrintWindow` 截图和 PostMessage 点击隔离实例做真实 UI 回归；仅测试工具，不打包，用完停自启进程并删临时截图/夹具。

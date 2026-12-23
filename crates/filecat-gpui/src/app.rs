@@ -48,34 +48,42 @@ mod tests {
     #[test]
     fn root_shortcuts_map_pages_and_gate_page_scoped_commands() {
         assert_eq!(
-            root_shortcut("1", true, Page::Llm),
+            root_shortcut("1", true, Page::Llm, false),
             Some(RootShortcut::Goto(Page::Workspace))
         );
         assert_eq!(
-            root_shortcut("2", true, Page::Workspace),
+            root_shortcut("2", true, Page::Workspace, false),
             Some(RootShortcut::Goto(Page::Extract))
         );
         assert_eq!(
-            root_shortcut("3", true, Page::Workspace),
+            root_shortcut("3", true, Page::Workspace, false),
             Some(RootShortcut::Goto(Page::History))
         );
         assert_eq!(
-            root_shortcut("4", true, Page::Workspace),
+            root_shortcut("4", true, Page::Workspace, false),
             Some(RootShortcut::Goto(Page::Llm))
         );
         assert_eq!(
-            root_shortcut("f5", false, Page::Workspace),
+            root_shortcut("f5", false, Page::Workspace, false),
             Some(RootShortcut::RescanWorkspace)
         );
-        assert_eq!(root_shortcut("f5", false, Page::Extract), None);
-        assert_eq!(root_shortcut("f5", true, Page::Workspace), None);
+        assert_eq!(root_shortcut("f5", false, Page::Extract, false), None);
+        assert_eq!(root_shortcut("f5", true, Page::Workspace, false), None);
         assert_eq!(
-            root_shortcut("enter", true, Page::Workspace),
+            root_shortcut("enter", true, Page::Workspace, false),
             Some(RootShortcut::ConfirmWorkspaceApply)
         );
-        assert_eq!(root_shortcut("enter", true, Page::Llm), None);
-        assert_eq!(root_shortcut("enter", false, Page::Workspace), None);
-        assert_eq!(root_shortcut("5", true, Page::Workspace), None);
+        assert_eq!(root_shortcut("enter", true, Page::Llm, false), None);
+        assert_eq!(root_shortcut("enter", false, Page::Workspace, false), None);
+        assert_eq!(root_shortcut("5", true, Page::Workspace, false), None);
+        // 放大预览时 Esc 还原：只在工作台且处于放大状态时生效。
+        assert_eq!(
+            root_shortcut("escape", false, Page::Workspace, true),
+            Some(RootShortcut::RestoreWorkspacePreview)
+        );
+        assert_eq!(root_shortcut("escape", false, Page::Workspace, false), None);
+        assert_eq!(root_shortcut("escape", false, Page::Extract, true), None);
+        assert_eq!(root_shortcut("escape", true, Page::Workspace, true), None);
     }
 }
 
@@ -95,10 +103,16 @@ pub enum RootShortcut {
     Goto(Page),
     RescanWorkspace,
     ConfirmWorkspaceApply,
+    RestoreWorkspacePreview,
 }
 
 /// 根视图快捷键语义（与平台按键采集解耦，便于单元测试）。
-pub fn root_shortcut(key: &str, control: bool, active: Page) -> Option<RootShortcut> {
+pub fn root_shortcut(
+    key: &str,
+    control: bool,
+    active: Page,
+    workspace_preview_focus: bool,
+) -> Option<RootShortcut> {
     if control {
         if let Some(page) = match key {
             "1" => Some(Page::Workspace),
@@ -112,6 +126,9 @@ pub fn root_shortcut(key: &str, control: bool, active: Page) -> Option<RootShort
         if key == "enter" && active == Page::Workspace {
             return Some(RootShortcut::ConfirmWorkspaceApply);
         }
+    }
+    if key == "escape" && !control && active == Page::Workspace && workspace_preview_focus {
+        return Some(RootShortcut::RestoreWorkspacePreview);
     }
     if key == "f5" && !control && active == Page::Workspace {
         return Some(RootShortcut::RescanWorkspace);
@@ -1554,7 +1571,12 @@ impl Render for FileCatApp {
                         return;
                     }
                     let key = event.keystroke.key.as_str();
-                    match root_shortcut(key, event.keystroke.modifiers.control, this.active) {
+                    match root_shortcut(
+                        key,
+                        event.keystroke.modifiers.control,
+                        this.active,
+                        this.workspace.preview_focus,
+                    ) {
                         Some(RootShortcut::Goto(page)) => {
                             this.goto(page, cx);
                         }
@@ -1566,6 +1588,11 @@ impl Render for FileCatApp {
                         }
                         Some(RootShortcut::ConfirmWorkspaceApply) => {
                             this.request_workspace_apply(cx);
+                        }
+                        Some(RootShortcut::RestoreWorkspacePreview) => {
+                            this.workspace.preview_focus = false;
+                            this.status = "已还原预览布局".into();
+                            cx.notify();
                         }
                         None => {}
                     }

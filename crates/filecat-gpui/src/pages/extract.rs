@@ -19,6 +19,7 @@ use crate::dropdown::DropdownItem;
 use crate::input::TextInput;
 use crate::theme::*;
 use crate::widgets::*;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -62,6 +63,7 @@ pub const KINDS: [(&str, &str); 3] = [("all", "全部"), ("video", "视频"), ("
 
 /// 虚拟提取表的条目：分组标题与文件行分别保持原有 28/30px 高度，只有进入
 /// 可视窗口的条目才会被实例化为 GPUI 元素。
+#[derive(Debug, PartialEq, Eq)]
 enum ExtractListEntry {
     Group {
         group: String,
@@ -73,6 +75,109 @@ enum ExtractListEntry {
         values: [String; 7],
         color: u32,
     },
+}
+
+/// 提取清单的分组键：目标所在目录（同一目标文件夹的条目必须归入同一组）。
+fn extract_group_key(item: &PlanItem) -> String {
+    item.target_dir.to_string_lossy().into_owned()
+}
+
+/// 与筛选框一致的关键词匹配：文件名 / 来源目录 / 原位置 / 目标位置 / 状态 / 说明。
+fn extract_item_matches(item: &PlanItem, query: &str) -> bool {
+    query.is_empty()
+        || format!(
+            "{} {} {} {} {} {}",
+            item.name,
+            item.source_dir.to_string_lossy(),
+            item.source.to_string_lossy(),
+            item.target.to_string_lossy(),
+            item.status.label(),
+            item.message
+        )
+        .to_lowercase()
+        .contains(query)
+}
+
+/// 按目标文件夹把筛选后的条目归组：组间按首次出现顺序，组内保持原顺序。
+/// 同一个目标目录即使中间夹着其它目录的条目，也只生成一个组标题。
+fn grouped_visible_items<'a>(
+    items: &'a [PlanItem],
+    query: &str,
+) -> Vec<(String, Vec<(usize, &'a PlanItem)>)> {
+    let mut groups: Vec<(String, Vec<(usize, &'a PlanItem)>)> = Vec::new();
+    let mut group_index: HashMap<String, usize> = HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        if !extract_item_matches(item, query) {
+            continue;
+        }
+        let key = extract_group_key(item);
+        match group_index.get(&key) {
+            Some(&idx) => groups[idx].1.push((index, item)),
+            None => {
+                group_index.insert(key.clone(), groups.len());
+                groups.push((key, vec![(index, item)]));
+            }
+        }
+    }
+    groups
+}
+
+/// 当前筛选视图下实际显示的组名（去重）。折叠/展开按钮只作用于这些组。
+fn visible_group_names(items: &[PlanItem], query: &str) -> Vec<String> {
+    grouped_visible_items(items, query)
+        .into_iter()
+        .map(|(group, _)| group)
+        .collect()
+}
+
+fn can_collapse_all(collapsed: &HashSet<String>, groups: &[String]) -> bool {
+    groups.iter().any(|group| !collapsed.contains(group))
+}
+
+fn can_expand_all(collapsed: &HashSet<String>, groups: &[String]) -> bool {
+    groups.iter().any(|group| collapsed.contains(group))
+}
+
+/// 将分好组的可见条目展开为虚拟列表条目：每组一个组标题，折叠组只保留标题。
+fn build_extract_entries(
+    groups: &[(String, Vec<(usize, &PlanItem)>)],
+    collapsed_groups: &HashSet<String>,
+) -> Vec<ExtractListEntry> {
+    let mut entries = Vec::new();
+    for (group, group_items) in groups {
+        let collapsed = collapsed_groups.contains(group);
+        entries.push(ExtractListEntry::Group {
+            group: group.clone(),
+            count: group_items.len(),
+            collapsed,
+        });
+        if collapsed {
+            continue;
+        }
+        for (index, it) in group_items {
+            let target = it.target.to_string_lossy();
+            let source_dir = it.source_dir.to_string_lossy();
+            let source = it.source.to_string_lossy();
+            entries.push(ExtractListEntry::Row {
+                index: *index,
+                color: status_color(it.status),
+                values: [
+                    it.name.clone(),
+                    source_dir.into_owned(),
+                    source.into_owned(),
+                    target.into_owned(),
+                    human_size(it.size),
+                    it.status.label().to_string(),
+                    if it.message.is_empty() {
+                        it.status.label().to_string()
+                    } else {
+                        it.message.clone()
+                    },
+                ],
+            });
+        }
+    }
+    entries
 }
 
 pub struct ExtractPage {
@@ -200,6 +305,15 @@ impl ExtractPage {
         self.stats_error = s.error;
     }
 
+    /// 新清单只保留仍存在的目标文件夹的折叠状态，避免已不存在的旧分组残留。
+    fn prune_collapsed_groups(&mut self) {
+        if self.collapsed_groups.is_empty() {
+            return;
+        }
+        let alive: HashSet<String> = self.items.iter().map(extract_group_key).collect();
+        self.collapsed_groups.retain(|group| alive.contains(group));
+    }
+
     /// 扫描选项改变后旧计划不再代表当前设置：清空计划/清单/统计，等待用户重新扫描。
     /// 防止例如预览时是“自动改名”，改成“覆盖”后仍执行旧计划里的改名目标。
     pub fn invalidate_plan(&mut self, message: &str) {
@@ -212,6 +326,7 @@ impl ExtractPage {
         self.plan = None;
         self.options = None;
         self.items.clear();
+        self.collapsed_groups.clear();
         self.stats_total = 0;
         self.stats_pending = 0;
         self.stats_done = 0;
@@ -263,6 +378,7 @@ impl ExtractPage {
                     Ok(p) => {
                         this.extract.apply_stats(&p);
                         this.extract.items = p.items.clone();
+                        this.extract.prune_collapsed_groups();
                         this.extract.progress_label =
                             format!("已生成 {} 项", this.extract.stats_total);
                         this.extract.status_text =
@@ -314,6 +430,7 @@ impl ExtractPage {
                 match result {
                     Ok(result) => {
                         this.extract.items = result.items.clone();
+                        this.extract.prune_collapsed_groups();
                         this.extract.stats_done = result.succeeded;
                         this.extract.stats_skipped = result.skipped;
                         this.extract.stats_error = result.failed;
@@ -426,6 +543,7 @@ impl ExtractPage {
                                     rate
                                     );
                                     this.extract.items = r.items.clone();
+                                    this.extract.prune_collapsed_groups();
                                     this.extract.stats_done = r.succeeded;
                                     this.extract.stats_skipped = r.skipped;
                                     this.extract.stats_error = r.failed;
@@ -503,6 +621,7 @@ impl ExtractPage {
                     result.succeeded, result.skipped, result.failed, result.cleaned_dirs
                 );
                 self.items = result.items.clone();
+                self.prune_collapsed_groups();
                 self.stats_done = result.succeeded;
                 self.stats_skipped = result.skipped;
                 self.stats_error = result.failed;
@@ -544,6 +663,7 @@ impl ExtractPage {
                 self.plan = None;
                 self.options = None;
                 self.items.clear();
+                self.collapsed_groups.clear();
                 self.stats_total = 0;
                 self.stats_pending = 0;
                 self.stats_done = 0;
@@ -610,18 +730,11 @@ impl ExtractPage {
 
     fn list_card(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
         let filter = self.filter_input.clone();
-        let all_groups: Vec<String> = {
-            let mut seen = std::collections::HashSet::new();
-            self.items
-                .iter()
-                .filter_map(|it| it.target.parent().map(|p| p.to_string_lossy().into_owned()))
-                .filter(|g| seen.insert(g.clone()))
-                .collect()
-        };
-        let can_collapse = all_groups
-            .iter()
-            .any(|g| !self.collapsed_groups.contains(g));
-        let can_expand = !self.collapsed_groups.is_empty();
+        let query = self.filter_input.read(cx).text().trim().to_lowercase();
+        let groups = grouped_visible_items(&self.items, &query);
+        let visible_groups: Vec<String> = groups.iter().map(|(g, _)| g.clone()).collect();
+        let can_collapse = can_collapse_all(&self.collapsed_groups, &visible_groups);
+        let can_expand = can_expand_all(&self.collapsed_groups, &visible_groups);
         let head = div()
             .flex_none()
             .flex()
@@ -642,9 +755,20 @@ impl ExtractPage {
                     !can_collapse,
                 )
                 .on_click(cx.listener(
-                    move |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                        for g in &all_groups {
-                            this.extract.collapsed_groups.insert(g.clone());
+                    |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                        let query = this
+                            .extract
+                            .filter_input
+                            .read(cx)
+                            .text()
+                            .trim()
+                            .to_lowercase();
+                        let groups = visible_group_names(&this.extract.items, &query);
+                        if !can_collapse_all(&this.extract.collapsed_groups, &groups) {
+                            return;
+                        }
+                        for group in groups {
+                            this.extract.collapsed_groups.insert(group);
                         }
                         cx.notify();
                     },
@@ -660,7 +784,20 @@ impl ExtractPage {
                 )
                 .on_click(cx.listener(
                     |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
-                        this.extract.collapsed_groups.clear();
+                        let query = this
+                            .extract
+                            .filter_input
+                            .read(cx)
+                            .text()
+                            .trim()
+                            .to_lowercase();
+                        let groups = visible_group_names(&this.extract.items, &query);
+                        if !can_expand_all(&this.extract.collapsed_groups, &groups) {
+                            return;
+                        }
+                        for group in &groups {
+                            this.extract.collapsed_groups.remove(group);
+                        }
                         cx.notify();
                     },
                 )),
@@ -710,7 +847,7 @@ impl ExtractPage {
             )
             .into_any_element()
         } else {
-            self.table(cx)
+            self.table(&query, &groups, cx)
         };
 
         div()
@@ -729,7 +866,12 @@ impl ExtractPage {
             .into_any_element()
     }
 
-    fn table(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
+    fn table(
+        &self,
+        query: &str,
+        groups: &[(String, Vec<(usize, &PlanItem)>)],
+        cx: &mut Context<FileCatApp>,
+    ) -> AnyElement {
         let widths = [200.0_f32, 200.0, 260.0, 260.0, 84.0, 92.0];
         let headers = [
             "文件名",
@@ -766,73 +908,7 @@ impl ExtractPage {
                 .child(text(*title, 12.0, T2, false));
             header = header.child(cell);
         }
-        let query = self.filter_input.read(cx).text().trim().to_lowercase();
-        let visible: Vec<(usize, &PlanItem)> = self
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, it)| {
-                query.is_empty()
-                    || format!(
-                        "{} {} {} {} {} {}",
-                        it.name,
-                        it.source_dir.to_string_lossy(),
-                        it.source.to_string_lossy(),
-                        it.target.to_string_lossy(),
-                        it.status.label(),
-                        it.message
-                    )
-                    .to_lowercase()
-                    .contains(&query)
-            })
-            .collect();
-        let group_of = |it: &PlanItem| {
-            it.target
-                .parent()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        };
-        let mut group_counts: std::collections::HashMap<String, usize> =
-            std::collections::HashMap::new();
-        for it in &self.items {
-            *group_counts.entry(group_of(it)).or_insert(0) += 1;
-        }
-        let mut entries: Vec<ExtractListEntry> = Vec::new();
-        let mut last_group: Option<String> = None;
-        for (i, it) in visible {
-            let group = group_of(it);
-            if last_group.as_deref() != Some(group.as_str()) {
-                last_group = Some(group.clone());
-                entries.push(ExtractListEntry::Group {
-                    collapsed: self.collapsed_groups.contains(&group),
-                    count: group_counts.get(&group).copied().unwrap_or(0),
-                    group: group.clone(),
-                });
-            }
-            if self.collapsed_groups.contains(&group) {
-                continue;
-            }
-            let target = it.target.to_string_lossy();
-            let source_dir = it.source_dir.to_string_lossy();
-            let source = it.source.to_string_lossy();
-            entries.push(ExtractListEntry::Row {
-                index: i,
-                color: status_color(it.status),
-                values: [
-                    it.name.clone(),
-                    source_dir.into_owned(),
-                    source.into_owned(),
-                    target.into_owned(),
-                    human_size(it.size),
-                    it.status.label().to_string(),
-                    if it.message.is_empty() {
-                        it.status.label().to_string()
-                    } else {
-                        it.message.clone()
-                    },
-                ],
-            });
-        }
+        let entries = build_extract_entries(groups, &self.collapsed_groups);
 
         // 只有行的类型序列变化（筛选/折叠/重新扫描）才重建高度缓存，不能因为
         // 普通状态重绘把用户滚动位置重置回顶部。
@@ -1048,6 +1124,7 @@ impl ExtractPage {
                             this.extract.root = dir.to_string_lossy().into_owned();
                             this.extract.plan = None;
                             this.extract.items.clear();
+                            this.extract.collapsed_groups.clear();
                             this.extract.status_text = "已选择目录，等待扫描".into();
                             cx.notify();
                         }
@@ -1623,5 +1700,124 @@ mod tests {
         // 完成后切回引擎精确分类，不把运行中的“已处理”误当成仅成功数。
         assert_eq!(live_footer_counts(false, 900, 899, 897, 1), (897, 1));
         assert_eq!(live_footer_counts(false, 0, 0, 0, 0), (0, 0));
+    }
+
+    fn plan_item(name: &str, target_dir: &str) -> PlanItem {
+        let dir = std::path::PathBuf::from(target_dir);
+        PlanItem {
+            index: 0,
+            name: name.to_string(),
+            source: dir.join(name),
+            source_dir: dir.clone(),
+            target: dir.join(name),
+            target_dir: dir,
+            size: 1,
+            depth: 1,
+            status: FileStatus::Ready,
+            message: "可执行".into(),
+            renamed: false,
+            overwritten: false,
+            backup: None,
+        }
+    }
+
+    #[test]
+    fn extract_list_groups_same_target_folder_once_and_toggles_all_visible_groups() {
+        // 模拟「逐级上移」：同一目标目录 root 的条目中间夹着 sub2 的条目，
+        // 必须只生成一个 root 组标题，不能出现 root / sub2 / root 三个分组。
+        let items = vec![
+            plan_item("a.txt", r"D:\root"),
+            plan_item("c.mp4", r"D:\root"),
+            plan_item("e.png", r"D:\root\sub2"),
+            plan_item("f.txt", r"D:\root"),
+        ];
+        let groups = grouped_visible_items(&items, "");
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].0, r"D:\root");
+        assert_eq!(groups[0].1.len(), 3);
+        assert_eq!(groups[1].0, r"D:\root\sub2");
+        assert_eq!(groups[1].1.len(), 1);
+
+        let mut collapsed = HashSet::new();
+        let entries = build_extract_entries(&groups, &collapsed);
+        assert_eq!(entries.len(), 6, "2 个组标题 + 4 行");
+        assert_eq!(
+            entries[0],
+            ExtractListEntry::Group {
+                group: r"D:\root".into(),
+                count: 3,
+                collapsed: false,
+            }
+        );
+        assert_eq!(
+            entries[4],
+            ExtractListEntry::Group {
+                group: r"D:\root\sub2".into(),
+                count: 1,
+                collapsed: false,
+            }
+        );
+
+        let names: Vec<String> = groups.iter().map(|(group, _)| group.clone()).collect();
+        assert!(can_collapse_all(&collapsed, &names));
+        assert!(!can_expand_all(&collapsed, &names));
+
+        collapsed.extend(names.iter().cloned());
+        assert!(!can_collapse_all(&collapsed, &names));
+        assert!(can_expand_all(&collapsed, &names));
+        let collapsed_entries = build_extract_entries(&groups, &collapsed);
+        assert_eq!(collapsed_entries.len(), 2, "全部折叠后只剩两个组标题");
+        assert!(collapsed_entries.iter().all(|entry| matches!(
+            entry,
+            ExtractListEntry::Group {
+                collapsed: true,
+                ..
+            }
+        )));
+
+        // 筛选到单个组时，折叠/展开只作用于眼前可见的组，不误改隐藏组的状态。
+        let filtered_groups = grouped_visible_items(&items, "e.png");
+        assert_eq!(filtered_groups.len(), 1);
+        assert_eq!(filtered_groups[0].0, r"D:\root\sub2");
+        let filtered_names: Vec<String> = filtered_groups
+            .iter()
+            .map(|(group, _)| group.clone())
+            .collect();
+        let mut mixed = collapsed.clone();
+        mixed.insert(r"D:\hidden".into());
+        assert!(can_expand_all(&mixed, &filtered_names));
+        for group in &filtered_names {
+            mixed.remove(group);
+        }
+        assert!(mixed.contains(r"D:\root"), "隐藏组的折叠状态保持不变");
+        assert!(mixed.contains(r"D:\hidden"));
+        assert!(!mixed.contains(r"D:\root\sub2"));
+    }
+
+    #[test]
+    fn extract_filter_counts_visible_rows_and_disables_buttons_when_nothing_matches() {
+        let items = vec![
+            plan_item("a.txt", r"D:\root"),
+            plan_item("e.png", r"D:\root\sub2"),
+            plan_item("f.txt", r"D:\root"),
+        ];
+        let none = visible_group_names(&items, "没有这个文件");
+        assert!(none.is_empty());
+        let collapsed = HashSet::new();
+        assert!(!can_collapse_all(&collapsed, &none));
+        assert!(!can_expand_all(&collapsed, &none));
+
+        let filtered = grouped_visible_items(&items, "e.png");
+        assert_eq!(filtered.len(), 1);
+        let entries = build_extract_entries(&filtered, &collapsed);
+        assert_eq!(entries.len(), 2, "1 个组标题 + 1 行命中");
+        assert_eq!(
+            entries[0],
+            ExtractListEntry::Group {
+                group: r"D:\root\sub2".into(),
+                count: 1,
+                collapsed: false,
+            }
+        );
     }
 }

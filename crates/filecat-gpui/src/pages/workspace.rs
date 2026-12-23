@@ -1188,6 +1188,8 @@ pub struct WorkspacePage {
     pub props_scroll: ScrollHandle,
     pub picker_scroll: ScrollHandle,
     pub presets_scroll: ScrollHandle,
+    /// 放大预览：隐藏页头、工具栏和规则区，让预览卡占满整页；Esc 或再点一次还原。
+    pub preview_focus: bool,
     pub advanced_open: bool,
     pub advanced_at: Point<Pixels>,
     pub advanced_filter: AdvancedScanFilter,
@@ -1264,6 +1266,7 @@ impl WorkspacePage {
             props_scroll: ScrollHandle::new(),
             picker_scroll: ScrollHandle::new(),
             presets_scroll: ScrollHandle::new(),
+            preview_focus: false,
             advanced_open: false,
             advanced_at: gpui::point(px(0.0), px(0.0)),
             advanced_filter: AdvancedScanFilter::default(),
@@ -1366,6 +1369,17 @@ impl WorkspacePage {
             rename_preset_builtin: false,
             pending_preset_delete: None,
         }
+    }
+
+    /// 切换「放大预览」：放大时关闭会随页头/规则区一起隐藏的浮层；返回切换后的状态。
+    pub fn toggle_preview_focus(&mut self) -> bool {
+        self.preview_focus = !self.preview_focus;
+        if self.preview_focus {
+            self.advanced_open = false;
+            self.open_choice = None;
+            self.presets_open = false;
+        }
+        self.preview_focus
     }
 
     fn toolbar(&self, cx: &mut Context<FileCatApp>) -> AnyElement {
@@ -1928,7 +1942,27 @@ impl WorkspacePage {
             .bg(rgb(WHITE))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(S1)))
-            .child(icon("expand", T1, 14.0));
+            .on_click(cx.listener(
+                |this: &mut FileCatApp, _: &gpui::ClickEvent, _window: &mut Window, cx| {
+                    this.dropdown.close();
+                    let focused = this.workspace.toggle_preview_focus();
+                    this.status = if focused {
+                        "已放大预览；点右上角箭头或按 Esc 还原".into()
+                    } else {
+                        "已还原预览布局".into()
+                    };
+                    cx.notify();
+                },
+            ))
+            .child(icon(
+                if self.preview_focus {
+                    "shrink"
+                } else {
+                    "expand"
+                },
+                T1,
+                14.0,
+            ));
         let head = div()
             .flex_none()
             .flex()
@@ -4608,7 +4642,7 @@ impl WorkspacePage {
         } else {
             div().into_any_element()
         };
-        let page = div()
+        let mut page = div()
             .size_full()
             .flex()
             .flex_col()
@@ -4674,12 +4708,14 @@ impl WorkspacePage {
                     crate::backend::prefs::save_last_root(&root);
                     cx.notify();
                 },
-            ))
-            .child(head)
-            .child(self.toolbar(cx))
-            .child(self.rules(cx))
-            .child(self.preview(cx))
-            .child(self.summary(cx));
+            ));
+        if !self.preview_focus {
+            page = page
+                .child(head)
+                .child(self.toolbar(cx))
+                .child(self.rules(cx));
+        }
+        let page = page.child(self.preview(cx)).child(self.summary(cx));
         div()
             .relative()
             .size_full()
